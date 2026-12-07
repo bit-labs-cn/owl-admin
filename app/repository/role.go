@@ -16,6 +16,8 @@ type RoleRepositoryInterface interface {
 	// ListAll 返回全部角色（用于导入名称解析）。
 	ListAll() ([]model.Role, error)
 	GetRolesMenuIDs(roleID ...string) ([]string, error)
+	// ReplaceMenus 只重写角色与菜单的关联，供分配菜单使用。
+	ReplaceMenus(roleID uint, menus []model.Menu) error
 	Unique(id uint, name string, code string) (*model.Role, bool)
 	Retrieve(page, pageSize int, fn func(db *gorm.DB)) (count int64, list []model.Role, err error)
 	contract.WithContext[RoleRepositoryInterface]
@@ -36,13 +38,25 @@ func NewRoleRepository(d *gorm.DB) RoleRepositoryInterface {
 	}
 }
 
-// Save 保存角色
+// Save 保存角色资料与数据范围，不动菜单关联。
+// 菜单存在内存注册表里、admin_menu 表为空，从库里读回来的 Menus 永远是空切片；
+// 在这里 Replace 会把已授权菜单清空（保存数据权限、改角色名都会踩到）。分配菜单走 ReplaceMenus。
 func (i *RoleRepository) Save(role *model.Role) error {
-	err := i.db.Omit("Menus").Save(role).Error
+	err := i.db.Omit("Menus", "ScopeDepts").Save(role).Error
 	if err != nil {
 		return err
 	}
-	return db.ReplaceJoinTable(i.db, role, "Menus", role.Menus)
+	// 未设置自定义部门时不要清掉已有关联。分配菜单会走这里，只改菜单。
+	if role.ScopeDepts == nil {
+		return nil
+	}
+	return db.ReplaceJoinTable(i.db, role, "ScopeDepts", role.ScopeDepts)
+}
+
+// ReplaceMenus 只重写角色与菜单的关联。
+func (i *RoleRepository) ReplaceMenus(roleID uint, menus []model.Menu) error {
+	role := &model.Role{BaseModel: db.BaseModel{ID: roleID}}
+	return db.ReplaceJoinTable(i.db, role, "Menus", menus)
 }
 
 // WithContext 设置上下文
@@ -55,7 +69,7 @@ func (i *RoleRepository) WithContext(ctx context.Context) RoleRepositoryInterfac
 // Detail 角色详情
 func (i *RoleRepository) Detail(id any) (*model.Role, error) {
 	var role model.Role
-	err := i.db.Where("id = ?", id).Preload("Menus").First(&role).Error
+	err := i.db.Where("id = ?", id).Preload("Menus").Preload("ScopeDepts").First(&role).Error
 	return &role, err
 }
 

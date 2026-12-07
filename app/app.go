@@ -102,6 +102,7 @@ func (i *SubAppAdmin) Binds() []any {
 		service.NewDeptService,
 		service.NewDictService,
 		service.NewRoleService,
+		service.NewDataScopeService,
 		service.NewLogService,
 		service.NewUserService,
 		service.NewAreaService,

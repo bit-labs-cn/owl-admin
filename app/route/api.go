@@ -287,6 +287,7 @@ func InitApi(app foundation.Application, appName string) {
 				{Handler: menuHandle, Method: menuHandle.Assignable},
 			}
 			r.Put("/roles/:id/menus", router.AccessAuthorized, roleHandle.AssignMenusToRole).Deps(deps...).Name("分配菜单给角色").Build()
+			r.Put("/roles/:id/data-scope", router.AccessAuthorized, roleHandle.SaveDataScope).Name("保存角色数据权限").Build()
 			roleMenu = r.GetMenu()
 		}
 
@@ -382,7 +383,7 @@ func InitApi(app foundation.Application, appName string) {
 			r.Delete("/dept/:id", router.AccessAuthorized, deptHandle.Delete).Name("删除部门").Build()
 			r.Put("/dept/:id", router.AccessAuthorized, deptHandle.Update).Name("更新部门").Build()
 			r.Get("/dept", router.AccessAuthorized, deptHandle.Retrieve).Name("获取部门列表").Build()
-			r.Get("/dept/:id/users", router.AccessAuthorized, roleHandle.GetRoleMenuIDs).Name("获取部门下的用户").Build()
+			r.Get("/dept/:id/users", router.AccessAuthorized, userHandle.GetUsersByDeptID).Name("获取部门下的用户").Build()
 
 			deptMenu = r.GetMenu()
 		}

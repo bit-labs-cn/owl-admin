@@ -58,6 +58,9 @@ export function useRoleList(menuTreeRef: Ref) {
   const switchLoadMap = ref({});
   const isExpandAll = ref(false);
   const isSelectAll = ref(false);
+  const permTab = ref<"data" | "menu">("menu");
+  const dataScope = ref(0);
+  const scopeDeptIds = ref<string[]>([]);
 
   const treeProps = { value: "id", label: "meta.title", children: "children" };
   const pagination = reactive<PaginationProps>({
@@ -158,6 +161,11 @@ export function useRoleList(menuTreeRef: Ref) {
     if (id) {
       curRow.value = row;
       isShow.value = true;
+      permTab.value = "menu";
+      dataScope.value = Number(row.dataScope) || 0;
+      scopeDeptIds.value = (row.scopeDepts ?? [])
+        .map((dept: { id?: string | number }) => String(dept.id ?? ""))
+        .filter((deptId: string) => deptId && deptId !== "0");
       const menuRes = await roleAPI.getRoleMenuIds(id);
       menuTreeRef.value?.setCheckedKeys(menuRes?.data ?? []);
     } else {
@@ -181,6 +189,23 @@ export function useRoleList(menuTreeRef: Ref) {
       menuIds: menuTreeRef.value.getCheckedKeys()
     });
     ElMessage.success("已保存");
+  }
+
+  async function handleSaveDataScope() {
+    const { id } = curRow.value ?? {};
+    if (!id) return;
+    if (!dataScope.value) {
+      ElMessage.warning("请选择数据权限");
+      return;
+    }
+    await roleAPI.saveDataScope({
+      id,
+      dataScope: dataScope.value,
+      deptIds: dataScope.value === 2 ? scopeDeptIds.value : []
+    });
+    curRow.value.dataScope = dataScope.value;
+    ElMessage.success("已保存");
+    onSearch();
   }
 
   const onQueryChanged = (query: string) => {
@@ -224,6 +249,9 @@ export function useRoleList(menuTreeRef: Ref) {
     pagination,
     isExpandAll,
     isSelectAll,
+    permTab,
+    dataScope,
+    scopeDeptIds,
     treeSearchValue,
     switchLoadMap,
     buttonClass,
@@ -232,6 +260,7 @@ export function useRoleList(menuTreeRef: Ref) {
     onChange,
     handleMenu,
     handleSave,
+    handleSaveDataScope,
     handleDelete,
     filterMethod,
     transformI18n,

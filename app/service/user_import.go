@@ -309,6 +309,11 @@ func (i *UserService) ImportUsers(ctx context.Context, filename string, data []b
 		return nil, err
 	}
 
+	scope, scoped, err := i.userDataScope(ctx)
+	if err != nil {
+		return nil, err
+	}
+
 	seen := map[string]int{}
 	prepared := make([]*userImportPrepared, 0, len(drafts))
 	for _, d := range drafts {
@@ -321,6 +326,17 @@ func (i *UserService) ImportUsers(ctx context.Context, filename string, data []b
 		if reason != "" {
 			out.addErr(d.Line, d.Username, reason)
 			continue
+		}
+		// 导入的归属部门必须在数据范围内，越权行按失败行返回，不静默跳过。
+		if scoped && !scope.Unrestricted {
+			if len(row.user.Depts) == 0 {
+				out.addErr(d.Line, d.Username, "当前数据范围内不能导入无归属部门的用户")
+				continue
+			}
+			if !scope.AllowsDept(row.user.Depts[0].ID) {
+				out.addErr(d.Line, d.Username, "归属部门不在数据范围内")
+				continue
+			}
 		}
 		prepared = append(prepared, row)
 	}

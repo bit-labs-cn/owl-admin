@@ -45,6 +45,13 @@ class RoleAPI {
     return http.request<Result>("get", "/api/v1/roles-options", { data }, { silentMessage: true });
   };
 
+  /** 保存角色数据权限 */
+  saveDataScope = (data?: { id: string; dataScope: number; deptIds?: string[] }) => {
+    return http.request<Result>("put", `/api/v1/roles/${data.id}/data-scope`, {
+      data
+    });
+  };
+
   /** 分配菜单给角色 */
   assignMenusToRole = (data?: object) => {
     return http.request<Result>("put", `/api/v1/roles/${data["id"]}/menus`, {

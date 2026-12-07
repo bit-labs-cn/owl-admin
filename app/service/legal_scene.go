@@ -9,6 +9,7 @@ import (
 	"bit-labs.cn/owl-admin/app/repository"
 	"bit-labs.cn/owl/provider/router"
 	"github.com/spf13/cast"
+	"gorm.io/gorm"
 )
 
 // LegalSceneItemReq 是场景里的一条条款。
@@ -816,7 +817,19 @@ func (i *LegalService) RetrieveEvents(ctx context.Context, req *RetrieveLegalEve
 		return 0, nil, err
 	}
 
-	count, rows, err := i.repo.WithContext(ctx).ListEvents(req.Page, req.PageSize, strings.TrimSpace(req.DocumentKey), strings.TrimSpace(req.SceneKey), req.Action)
+	scope, scoped, err := i.scopeFor(ctx)
+	if err != nil {
+		return 0, nil, err
+	}
+
+	var scopeFn func(*gorm.DB)
+	if scoped {
+		scopeFn = func(tx *gorm.DB) {
+			scope.ApplyUserColumn(tx, "e.user_id")
+		}
+	}
+
+	count, rows, err := i.repo.WithContext(ctx).ListEvents(req.Page, req.PageSize, strings.TrimSpace(req.DocumentKey), strings.TrimSpace(req.SceneKey), req.Action, scopeFn)
 	if err != nil {
 		return 0, nil, err
 	}

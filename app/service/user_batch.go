@@ -88,6 +88,9 @@ func (i *UserService) BatchDeleteUsers(ctx context.Context, req *BatchUserIDsReq
 	if err != nil {
 		return err
 	}
+	if err := i.ensureUsersInScope(ctx, ids...); err != nil {
+		return err
+	}
 
 	l := i.locker.New()
 	if err := l.Lock("user:batch-delete"); err != nil {
@@ -112,6 +115,9 @@ func (i *UserService) BatchChangeUserStatus(ctx context.Context, req *BatchChang
 	if err != nil {
 		return err
 	}
+	if err := i.ensureUsersInScope(ctx, ids...); err != nil {
+		return err
+	}
 
 	l := i.locker.New()
 	if err := l.Lock("user:batch-status"); err != nil {
@@ -129,6 +135,9 @@ func (i *UserService) BatchAssignUserRoles(ctx context.Context, req *BatchAssign
 	}
 	ids, err := normalizeBatchUserIDs(req.IDs)
 	if err != nil {
+		return err
+	}
+	if err := i.ensureUsersInScope(ctx, ids...); err != nil {
 		return err
 	}
 
@@ -188,6 +197,9 @@ func (i *UserService) BatchAssignUserDept(ctx context.Context, req *BatchAssignU
 	}
 	ids, err := normalizeBatchUserIDs(req.IDs)
 	if err != nil {
+		return err
+	}
+	if err := i.ensureUsersInScope(ctx, ids...); err != nil {
 		return err
 	}
 

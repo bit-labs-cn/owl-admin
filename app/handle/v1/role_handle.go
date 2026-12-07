@@ -54,7 +54,12 @@ func (i *RoleHandle) Create(ctx *gin.Context) {
 }
 
 func (i *RoleHandle) Detail(ctx *gin.Context) {
-
+	item, err := i.roleService.Detail(ctx.Request.Context(), cast.ToUint(ctx.Param("id")))
+	if err != nil {
+		router.Fail(ctx, err)
+		return
+	}
+	router.Success(ctx, item)
 }
 
 // @Summary		更新角色
@@ -149,6 +154,21 @@ func (i *RoleHandle) AssignMenusToRole(ctx *gin.Context) {
 		return
 	}
 
+	router.Success(ctx, nil)
+}
+
+// SaveDataScope 保存角色数据权限
+func (i *RoleHandle) SaveDataScope(ctx *gin.Context) {
+	req := new(service.SaveRoleDataScopeReq)
+	if err := ctx.ShouldBindJSON(req); err != nil {
+		router.Fail(ctx, err)
+		return
+	}
+	req.RoleID = cast.ToUint(ctx.Param("id"))
+	if err := i.roleService.SaveDataScope(ctx.Request.Context(), req); err != nil {
+		router.Fail(ctx, err)
+		return
+	}
 	router.Success(ctx, nil)
 }
 

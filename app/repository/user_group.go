@@ -69,6 +69,7 @@ func (i *UserGroupRepository) GetUsersByGroupID(groupID uint, page, pageSize int
 	q := i.db.Model(&model.User{}).
 		Joins("JOIN admin_user_group_user ugu ON ugu.user_id = admin_user.id AND ugu.user_group_id = ?", groupID).
 		Preload("Roles").
+		Preload("Depts").
 		Order("admin_user.created_at desc")
 
 	err = q.Count(&count).Error

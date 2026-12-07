@@ -3,6 +3,23 @@ import type { Ref } from "vue";
 import { tableIndexColumn, type TablePaginationInput } from "@bit-labs.cn/owl-ui/utils/tableIndexColumn";
 import { hasPerms } from "@bit-labs.cn/owl-ui/utils/auth";
 import { ADMIN_PERMS } from "../../permissions";
+import { DATA_SCOPE_CUSTOM } from "./types";
+
+function formatDataScope(row: {
+  dataScope?: number;
+  dataScopeName?: string;
+  scopeDepts?: { name?: string }[];
+}) {
+  const name = row.dataScopeName || "全部数据";
+  if (row.dataScope !== DATA_SCOPE_CUSTOM) {
+    return name;
+  }
+  const depts = (row.scopeDepts ?? []).map(dept => dept.name).filter(Boolean);
+  if (!depts.length) {
+    return `${name}（未选部门）`;
+  }
+  return `${name}：${depts.join("、")}`;
+}
 
 export function createColumns({
   switchLoadMap,
@@ -19,6 +36,12 @@ export function createColumns({
     tableIndexColumn(pagination),
     { label: "角色名称", prop: "name" },
     { label: "角色标识", prop: "code" },
+    {
+      label: "数据范围",
+      prop: "dataScopeName",
+      minWidth: 180,
+      formatter: row => formatDataScope(row)
+    },
     {
       label: "状态",
       cellRenderer: scope => (

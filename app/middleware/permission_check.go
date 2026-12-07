@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"bit-labs.cn/owl-admin/app/provider/jwt"
+	"bit-labs.cn/owl-admin/app/service"
 
 	"bit-labs.cn/owl/provider/router"
 	"bit-labs.cn/owl/utils"
@@ -48,6 +49,7 @@ func PermissionCheck(enforcer *casbin.SyncedEnforcer, jwtService *jwt.JWTService
 					reqCtx = context.WithValue(reqCtx, "username", user.Username)
 					reqCtx = context.WithValue(reqCtx, "nickname", user.Nickname)
 					reqCtx = context.WithValue(reqCtx, "roles", user.Roles)
+					reqCtx = service.WithActor(reqCtx, user)
 					ctx.Request = ctx.Request.WithContext(reqCtx)
 					if user.IsSuperAdmin {
 						ctx.Next()

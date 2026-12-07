@@ -17,6 +17,7 @@ func Models() []any {
 		&Role{},
 		&User{},
 		&RoleMenu{},
+		&RoleDept{},
 		&UserMenu{},
 		&Dept{},
 		&Area{},

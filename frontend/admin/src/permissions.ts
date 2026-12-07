@@ -26,7 +26,8 @@ export const ADMIN_PERMS = {
     delete: "admin:role:Delete",
     changeStatus: "admin:role:ChangeStatus",
     getUsers: "admin:role:GetUsersByRoleID",
-    assignMenus: "admin:role:AssignMenusToRole"
+    assignMenus: "admin:role:AssignMenusToRole",
+    saveDataScope: "admin:role:SaveDataScope"
   },
   userGroup: {
     create: "admin:userGroup:Create",
@@ -37,6 +38,7 @@ export const ADMIN_PERMS = {
     getUserIds: "admin:userGroup:GetUserIDsByGroupID"
   },
   dept: {
+    retrieve: "admin:dept:Retrieve",
     create: "admin:dept:Create",
     update: "admin:dept:Update",
     delete: "admin:dept:Delete"

@@ -77,7 +77,25 @@ func (i *UserHandle) Delete(ctx *gin.Context) {
 }
 
 func (i *UserHandle) Detail(ctx *gin.Context) {
+	user, err := i.userSvc.GetUserDetail(ctx.Request.Context(), cast.ToUint(ctx.Param("id")))
+	if err != nil {
+		router.Fail(ctx, err)
+		return
+	}
+	router.Success(ctx, user)
+}
 
+// GetUsersByDeptID 按部门列出成员，包含下级部门，并套数据范围。
+func (i *UserHandle) GetUsersByDeptID(ctx *gin.Context) {
+	page := cast.ToInt(ctx.DefaultQuery("page", "1"))
+	pageSize := cast.ToInt(ctx.DefaultQuery("pageSize", "10"))
+
+	count, list, err := i.userSvc.RetrieveUsersByDeptID(ctx.Request.Context(), cast.ToUint(ctx.Param("id")), page, pageSize)
+	if err != nil {
+		router.Fail(ctx, err)
+		return
+	}
+	router.PageSuccess(ctx, count, page, pageSize, list)
 }
 
 // @Summary		更新用户

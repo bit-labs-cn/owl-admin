@@ -43,7 +43,7 @@ func setupLegalDB(t *testing.T) *gorm.DB {
 
 func newLegalService(t *testing.T, gdb *gorm.DB) *LegalService {
 	t.Helper()
-	return NewLegalService(repository.NewLegalRepository(gdb), testLockerFactory{}, validator.New())
+	return NewLegalService(repository.NewLegalRepository(gdb), nil, testLockerFactory{}, validator.New())
 }
 
 func mustCreateDoc(t *testing.T, svc *LegalService, key, name, kind string) {

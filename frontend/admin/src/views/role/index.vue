@@ -2,6 +2,7 @@
 import { useRoleList } from "./useRoleList";
 import { createColumns } from "./columns";
 import RoleForm from "./RoleForm.vue";
+import RoleDataScope from "./RoleDataScope.vue";
 import RoleUserListDialog from "./RoleUserListDialog.vue";
 import type { RoleFormData } from "./types";
 import { roleAPI } from "@bit-labs.cn/owl-admin-ui/api/role";
@@ -75,6 +76,9 @@ const {
   pagination,
   isExpandAll,
   isSelectAll,
+  permTab,
+  dataScope,
+  scopeDeptIds,
   treeSearchValue,
   switchLoadMap,
   onSearch,
@@ -82,6 +86,7 @@ const {
   onChange,
   handleMenu,
   handleSave,
+  handleSaveDataScope,
   handleDelete,
   filterMethod,
   transformI18n,
@@ -115,6 +120,12 @@ function setupTreeWrapObserver() {
   });
   treeWrapResizeObserver.observe(el);
 }
+
+watch(permTab, async tab => {
+  if (tab !== "menu" || !isShow.value) return;
+  await nextTick();
+  requestAnimationFrame(() => updateTreeWrapHeightFromEl());
+});
 
 watch(isShow, async show => {
   if (!show) {
@@ -162,7 +173,7 @@ function openDialog(title = "新增", row?: RoleFormData) {
         remark: row?.remark ?? ""
       }
     },
-    width: "40%",
+    width: "520px",
     draggable: true,
     fullscreen: deviceDetection(),
     fullscreenIcon: true,
@@ -366,7 +377,10 @@ function openDialog(title = "新增", row?: RoleFormData) {
               />
             </span>
             <span :class="[iconClass, 'ml-2']">
-              <Perms :value="ADMIN_PERMS.role.assignMenus">
+              <Perms
+                v-if="permTab === 'menu'"
+                :value="ADMIN_PERMS.role.assignMenus"
+              >
                 <IconifyIconOffline
                   v-tippy="{ content: '保存菜单权限' }"
                   class="dark:text-white"
@@ -376,13 +390,24 @@ function openDialog(title = "新增", row?: RoleFormData) {
                   @click="handleSave"
                 />
               </Perms>
+              <Perms v-else :value="ADMIN_PERMS.role.saveDataScope">
+                <IconifyIconOffline
+                  v-tippy="{ content: '保存数据权限' }"
+                  class="dark:text-white"
+                  width="18px"
+                  height="18px"
+                  :icon="Check"
+                  @click="handleSaveDataScope"
+                />
+              </Perms>
             </span>
           </div>
           <p class="font-bold truncate">
-            菜单权限
-            {{ `${curRow?.name ? `（${curRow.name}）` : ""}` }}
+            {{ curRow?.name || "权限" }}
           </p>
         </div>
+        <el-tabs v-model="permTab" class="role-perm-tabs">
+          <el-tab-pane label="菜单权限" name="menu" class="menu-perm-pane">
         <el-input
           v-model="treeSearchValue"
           placeholder="请输入菜单进行搜索"
@@ -425,6 +450,11 @@ function openDialog(title = "新增", row?: RoleFormData) {
             </template>
           </el-tree-v2>
         </div>
+          </el-tab-pane>
+          <el-tab-pane label="数据权限" name="data">
+            <RoleDataScope v-model:data-scope="dataScope" v-model:dept-ids="scopeDeptIds" />
+          </el-tab-pane>
+        </el-tabs>
       </div>
     </div>
   </div>
@@ -465,5 +495,27 @@ function openDialog(title = "新增", row?: RoleFormData) {
   :deep(.el-form-item) {
     margin-bottom: 12px;
   }
+}
+
+.role-perm-tabs {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.role-perm-tabs :deep(.el-tabs__content) {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.role-perm-tabs :deep(.el-tab-pane) {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
 }
 </style>

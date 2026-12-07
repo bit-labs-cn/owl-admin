@@ -13,12 +13,21 @@ import (
 )
 
 type LogService struct {
-	logRepo  repository.LogRepositoryInterface // 日志仓储接口
-	validate *validatorv10.Validate
+	logRepo   repository.LogRepositoryInterface // 日志仓储接口
+	dataScope *DataScopeService
+	validate  *validatorv10.Validate
 }
 
-func NewLogService(repo repository.LogRepositoryInterface, validate *validatorv10.Validate) *LogService {
-	return &LogService{logRepo: repo, validate: validate}
+func NewLogService(repo repository.LogRepositoryInterface, dataScope *DataScopeService, validate *validatorv10.Validate) *LogService {
+	return &LogService{logRepo: repo, dataScope: dataScope, validate: validate}
+}
+
+// scopeFor 解析当前登录用户的数据范围。内部调用或测试没有登录用户时不套范围。
+func (i *LogService) scopeFor(ctx context.Context) (DataScope, bool, error) {
+	if i.dataScope == nil {
+		return DataScope{}, false, nil
+	}
+	return i.dataScope.ResolveActor(ctx)
 }
 
 // 记录登录日志
@@ -86,10 +95,17 @@ func (i *LogService) RetrieveLoginLogs(ctx context.Context, req *RetrieveLoginLo
 	if err := i.validate.Struct(req); err != nil {
 		return 0, nil, err
 	}
+	scope, scoped, err := i.scopeFor(ctx)
+	if err != nil {
+		return 0, nil, err
+	}
 
 	return i.logRepo.WithContext(ctx).RetrieveLoginLogs(req.Page, req.PageSize, func(tx *gorm.DB) {
 		db.AppendWhereFromStruct(tx, req)
 		tx.Order("login_time desc")
+		if scoped {
+			scope.ApplyUserColumn(tx, "user_id")
+		}
 	})
 }
 
@@ -106,8 +122,15 @@ func (i *LogService) RetrieveOperationLogs(ctx context.Context, req *RetrieveOpe
 	if err := i.validate.Struct(req); err != nil {
 		return 0, nil, err
 	}
+	scope, scoped, err := i.scopeFor(ctx)
+	if err != nil {
+		return 0, nil, err
+	}
 	return i.logRepo.WithContext(ctx).RetrieveOperationLogs(req.Page, req.PageSize, func(tx *gorm.DB) {
 		db.AppendWhereFromStruct(tx, req)
 		tx.Order("created_at desc")
+		if scoped {
+			scope.ApplyUserColumn(tx, "user_id")
+		}
 	})
 }

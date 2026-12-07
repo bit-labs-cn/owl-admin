@@ -208,6 +208,7 @@ type UserService struct {
 	redisClient       redis.UniversalClient
 	mailer            *mailer.MailerManager
 	settings          *SettingService
+	dataScope         *DataScopeService
 }
 
 func NewUserService(
@@ -226,6 +227,7 @@ func NewUserService(
 	redisClient redis.UniversalClient,
 	mailerMgr *mailer.MailerManager,
 	settings *SettingService,
+	dataScope *DataScopeService,
 ) *UserService {
 	return &UserService{
 		db:                tx,
@@ -244,6 +246,7 @@ func NewUserService(
 		redisClient:       redisClient,
 		mailer:            mailerMgr,
 		settings:          settings,
+		dataScope:         dataScope,
 	}
 }
 
@@ -414,6 +417,10 @@ func (i *UserService) AssignRoleToUser(ctx context.Context, req *AssignRoleToUse
 	if err := i.validate.Struct(req); err != nil {
 		return err
 	}
+	if err := i.ensureUsersInScope(ctx, req.UserID); err != nil {
+		return err
+	}
+
 	l := i.locker.New()
 	if err := l.Lock("user:assign-roles:" + cast.ToString(req.UserID)); err != nil {
 		return err
@@ -445,6 +452,9 @@ func (i *UserService) AssignRoleToUser(ctx context.Context, req *AssignRoleToUse
 
 // GetUserRoleIDs 获取用户的角色IDs
 func (i *UserService) GetUserRoleIDs(ctx context.Context, id uint) ([]string, error) {
+	if err := i.ensureUsersInScope(ctx, id); err != nil {
+		return nil, err
+	}
 
 	user, err := i.userRepo.WithContext(ctx).FindById(id)
 	if err != nil {
@@ -484,6 +494,10 @@ func (i *UserService) ResetUserPassword(ctx context.Context, req *ResetPasswordR
 		return err
 	}
 
+	if err := i.ensureUsersInScope(ctx, req.UserID); err != nil {
+		return err
+	}
+
 	l := i.locker.New()
 	if err := l.Lock("user:reset-pwd:" + cast.ToString(req.UserID)); err != nil {
 		return err
@@ -510,6 +524,10 @@ func (i *UserService) ChangeUserAvatar(ctx context.Context, req *ChangeAvatarReq
 		return err
 	}
 
+	if err := i.ensureUsersInScope(ctx, req.UserID); err != nil {
+		return err
+	}
+
 	l := i.locker.New()
 	if err := l.Lock("user:avatar:" + cast.ToString(req.UserID)); err != nil {
 		return err
@@ -528,6 +546,11 @@ func (i *UserService) ChangeUserAvatar(ctx context.Context, req *ChangeAvatarReq
 // RetrieveUsers 获取用户列表
 func (i *UserService) RetrieveUsers(ctx context.Context, req *RetrieveUserReq) (count int, list []model.User, err error) {
 	if err = i.validate.Struct(req); err != nil {
+		return 0, nil, err
+	}
+
+	scope, scoped, err := i.userDataScope(ctx)
+	if err != nil {
 		return 0, nil, err
 	}
 
@@ -569,6 +592,9 @@ func (i *UserService) RetrieveUsers(ctx context.Context, req *RetrieveUserReq) (
 			deptIDs := i.getDescendantDeptIDs(ctx, cast.ToUint(deptID))
 			tx.Where("admin_user.id IN (?)",
 				i.db.Table("admin_user_dept").Select("user_id").Where("dept_id IN ?", deptIDs))
+		}
+		if scoped {
+			scope.ApplyUsers(tx)
 		}
 	})
 
@@ -660,12 +686,56 @@ func (i *UserService) getDescendantDeptIDs(ctx context.Context, deptID uint) []u
 	return result
 }
 
+// GetUserDetail 读取单个用户，校验目标用户是否在当前登录用户的数据范围内。
+func (i *UserService) GetUserDetail(ctx context.Context, id uint) (*model.User, error) {
+	if err := i.ensureUsersInScope(ctx, id); err != nil {
+		return nil, err
+	}
+	return i.userRepo.WithContext(ctx).FindById(id)
+}
+
+// RetrieveUsersByDeptID 按部门获取用户列表，包含下级部门。
+func (i *UserService) RetrieveUsersByDeptID(ctx context.Context, deptID uint, page, pageSize int) (count int, list []model.User, err error) {
+	if deptID == 0 {
+		return 0, []model.User{}, nil
+	}
+	scope, scoped, err := i.userDataScope(ctx)
+	if err != nil {
+		return 0, nil, err
+	}
+	if scoped && !scope.Unrestricted && !scope.AllowsDept(deptID) {
+		return 0, []model.User{}, nil
+	}
+
+	deptIDs := i.getDescendantDeptIDs(ctx, deptID)
+	c, u, e := i.userRepo.WithContext(ctx).Retrieve(page, pageSize, func(tx *gorm.DB) {
+		tx.Preload("Roles")
+		tx.Preload("Depts")
+		// 用 IN 子查询而不是 JOIN，避免一个用户属于多个匹配部门时重复计数。
+		tx.Where("admin_user.id IN (?)",
+			i.db.Table("admin_user_dept").Select("user_id").Where("dept_id IN ?", deptIDs))
+		tx.Order("created_at desc")
+		if scoped {
+			scope.ApplyUsers(tx)
+		}
+	})
+	return cast.ToInt(c), u, e
+}
+
 // RetrieveUsersByRoleID 按角色获取用户列表
 func (i *UserService) RetrieveUsersByRoleID(ctx context.Context, roleID uint, page, pageSize int) (count int, list []model.User, err error) {
+	scope, scoped, err := i.userDataScope(ctx)
+	if err != nil {
+		return 0, nil, err
+	}
+
 	c, u, e := i.userRepo.WithContext(ctx).Retrieve(page, pageSize, func(tx *gorm.DB) {
 		tx.Joins("JOIN admin_user_role aur ON aur.user_id = admin_user.id AND aur.role_id = ?", roleID)
 		tx.Preload("Roles")
 		tx.Order("created_at desc")
+		if scoped {
+			scope.ApplyUsers(tx)
+		}
 	})
 
 	return cast.ToInt(c), u, e
@@ -682,6 +752,11 @@ func (i *UserService) CreateUser(ctx context.Context, req *CreateUserReq) error 
 		return err
 	}
 	defer l.Unlock()
+
+	// 归属部门必须落在数据范围内；受限用户不能建无部门的用户，否则自己看不到。
+	if err := i.ensureDeptInScope(ctx, req.DeptID, true); err != nil {
+		return err
+	}
 
 	// 创建前做唯一性校验，避免 repository 直接返回“业务已存在”错误。
 	if i.userRepo.WithContext(ctx).Unique(0, req.Username, req.Source, req.SourceID) {
@@ -882,11 +957,19 @@ func (i *UserService) UpdateUser(ctx context.Context, req *UpdateUserReq) error 
 		return err
 	}
 
+	if err := i.ensureUsersInScope(ctx, req.ID); err != nil {
+		return err
+	}
+
 	l := i.locker.New()
 	if err := l.Lock("user:update:" + cast.ToString(req.ID)); err != nil {
 		return err
 	}
 	defer l.Unlock()
+
+	if err := i.ensureDeptInScope(ctx, req.DeptID, true); err != nil {
+		return err
+	}
 
 	// 更新前做唯一性校验：当 (username, source, source_id) 存在且不是自身记录时返回“已存在”业务异常。
 	if i.userRepo.WithContext(ctx).Unique(req.ID, req.Username, req.Source, req.SourceID) {
@@ -918,6 +1001,10 @@ func (i *UserService) ChangeUserStatus(ctx context.Context, req *db.ChangeStatus
 		return err
 	}
 
+	if err := i.ensureUsersInScope(ctx, req.ID); err != nil {
+		return err
+	}
+
 	l := i.locker.New()
 	if err := l.Lock("user:status:" + cast.ToString(req.ID)); err != nil {
 		return err
@@ -928,6 +1015,10 @@ func (i *UserService) ChangeUserStatus(ctx context.Context, req *db.ChangeStatus
 }
 
 func (i *UserService) DeleteUser(ctx context.Context, id uint) error {
+	if err := i.ensureUsersInScope(ctx, id); err != nil {
+		return err
+	}
+
 	l := i.locker.New()
 	if err := l.Lock("user:delete:" + cast.ToString(id)); err != nil {
 		return err
@@ -936,4 +1027,60 @@ func (i *UserService) DeleteUser(ctx context.Context, id uint) error {
 
 	err := i.BaseRepository.Delete(id)
 	return err
+}
+
+// userDataScope 有登录用户时解析数据范围。没有登录用户的内部调用不套范围。
+func (i *UserService) userDataScope(ctx context.Context) (DataScope, bool, error) {
+	if i.dataScope == nil {
+		return DataScope{}, false, nil
+	}
+	return i.dataScope.ResolveActor(ctx)
+}
+
+// ensureDeptInScope 校验用户填写的归属部门是否在当前登录用户的范围内。
+// deptID 为空时：requireDept=true 且范围受限则拒绝，避免建出范围内看不到的用户。
+func (i *UserService) ensureDeptInScope(ctx context.Context, deptID string, requireDept bool) error {
+	if i.dataScope == nil {
+		return nil
+	}
+	scope, ok, err := i.dataScope.ResolveActor(ctx)
+	if err != nil || !ok || scope.Unrestricted {
+		return err
+	}
+
+	trimmed := strings.TrimSpace(deptID)
+	if trimmed == "" || trimmed == "0" {
+		if requireDept {
+			return DataScopeDenied()
+		}
+		return nil
+	}
+	if !scope.AllowsDept(cast.ToUint(trimmed)) {
+		return DataScopeDenied()
+	}
+	return nil
+}
+
+// ensureUsersInScope 确认这些用户都在当前登录用户的数据范围内。
+func (i *UserService) ensureUsersInScope(ctx context.Context, ids ...uint) error {
+	scope, ok, err := i.userDataScope(ctx)
+	if err != nil || !ok || scope.Unrestricted {
+		return err
+	}
+
+	for _, id := range ids {
+		user, err := i.userRepo.WithContext(ctx).FindById(id)
+		if err != nil {
+			return err
+		}
+
+		deptIDs := make([]uint, 0, len(user.Depts))
+		for _, dept := range user.Depts {
+			deptIDs = append(deptIDs, dept.ID)
+		}
+		if !scope.AllowsUser(user.ID, deptIDs) {
+			return DataScopeDenied()
+		}
+	}
+	return nil
 }
