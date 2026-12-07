@@ -3,3 +3,4 @@ storage
 .gocache
 *.exe
 
+node_modules
