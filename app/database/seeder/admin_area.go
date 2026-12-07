@@ -2,6 +2,7 @@ package seeder
 
 import (
 	_ "embed"
+	"fmt"
 	"strings"
 
 	"bit-labs.cn/owl-admin/app/model"
@@ -19,7 +20,7 @@ type AdminAreaSeeder struct {
 func InitAdminAreaData(db *gorm.DB) {
 	var count int64
 	if err := db.Model(&model.Area{}).Count(&count).Error; err != nil {
-		utils.PrintLnRed("查询行政区划数据失败: %v", err)
+		utils.PrintLnRed(fmt.Sprintf("查询行政区划数据失败: %v", err))
 		return
 	}
 	if count > 0 {
@@ -44,6 +45,6 @@ func InitAdminAreaData(db *gorm.DB) {
 	})
 
 	if err != nil {
-		utils.PrintLnRed("初始化行政区划数据失败: %v", err)
+		utils.PrintLnRed(fmt.Sprintf("初始化行政区划数据失败: %v", err))
 	}
 }
