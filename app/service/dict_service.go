@@ -123,6 +123,20 @@ type RetrieveDictReq struct {
 	Type     string `json:"type" form:"type" binding:"omitempty,max=32" validate:"omitempty,max=32" label:"字典类型"` // 字典类型
 }
 
+func (i DictService) GetDict(ctx context.Context, id uint) (*model.Dict, error) {
+	if id == 0 {
+		return nil, DictNotFound()
+	}
+	dict, err := i.dictRepo.WithContext(ctx).Detail(id)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, DictNotFound()
+		}
+		return nil, err
+	}
+	return dict, nil
+}
+
 func (i DictService) RetrieveDicts(ctx context.Context, req *RetrieveDictReq) (count int64, list []model.Dict, err error) {
 	if err := i.validate.Struct(req); err != nil {
 		return 0, nil, err

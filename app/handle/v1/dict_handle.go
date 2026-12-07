@@ -71,7 +71,12 @@ func (i *DictHandle) Delete(ctx *gin.Context) {
 }
 
 func (i *DictHandle) Detail(ctx *gin.Context) {
-
+	dict, err := i.dictSvc.GetDict(ctx.Request.Context(), cast.ToUint(ctx.Param("id")))
+	if err != nil {
+		router.Fail(ctx, err)
+		return
+	}
+	router.Success(ctx, dict)
 }
 
 // @Summary		更新字典
