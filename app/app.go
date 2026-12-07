@@ -5,10 +5,12 @@ import (
 	"bit-labs.cn/owl-admin/app/cmd"
 	"bit-labs.cn/owl-admin/app/database"
 	"bit-labs.cn/owl-admin/app/database/seeder"
+	"bit-labs.cn/owl-admin/app/notification"
 	"bit-labs.cn/owl-admin/app/provider/jwt"
 	"bit-labs.cn/owl-admin/app/route"
 	"bit-labs.cn/owl-admin/app/subscribe"
 	"bit-labs.cn/owl/contract/foundation"
+	schedulerContract "bit-labs.cn/owl/contract/scheduler"
 	"bit-labs.cn/owl/provider/captcha"
 	"bit-labs.cn/owl/provider/db"
 	"bit-labs.cn/owl/provider/mailer"
@@ -38,9 +40,12 @@ func (i *SubAppAdmin) Name() string {
 
 func (i *SubAppAdmin) Bootstrap() {
 	subscribe.Init(i.app)
+	notification.Bootstrap(i.app)
 }
 
-func (i *SubAppAdmin) RegisterMigrate() []any { return database.Models() }
+func (i *SubAppAdmin) RegisterMigrate() []any {
+	return append(database.Models(), notification.Models()...)
+}
 
 func (i *SubAppAdmin) BeforeMigrate(db *gorm.DB) error { return nil }
 
@@ -48,7 +53,7 @@ func (i *SubAppAdmin) AfterMigrate(db *gorm.DB) error {
 	go seeder.InitAllDictData(db)
 	go seeder.InitAdminAreaData(db)
 	go seeder.InitLegalData(db)
-	return nil
+	return notification.AfterMigrate(i.app)
 }
 
 func (i *SubAppAdmin) ServiceProviders() []foundation.ServiceProvider {
@@ -65,11 +70,13 @@ func (i *SubAppAdmin) ServiceProviders() []foundation.ServiceProvider {
 	}
 }
 func (i *SubAppAdmin) RegisterMenus() []*router.Menu {
-	return route.InitMenu()
+	return append(route.InitMenu(), notification.Menus()...)
 }
 
 func (i *SubAppAdmin) RegisterConfigs() setting.Catalog {
-	return service.AdminSettingCatalog()
+	catalog := service.AdminSettingCatalog()
+	catalog.Groups = append(catalog.Groups, notification.SettingCatalog().Groups...)
+	return catalog
 }
 
 func (i *SubAppAdmin) RegisterCommands() []*cobra.Command {
@@ -82,10 +89,16 @@ func (i *SubAppAdmin) RegisterCommands() []*cobra.Command {
 func (i *SubAppAdmin) RegisterRouters() {
 	route.InitWeb(i.app)
 	route.InitApi(i.app, i.Name())
+	notification.InitRouters(i.app, i.Name())
+}
+
+// RegisterActions 登记 admin 子应用内的可调用方法，目前只有通知中心的「发送通知」。
+func (i *SubAppAdmin) RegisterActions() []schedulerContract.Action {
+	return notification.Actions(i.app)
 }
 
 func (i *SubAppAdmin) Binds() []any {
-	return []any{
+	return append([]any{
 		v1.NewApiHandle,
 		v1.NewAppVersionHandle,
 		storage.NewFileHandle,
@@ -134,5 +147,5 @@ func (i *SubAppAdmin) Binds() []any {
 		repository.NewSchedulerRepository,
 		service.NewSchedulerService,
 		v1.NewSchedulerHandle,
-	}
+	}, notification.Bindings()...)
 }

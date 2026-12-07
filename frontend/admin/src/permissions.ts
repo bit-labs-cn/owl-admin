@@ -116,3 +116,46 @@ export const ADMIN_PERMS = {
     actionOptions: "admin:scheduler:ActionOptions"
   }
 } as const;
+
+/**
+ * 通知中心按钮权限标识。
+ *
+ * 通知已并入 admin 子应用，权限标识统一是 `admin:<moduleEn>:<处理函数名>`。
+ * moduleEn 保留 notify- 前缀，避免与 admin 自身模块重名。
+ */
+export const NOTIFY_PERMS = {
+  announcement: {
+    readState: "admin:announcement:ReadState",
+    create: "admin:announcement:Create",
+    update: "admin:announcement:Update",
+    delete: "admin:announcement:Delete",
+    publish: "admin:announcement:Publish",
+    offline: "admin:announcement:Offline"
+  },
+  type: {
+    create: "admin:notify-type:Create",
+    update: "admin:notify-type:Update",
+    delete: "admin:notify-type:Delete"
+  },
+  template: {
+    create: "admin:notify-template:Create",
+    update: "admin:notify-template:Update",
+    delete: "admin:notify-template:Delete",
+    preview: "admin:notify-template:Preview"
+  },
+  delivery: {
+    detail: "admin:notify-delivery:Detail",
+    retry: "admin:notify-delivery:Retry"
+  },
+  message: {
+    detail: "admin:notify-message:Detail"
+  },
+  schedule: {
+    cancel: "admin:notify-schedule:Cancel",
+    sendNow: "admin:notify-schedule:SendNow",
+    retry: "admin:notify-schedule:Retry"
+  },
+  send: {
+    send: "admin:notify-send:Send"
+  }
+} as const;

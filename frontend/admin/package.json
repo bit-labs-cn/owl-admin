@@ -15,9 +15,11 @@
   "dependencies": {
     "@element-plus/icons-vue": "^2.3.1",
     "@faker-js/faker": "^9.3.0",
-    "@bit-labs.cn/owl-notification-ui": "file:../../app-notification/frontend/admin",
+    "@wangeditor/editor": "^5.1.23",
+    "@wangeditor/editor-for-vue": "^5.1.12",
     "@zxcvbn-ts/core": "^3.0.4",
     "dayjs": "^1.11.13",
+    "exceljs": "^4.4.0",
     "sortablejs": "^1.15.6"
   },
   "devDependencies": {

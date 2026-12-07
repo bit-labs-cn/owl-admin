@@ -1,22 +1,23 @@
 # 通知中心
 
-`owl-admin` 的通知子系统，目录 `app-notification/`。它作为独立子应用注册，不走 ServiceProvider。
+`owl-admin` 的 admin 子应用内的通知模块，目录 `app/notification/`。它不再是独立子应用，由 admin 子应用在生命周期钩子里接线，因此任何注册了 `&admin.SubAppAdmin{}` 的系统都自动具备通知能力。
 
 用两条线承载消息：知会通知（发生了什么）和行动待办（该做什么）。站内信写库并走 SSE 即时推送；邮件和企业微信群机器人通过事件总线异步发出去。
 
 ## 代码位置
 
-- 子应用入口：`app-notification/app.go`
-- 事件与订阅：`app-notification/{event,subscribe}`
-- 模型 / 仓储 / 服务 / 接口：`app-notification/{model,repository,service,handle}`
-- 路由与菜单：`app-notification/route/api.go`
-- 对外契约：`app-notification/contract/`（只依赖标准库）
-- 迁移：`app-notification/database/`
-- 前端子系统包：`app-notification/frontend/admin/`
+- 模块接线：`app/notification/module.go`（由 `app/app.go` 的 admin 生命周期调用）
+- 定时任务动作：`app/notification/actions.go`
+- 事件与订阅：`app/notification/{event,subscribe}`
+- 模型 / 仓储 / 服务 / 接口：`app/notification/{model,repository,service,handle}`
+- 路由与菜单：`app/notification/route/api.go`
+- 对外契约：`app/notification/contract/`（只依赖标准库）
+- 迁移：`app/notification/database/`
+- 前端模块：`frontend/admin/src/modules/notification/`（并入 `@bit-labs.cn/owl-admin-ui` 默认子系统）
 
 ## 业务方怎么发
 
-只依赖 `bit-labs.cn/owl-admin/app-notification/contract`。未注册时 `Get()` 返回 nil。
+只依赖 `bit-labs.cn/owl-admin/app/notification/contract`。未注册时 `Get()` 返回 nil。
 
 ```go
 if n := contract.Get(); n != nil {
@@ -177,11 +178,12 @@ _ = contract.Get().CompleteByBizKey(ctx, "approval:"+id)
 
 ## 渠道配置
 
-`SubAppNotification` 实现 `setting.Registrar`，配置进系统设置页的「通知中心」：
+admin 子应用实现 `setting.Registrar`，通知配置登记在 admin 子系统下，组标题为「通知渠道」「通知通用」：
 
 - `emailEnabled`：邮件渠道开关，默认开
 - `wecomEnabled`：企业微信渠道开关，默认关
 - `wecomWebhook`：群机器人地址，不公开
+- `baseUrl`：站点地址，把邮件里的站内链接补成绝对地址
 
 ## 管理端与用户端
 
@@ -213,17 +215,17 @@ _ = contract.Get().CompleteByBizKey(ctx, "approval:"+id)
 
 ### 按钮权限
 
-后端 `AccessAuthorized` 的接口会由 `RouterInfoBuilder` 生成 `notify:<moduleEn>:<处理函数名>` 权限标识。前端把这些标识集中放在 `frontend/admin/src/permissions.ts` 的 `NOTIFY_PERMS`，页面用全局 `<Perms>` 包裹对应按钮；标识变了只改这一处。
+后端 `AccessAuthorized` 的接口会由 `RouterInfoBuilder` 生成 `admin:<moduleEn>:<处理函数名>` 权限标识。通知的 moduleEn 保留 `notify-` 前缀，避免与 admin 自身模块重名。前端把这些标识集中放在 `frontend/admin/src/permissions.ts` 的 `NOTIFY_PERMS`，页面用全局 `<Perms>` 包裹对应按钮；标识变了只改这一处。
 
 | 按钮 | 权限标识 |
 | --- | --- |
-| 公告：已读情况 / 新增 / 编辑 / 删除 / 发布 / 下线 | `notify:announcement:ReadState`、`Create`、`Update`、`Delete`、`Publish`、`Offline` |
-| 消息类型：新增 / 编辑 / 删除 | `notify:notify-type:Create`、`Update`、`Delete` |
-| 消息模板：新增 / 编辑 / 删除 / 预览 | `notify:notify-template:Create`、`Update`、`Delete`、`Preview` |
-| 发送记录：明细 / 重试 | `notify:notify-delivery:Detail`、`Retry` |
-| 消息记录：接收情况 | `notify:notify-message:Detail` |
-| 发送通知：发送（含定时发送） | `notify:notify-send:Send` |
-| 定时发送：立即发送 / 重试 / 取消 | `notify:notify-schedule:SendNow`、`Retry`、`Cancel` |
+| 公告：已读情况 / 新增 / 编辑 / 删除 / 发布 / 下线 | `admin:announcement:ReadState`、`Create`、`Update`、`Delete`、`Publish`、`Offline` |
+| 消息类型：新增 / 编辑 / 删除 | `admin:notify-type:Create`、`Update`、`Delete` |
+| 消息模板：新增 / 编辑 / 删除 / 预览 | `admin:notify-template:Create`、`Update`、`Delete`、`Preview` |
+| 发送记录：明细 / 重试 | `admin:notify-delivery:Detail`、`Retry` |
+| 消息记录：接收情况 | `admin:notify-message:Detail` |
+| 发送通知：发送（含定时发送） | `admin:notify-send:Send` |
+| 定时发送：立即发送 / 重试 / 取消 | `admin:notify-schedule:SendNow`、`Retry`、`Cancel` |
 
 「我的消息」「发送通知」页里的收件人、受众选项只要求登录（`AccessAuthenticated`），对应按钮不配权限。搜索、重置、清空等不产生授权动作的按钮同样不配。
 
