@@ -91,6 +91,22 @@ type RetrieveLoginLogsReq struct {
 	LoginTimeBetween string `json:"loginTime"` // 登录时间区间（Y-m-d H:i:s，逗号分隔 "start,end"）
 }
 
+// ListMyLoginLogs 分页返回指定用户自己的登录记录。
+func (i *LogService) ListMyLoginLogs(ctx context.Context, userID uint, page, pageSize int) (count int64, list []model.LoginLog, err error) {
+	if page < 1 {
+		page = 1
+	}
+	if pageSize < 1 {
+		pageSize = 20
+	}
+	if pageSize > 50 {
+		pageSize = 50
+	}
+	return i.logRepo.WithContext(ctx).RetrieveLoginLogs(page, pageSize, func(tx *gorm.DB) {
+		tx.Where("user_id = ?", userID)
+	})
+}
+
 func (i *LogService) RetrieveLoginLogs(ctx context.Context, req *RetrieveLoginLogsReq) (count int64, list []model.LoginLog, err error) {
 	if err := i.validate.Struct(req); err != nil {
 		return 0, nil, err

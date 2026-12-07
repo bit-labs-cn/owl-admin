@@ -36,5 +36,8 @@ func Models() []any {
 		&LegalSceneItem{},
 		&LegalEvent{},
 		&Setting{},
+		&OAuthClient{},
+		&OAuthGrant{},
+		&UserIdentity{},
 	}
 }

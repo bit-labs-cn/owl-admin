@@ -7,6 +7,7 @@ import (
 	"bit-labs.cn/owl-admin/app/database/seeder"
 	"bit-labs.cn/owl-admin/app/notification"
 	"bit-labs.cn/owl-admin/app/provider/jwt"
+	"bit-labs.cn/owl-admin/app/provider/oauth2"
 	"bit-labs.cn/owl-admin/app/route"
 	"bit-labs.cn/owl-admin/app/subscribe"
 	"bit-labs.cn/owl/contract/foundation"
@@ -50,6 +51,8 @@ func (i *SubAppAdmin) RegisterMigrate() []any {
 func (i *SubAppAdmin) BeforeMigrate(db *gorm.DB) error { return nil }
 
 func (i *SubAppAdmin) AfterMigrate(db *gorm.DB) error {
+	// 超管是登录入口，先同步创建，再异步补其他基础数据。
+	seeder.InitSuperAdmin(db)
 	go seeder.InitAllDictData(db)
 	go seeder.InitAdminAreaData(db)
 	go seeder.InitLegalData(db)
@@ -67,6 +70,7 @@ func (i *SubAppAdmin) ServiceProviders() []foundation.ServiceProvider {
 		&captcha.CaptchaServiceProvider{},
 		&storage.StorageServiceProvider{},
 		&mailer.MailerServiceProvider{},
+		&oauth2.Oauth2ServiceProvider{},
 	}
 }
 func (i *SubAppAdmin) RegisterMenus() []*router.Menu {
@@ -147,5 +151,18 @@ func (i *SubAppAdmin) Binds() []any {
 		repository.NewSchedulerRepository,
 		service.NewSchedulerService,
 		v1.NewSchedulerHandle,
+		repository.NewOAuthClientRepository,
+		repository.NewOAuthGrantRepository,
+		repository.NewUserIdentityRepository,
+		service.NewRedisOAuthStore,
+		service.NewOAuthClientService,
+		service.NewOAuthGrantService,
+		service.NewOAuthServerService,
+		service.NewUserIdentityService,
+		service.NewOAuthPendingService,
+		v1.NewOAuthServerHandle,
+		v1.NewOAuthClientHandle,
+		v1.NewOAuthGrantHandle,
+		v1.NewOAuthPendingHandle,
 	}, notification.Bindings()...)
 }

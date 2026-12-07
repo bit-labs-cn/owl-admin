@@ -17,7 +17,7 @@ owl-admin/
 └─ app/                          # 业务子应用（admin）
    ├─ app.go                     # 子应用注册：服务提供者、路由、绑定、启动钩子
    ├─ cmd/                       # CLI 命令（子应用级别；切换为 ConsoleShell 模式后可用）
-   │  ├─ gen-password.go         # 生成 bcrypt 密码（用于配置中的 admin.password）
+   │  ├─ gen-password.go         # 生成 bcrypt 密码（用于重置或自定义初始密码）
    │  └─ version.go              # 输出版本号
    ├─ route/                     # 路由注册与菜单定义
    │  └─ api.go                  # /api/v1 下的路由、访问级别、菜单元信息
@@ -102,8 +102,10 @@ go mod download
 你需要重点检查/修改以下配置：
 
 - `conf/app.yaml`
-  - `admin.username` / `admin.password`：用于内置超管登录（密码为 bcrypt hash；示例模板默认对应明文 `123qwe`）
-  - 说明：当登录用户名命中 `admin.username` 时，会返回内置超级管理员资料（ID/用户名等为系统内置固定值）
+  - `app-name` / `app-env`：本部署的应用标识与运行环境
+  - 内置超管不再写在配置里：首次启动由 seeder 在 `admin_user` 表创建一条 `is_super_admin = true` 的记录，默认用户名 `admin`、默认密码 `123qwe`
+  - 首次部署可用环境变量指定初始账号：`OWL_SUPER_ADMIN_USERNAME`、`OWL_SUPER_ADMIN_PASSWORD`；已有超管时 seeder 不会再覆盖任何资料
+  - 超管是普通数据库账号，可以在用户管理里重置密码；但不能被删除或停用
 - `conf/router.yaml`
   - `server.host` / `server.port`：HTTP 监听地址与端口（默认 `0.0.0.0:8080`）
 - `conf/database.yaml`

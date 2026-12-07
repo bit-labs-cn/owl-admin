@@ -22,13 +22,24 @@ func NewJWTService(opt JWTOptions) *JWTService {
 	return &JWTService{opt: opt}
 }
 
+func (i *JWTService) Options() JWTOptions {
+	return i.opt
+}
+
 type UserClaims struct {
 	model.User
 	jwt.Claims
 }
 
 func (i *JWTService) GenerateToken(u *model.User) (string, error) {
-	expire := time.Now().Add(time.Second * time.Duration(i.opt.Expire))
+	return i.GenerateTokenWithTTL(u, time.Second*time.Duration(i.opt.Expire))
+}
+
+func (i *JWTService) GenerateTokenWithTTL(u *model.User, ttl time.Duration) (string, error) {
+	if ttl <= 0 {
+		ttl = time.Second * time.Duration(i.opt.Expire)
+	}
+	expire := time.Now().Add(ttl)
 	claims := UserClaims{
 		User: *u,
 		Claims: jwt.RegisteredClaims{

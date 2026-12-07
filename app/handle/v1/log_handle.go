@@ -4,6 +4,7 @@ import (
 	"bit-labs.cn/owl-admin/app/service"
 	"bit-labs.cn/owl/provider/router"
 	"github.com/gin-gonic/gin"
+	"github.com/spf13/cast"
 )
 
 var _ router.Handler = (*LogHandle)(nil)
@@ -29,6 +30,23 @@ func (i *LogHandle) ModuleName() (string, string) {
 // @Success		200		{object}	router.PageResp					"操作成功"
 // @Failure		500		{object}	router.Resp						"服务器内部错误"
 // @Router			/api/v1/monitor/login-logs [POST]
+// MyLoginLogs 分页返回当前登录用户自己的登录记录。
+func (i *LogHandle) MyLoginLogs(ctx *gin.Context) {
+	userID, err := currentUserID(ctx)
+	if err != nil {
+		router.Fail(ctx, err)
+		return
+	}
+	page := cast.ToInt(ctx.DefaultQuery("page", "1"))
+	pageSize := cast.ToInt(ctx.DefaultQuery("pageSize", "20"))
+	count, list, err := i.logSvc.ListMyLoginLogs(ctx.Request.Context(), userID, page, pageSize)
+	if err != nil {
+		router.Fail(ctx, err)
+		return
+	}
+	router.PageSuccess(ctx, int(count), page, pageSize, list)
+}
+
 func (i *LogHandle) LoginLogs(ctx *gin.Context) {
 	var req service.RetrieveLoginLogsReq
 	if err := ctx.ShouldBindJSON(&req); err != nil {

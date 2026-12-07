@@ -91,6 +91,9 @@ func (i *UserService) BatchDeleteUsers(ctx context.Context, req *BatchUserIDsReq
 	if err := i.ensureUsersInScope(ctx, ids...); err != nil {
 		return err
 	}
+	if err := i.ensureUsersNotSuperAdmin(ctx, ids...); err != nil {
+		return err
+	}
 
 	l := i.locker.New()
 	if err := l.Lock("user:batch-delete"); err != nil {
@@ -116,6 +119,9 @@ func (i *UserService) BatchChangeUserStatus(ctx context.Context, req *BatchChang
 		return err
 	}
 	if err := i.ensureUsersInScope(ctx, ids...); err != nil {
+		return err
+	}
+	if err := i.ensureUsersNotSuperAdmin(ctx, ids...); err != nil {
 		return err
 	}
 

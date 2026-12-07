@@ -89,11 +89,11 @@ func init() {
 			[]string{"openid", "profile", "email", "phone"},
 			"",
 			identityFields{
-				username: []string{"username"},
-				nickName: []string{"nickname"},
+				username: []string{"preferred_username", "username", "sub"},
+				nickName: []string{"name", "nickname"},
 				email:    []string{"email"},
-				phone:    []string{"mobile"},
-				id:       []string{"user_id"},
+				phone:    []string{"phone_number", "mobile"},
+				id:       []string{"sub", "user_id"},
 			},
 		)
 	})

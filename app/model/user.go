@@ -26,6 +26,12 @@ const (
 	UserSexUnknown = 3 // 未知
 )
 
+// 双因素认证状态。0 表示未开启。
+const (
+	MFAStatusDisabled = 0
+	MFAStatusEnabled  = 1
+)
+
 // 用户来源，表示账号是怎么来的，不是联系邮箱或手机号。
 // 空字符串是后台添加和批量导入。邮箱注册、手机号注册、Oauth2 提供方各自写入对应标识。
 const (
@@ -89,20 +95,23 @@ func ParseUserSourceQuery(query string) (stored string, ok bool) {
 
 type User struct {
 	db.BaseModel
-	Avatar     string     `gorm:"comment:用户头像" json:"avatar"`
-	Username   string     `gorm:"comment:用户名称;type:string;size:512" json:"username"`
-	Nickname   string     `gorm:"comment:用户昵称;type:string;size:128" json:"nickname"`
-	Password   string     `gorm:"comment:用户密码" json:"-"`
-	Remark     string     `gorm:"comment:remark" json:"remark"`
-	Phone      string     `gorm:"comment:手机;type:string;size:32" json:"phone"`
-	Email      string     `gorm:"comment:邮箱" json:"email"`
-	Status     int        `gorm:"comment:状态" json:"status"`
-	Sex        int        `gorm:"comment:性别" json:"sex"`
-	VerifiedAt *time.Time `gorm:"comment:验证时间" json:"verified_at"`
-	RegisterIP string     `gorm:"comment:注册IP;type:string;size:64" json:"register_ip"`
-	Source     string     `gorm:"comment:用户来源" json:"source"`
-	SourceID   string     `gorm:"comment:第三方用户唯一标识" json:"sourceID"`
-	SourceRaw  string     `gorm:"comment:第三方登录原始信息;type:text" json:"sourceRaw,omitempty"`
+	Avatar           string     `gorm:"comment:用户头像" json:"avatar"`
+	Username         string     `gorm:"comment:用户名称;type:string;size:512" json:"username"`
+	Nickname         string     `gorm:"comment:用户昵称;type:string;size:128" json:"nickname"`
+	Password         string     `gorm:"comment:用户密码" json:"-"`
+	Remark           string     `gorm:"comment:remark" json:"remark"`
+	Phone            string     `gorm:"comment:手机;type:string;size:32" json:"phone"`
+	Email            string     `gorm:"comment:邮箱" json:"email"`
+	Status           int        `gorm:"comment:状态" json:"status"`
+	Sex              int        `gorm:"comment:性别" json:"sex"`
+	VerifiedAt       *time.Time `gorm:"comment:验证时间" json:"verified_at"`
+	RegisterIP       string     `gorm:"comment:注册IP;type:string;size:64" json:"register_ip"`
+	Source           string     `gorm:"comment:用户来源" json:"source"`
+	SourceID         string     `gorm:"comment:第三方用户唯一标识" json:"sourceID"`
+	SourceRaw        string     `gorm:"comment:第三方登录原始信息;type:text" json:"sourceRaw,omitempty"`
+	MFAStatus        int        `gorm:"comment:双因素认证状态;default:0" json:"mfaStatus"`
+	MFASecret        string     `gorm:"comment:双因素认证密钥;type:string;size:128" json:"-"`
+	MFARecoveryCodes string     `gorm:"comment:双因素恢复码哈希;type:text" json:"-"`
 
 	Roles  []Role      `gorm:"many2many:admin_user_role;joinForeignKey:user_id;References:id;JoinReferences:role_id" json:"roles"`
 	Menus  []Menu      `gorm:"many2many:admin_user_menu;joinForeignKey:user_id;References:id;JoinReferences:menu_id" json:"menus"`
@@ -110,7 +119,7 @@ type User struct {
 	Depts  []Dept      `gorm:"many2many:admin_user_dept;joinForeignKey:user_id;References:id;JoinReferences:dept_id" json:"depts,omitempty"`
 
 	Permissions  []string `json:"permissions" gorm:"-"`
-	IsSuperAdmin bool     `json:"isSuperAdmin" gorm:"-"`
+	IsSuperAdmin bool     `gorm:"column:is_super_admin;comment:是否内置超管;default:false" json:"isSuperAdmin"`
 	update       map[string]bool
 }
 
@@ -167,17 +176,6 @@ func (i *User) GetDeptIDs() []string {
 		ids = append(ids, cast.ToString(d.ID))
 	}
 	return ids
-}
-
-func NewSuperUser() User {
-	return User{
-		BaseModel:    db.BaseModel{ID: 761297884},
-		Username:     "admin",
-		Nickname:     "超级管理员",
-		IsSuperAdmin: true,
-		Permissions:  []string{"*:*:*"},
-		Roles:        []Role{{Name: "superAdmin"}},
-	}
 }
 
 // UserMenu 用户菜单

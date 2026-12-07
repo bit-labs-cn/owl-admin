@@ -25,7 +25,11 @@ type UserRepositoryInterface interface {
 	Retrieve(page, pageSize int, fn func(db *gorm.DB)) (count int64, list []model.User, err error)
 	GetByName(name string) (model.User, error)
 	GetByEmail(email string) (model.User, error)
+	GetByPhone(phone string) (model.User, error)
+	CountByEmail(email string) (int64, error)
+	CountByPhone(phone string) (int64, error)
 	UniqueByEmail(id uint, email string) bool
+	UniqueByPhone(id uint, phone string) bool
 	GetByNameAndThirdProvider(name string, provider string, sourceID string) (model.User, error)
 	// UpdateSourceRaw 写入第三方登录带回的原始用户资料。
 	UpdateSourceRaw(id uint, raw string) error
@@ -149,6 +153,16 @@ func (i *UserRepository) UniqueByEmail(id uint, email string) bool {
 	return exists
 }
 
+func (i *UserRepository) UniqueByPhone(id uint, phone string) bool {
+	if phone == "" {
+		return false
+	}
+	_, exists := i.BaseRepository.Unique(id, func(db *gorm.DB) {
+		db.Where("phone = ?", phone)
+	})
+	return exists
+}
+
 func (i *UserRepository) GetByNameAndThirdProvider(name string, provider string, sourceID string) (model.User, error) {
 	var user model.User
 	err := i.db.Where("username = ?", name).Where("source = ?", provider).Where("source_id = ?", sourceID).Preload("Roles").First(&user).Error
@@ -176,4 +190,22 @@ func (i *UserRepository) ListSources() ([]string, error) {
 		sources = append(sources, row.Source)
 	}
 	return sources, nil
+}
+
+func (i *UserRepository) GetByPhone(phone string) (model.User, error) {
+	var user model.User
+	err := i.db.Where("phone = ?", phone).Preload("Roles").First(&user).Error
+	return user, err
+}
+
+func (i *UserRepository) CountByEmail(email string) (int64, error) {
+	var count int64
+	err := i.db.Model(&model.User{}).Where("email = ?", email).Count(&count).Error
+	return count, err
+}
+
+func (i *UserRepository) CountByPhone(phone string) (int64, error) {
+	var count int64
+	err := i.db.Model(&model.User{}).Where("phone = ?", phone).Count(&count).Error
+	return count, err
 }

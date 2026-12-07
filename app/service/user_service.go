@@ -21,14 +21,12 @@ import (
 	contractEvent "bit-labs.cn/owl/contract/event"
 	mailerContract "bit-labs.cn/owl/contract/mailer"
 	"bit-labs.cn/owl/provider/captcha"
-	"bit-labs.cn/owl/provider/conf"
 	"bit-labs.cn/owl/provider/db"
 	"bit-labs.cn/owl/provider/mailer"
 	owlredis "bit-labs.cn/owl/provider/redis"
 	"bit-labs.cn/owl/provider/router"
 	"bit-labs.cn/owl/utils"
 	validatorv10 "github.com/go-playground/validator/v10"
-	"github.com/golang-module/carbon"
 	"github.com/jinzhu/copier"
 	"gorm.io/gorm"
 )
@@ -49,6 +47,12 @@ const (
 	registerCooldownPrefix = "register:cooldown:"
 	registerCodeLength     = 6
 	registerCodeTTL        = 10 * time.Minute
+
+	resetPwdCodeKeyPrefix  = "reset_pwd:code:"
+	resetPwdCooldownPrefix = "reset_pwd:cooldown:"
+
+	loginCodeKeyPrefix  = "login:code:"
+	loginCooldownPrefix = "login:cooldown:"
 )
 
 func UserExists() *errContract.BizError {
@@ -119,10 +123,11 @@ type UserSourceOption struct {
 }
 
 type LoginReq struct {
-	Username string          `json:"username" validate:"required" label:"用户名"` // 用户名
-	Password string          `json:"password" validate:"required" label:"密码"`  // 密码
-	DeviceID string          `json:"deviceId" validate:"omitempty,max=64" label:"设备指纹"`
-	Captcha  *captcha.Answer `json:"captcha" validate:"omitempty" label:"验证码"`
+	Username   string          `json:"username" validate:"required" label:"用户名"` // 用户名
+	Password   string          `json:"password" validate:"required" label:"密码"`  // 密码
+	DeviceID   string          `json:"deviceId" validate:"omitempty,max=64" label:"设备指纹"`
+	RememberMe bool            `json:"rememberMe"`
+	Captcha    *captcha.Answer `json:"captcha" validate:"omitempty" label:"验证码"`
 }
 
 // LoginContext 登录请求上下文（由 handle 注入）
@@ -143,24 +148,61 @@ type LoginSuccessEvent struct {
 	LoginTime    string
 }
 
-// SendRegisterCodeReq 发送注册验证码
+// SendRegisterCodeReq 发送注册验证码，邮箱和手机号二选一。
 type SendRegisterCodeReq struct {
-	Email   string          `json:"email" validate:"required,email" label:"邮箱"`
+	Email   string          `json:"email" validate:"omitempty,email" label:"邮箱"`
+	Phone   string          `json:"phone" validate:"omitempty" label:"手机号"`
 	Captcha *captcha.Answer `json:"captcha" validate:"omitempty" label:"图形验证码"`
 }
 
-// EmailRegisterReq 邮箱注册
+// EmailRegisterReq 邮箱或手机号验证码注册。
 type EmailRegisterReq struct {
-	Email    string          `json:"email" validate:"required,email" label:"邮箱"`
+	Email    string          `json:"email" validate:"omitempty,email" label:"邮箱"`
+	Phone    string          `json:"phone" validate:"omitempty" label:"手机号"`
 	Code     string          `json:"code" validate:"required,len=6" label:"验证码"`
 	Password string          `json:"password" validate:"required,min=6,max=64" label:"密码"`
 	NickName string          `json:"nickName" validate:"omitempty,max=32" label:"昵称"`
 	Captcha  *captcha.Answer `json:"captcha" validate:"omitempty" label:"图形验证码"`
 }
 
+type SendResetPasswordCodeReq struct {
+	Email   string          `json:"email" validate:"omitempty,email" label:"邮箱"`
+	Account string          `json:"account" validate:"omitempty" label:"手机号或邮箱"`
+	Captcha *captcha.Answer `json:"captcha" validate:"omitempty" label:"图形验证码"`
+}
+
+type VerifyResetPasswordCodeReq struct {
+	Email   string `json:"email" validate:"omitempty,email" label:"邮箱"`
+	Account string `json:"account" validate:"omitempty" label:"手机号或邮箱"`
+	Code    string `json:"code" validate:"required,len=6" label:"验证码"`
+}
+
+type ResetPasswordByEmailReq struct {
+	Email       string `json:"email" validate:"omitempty,email" label:"邮箱"`
+	Account     string `json:"account" validate:"omitempty" label:"手机号或邮箱"`
+	Code        string `json:"code" validate:"required,len=6" label:"验证码"`
+	NewPassword string `json:"newPassword" validate:"required,min=6,max=64" label:"新密码"`
+}
+
+type SendLoginCodeReq struct {
+	Account string          `json:"account" validate:"omitempty" label:"手机号或邮箱"`
+	Email   string          `json:"email" validate:"omitempty,email" label:"邮箱"`
+	Captcha *captcha.Answer `json:"captcha" validate:"omitempty" label:"图形验证码"`
+}
+
+type EmailCodeLoginReq struct {
+	Account    string `json:"account" validate:"omitempty" label:"手机号或邮箱"`
+	Email      string `json:"email" validate:"omitempty,email" label:"邮箱"`
+	Code       string `json:"code" validate:"required,len=6" label:"验证码"`
+	RememberMe bool   `json:"rememberMe"`
+}
+
 type LoginResp struct {
 	*model.User
-	AccessToken string `json:"accessToken,omitempty"` // 访问令牌
+	AccessToken string `json:"accessToken,omitempty"`
+	MFARequired bool   `json:"mfaRequired,omitempty"`
+	MFATicket   string `json:"mfaTicket,omitempty"`
+	RememberMe  bool   `json:"rememberMe,omitempty"`
 }
 
 type ChangePasswordReq struct {
@@ -202,13 +244,13 @@ type UserService struct {
 	roleRepo          repository.RoleRepositoryInterface
 	trustedDeviceRepo repository.TrustedDeviceRepositoryInterface
 	eventBus          contractEvent.EventBus
-	configure         *conf.Configure
 	locker            owlredis.LockerFactory
 	validate          *validatorv10.Validate
 	redisClient       redis.UniversalClient
 	mailer            *mailer.MailerManager
 	settings          *SettingService
 	dataScope         *DataScopeService
+	smsSender         SMSSender
 }
 
 func NewUserService(
@@ -219,7 +261,6 @@ func NewUserService(
 	trustedDeviceRepo repository.TrustedDeviceRepositoryInterface,
 	tx *gorm.DB,
 	eventBus contractEvent.EventBus,
-	configure *conf.Configure,
 	jwtSvc *jwt.JWTService,
 	menuManager *router.MenuRepository,
 	locker owlredis.LockerFactory,
@@ -238,7 +279,6 @@ func NewUserService(
 		trustedDeviceRepo: trustedDeviceRepo,
 		BaseRepository:    db.NewBaseRepository[model.User](tx),
 		eventBus:          eventBus,
-		configure:         configure,
 		jwtSvc:            jwtSvc,
 		menuManger:        menuManager,
 		locker:            locker,
@@ -272,38 +312,10 @@ func (i *UserService) Login(ctx context.Context, req *LoginReq, loginCtx *LoginC
 		return nil, ErrLogin
 	}
 
-	token, err := i.jwtSvc.GenerateToken(user)
-	if err != nil {
-		return nil, err
-	}
-
 	if req.DeviceID != "" {
 		i.recordTrustedDevice(ctx, user.ID, req.DeviceID, ip, ua, captcha.VerifiedFromContext(ctx))
 	}
-
-	loginEvt, err := contractEvent.NewEvent(event.UserLoginSuccess, &LoginSuccessEvent{
-		Ctx:          ctx,
-		UserID:       user.ID,
-		Username:     user.Username,
-		IsSuperAdmin: user.IsSuperAdmin,
-		IP:           ip,
-		UserAgent:    ua,
-		LoginTime:    carbon.Now().ToDateTimeString(),
-	}, contractEvent.WithPriority(contractEvent.PriorityHigh))
-	if err != nil {
-		return nil, err
-	}
-	// 登录成功事件与登录本身一起落库：写不进发件箱就不放行登录，避免登录日志永远缺失。
-	if err = i.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		return i.eventBus.PublishTx(ctx, tx, loginEvt)
-	}); err != nil {
-		return nil, err
-	}
-
-	return &LoginResp{
-		User:        user,
-		AccessToken: token,
-	}, nil
+	return i.CompleteLogin(ctx, user, req.RememberMe, loginCtx, "")
 }
 
 // recordTrustedDevice 登录成功后更新可信设备记录
@@ -345,35 +357,18 @@ func (i *UserService) LoginByThirdParty(ctx context.Context, username, provider,
 		thirdProvider.SourceRaw = sourceRaw
 	}
 
-	token, err := i.jwtSvc.GenerateToken(&thirdProvider)
-	return &LoginResp{
-		User:        &thirdProvider,
-		AccessToken: token,
-	}, err
+	return i.CompleteLogin(ctx, &thirdProvider, true, nil, "")
 }
 
-// GetUserByName 根据用户名查找用户
+// GetUserByName 根据用户名查找用户，内置超管同样来自数据库。
 func (i *UserService) GetUserByName(ctx context.Context, name string) (*model.User, error) {
-
-	var adminLoginReq LoginReq
-	err := i.configure.GetConfig("app.admin", &adminLoginReq)
+	user, err := i.userRepo.WithContext(ctx).GetByName(name)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, ErrLogin
+	}
 	if err != nil {
 		return nil, err
 	}
-
-	// 查找用户，优先从配置里面找admin
-	var user model.User
-	if name == adminLoginReq.Username {
-		user = model.NewSuperUser()
-		user.Password = adminLoginReq.Password
-	} else {
-		// 从数据库查找用户
-		user, err = i.userRepo.WithContext(ctx).GetByName(name)
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, ErrLogin
-		}
-	}
-
 	return &user, nil
 }
 
@@ -516,6 +511,50 @@ func (i *UserService) ResetUserPassword(ctx context.Context, req *ResetPasswordR
 type ChangeAvatarReq struct {
 	UserID uint   `json:"userId,string" validate:"required" label:"用户ID"`
 	Avatar string `json:"avatar" validate:"required,url" label:"头像"`
+}
+
+type UpdateMyProfileReq struct {
+	UserID   uint   `json:"-" validate:"required"`
+	Nickname string `json:"nickname" validate:"required,max=64" label:"昵称"`
+	Email    string `json:"email" validate:"omitempty,email,max=128" label:"邮箱"`
+	Phone    string `json:"phone" validate:"omitempty,max=32" label:"手机号"`
+	Sex      int    `json:"sex" validate:"omitempty,oneof=0 1 2" label:"性别"`
+	Remark   string `json:"remark" validate:"omitempty,max=255" label:"个人简介"`
+}
+
+// UpdateMyProfile 当前登录用户更新个人基础资料
+func (i *UserService) UpdateMyProfile(ctx context.Context, req *UpdateMyProfileReq) (*model.User, error) {
+	if err := i.validate.Struct(req); err != nil {
+		return nil, err
+	}
+	l := i.locker.New()
+	if err := l.Lock("user:profile:" + cast.ToString(req.UserID)); err != nil {
+		return nil, err
+	}
+	defer l.Unlock()
+
+	repo := i.userRepo.WithContext(ctx)
+	user, err := repo.FindById(req.UserID)
+	if err != nil {
+		return nil, err
+	}
+	email := strings.ToLower(strings.TrimSpace(req.Email))
+	if email != "" && email != strings.ToLower(user.Email) && repo.UniqueByEmail(user.ID, email) {
+		return nil, errors.New("该邮箱已被其他账号使用")
+	}
+	phone := strings.TrimSpace(req.Phone)
+	if phone != "" && phone != strings.TrimSpace(user.Phone) && repo.UniqueByPhone(user.ID, phone) {
+		return nil, errors.New("该手机号已被其他账号使用")
+	}
+	user.Nickname = strings.TrimSpace(req.Nickname)
+	user.Email = email
+	user.Phone = phone
+	user.Sex = req.Sex
+	user.Remark = strings.TrimSpace(req.Remark)
+	if err := repo.Save(user); err != nil {
+		return nil, err
+	}
+	return user, nil
 }
 
 // ChangeUserAvatar 修改用户头像
@@ -793,6 +832,22 @@ func (i *UserService) SendRegisterCode(ctx context.Context, req *SendRegisterCod
 		return err
 	}
 
+	if strings.TrimSpace(req.Phone) != "" {
+		phone, ok := normalizePhone(req.Phone)
+		if !ok {
+			return errContract.NewBizError("INVALID_ACCOUNT", "请输入有效的手机号")
+		}
+		if i.userRepo.WithContext(ctx).UniqueByPhone(0, phone) {
+			return UserExists()
+		}
+		return i.issueCode(ctx, registerCooldownPrefix, registerCodeKeyPrefix, phone, func(code string, minutes int) error {
+			return i.sendSMS(ctx, phone, code, minutes)
+		})
+	}
+	if strings.TrimSpace(req.Email) == "" {
+		return errContract.NewBizError("INVALID_ACCOUNT", "请输入手机号或邮箱")
+	}
+
 	email := strings.ToLower(strings.TrimSpace(req.Email))
 	if i.userRepo.WithContext(ctx).UniqueByEmail(0, email) {
 		return UserExists()
@@ -843,6 +898,16 @@ func (i *UserService) RegisterByEmail(ctx context.Context, req *EmailRegisterReq
 	if err := i.ensureRegisterOpen(ctx); err != nil {
 		return err
 	}
+	if strings.TrimSpace(req.Phone) != "" && strings.TrimSpace(req.Email) == "" {
+		phone, ok := normalizePhone(req.Phone)
+		if !ok {
+			return errContract.NewBizError("INVALID_ACCOUNT", "请输入有效的手机号")
+		}
+		return i.registerByPhone(ctx, phone, strings.TrimSpace(req.Code), req.Password, req.NickName, registerIP)
+	}
+	if strings.TrimSpace(req.Email) == "" {
+		return errContract.NewBizError("INVALID_ACCOUNT", "请输入手机号或邮箱")
+	}
 
 	email := strings.ToLower(strings.TrimSpace(req.Email))
 	code := strings.TrimSpace(req.Code)
@@ -891,6 +956,258 @@ func (i *UserService) RegisterByEmail(ctx context.Context, req *EmailRegisterReq
 		return err
 	}
 
+	_ = i.redisClient.Del(ctx, codeKey).Err()
+	return nil
+}
+
+// SendLoginCode 发送验证码登录验证码（支持邮箱与手机号）
+func (i *UserService) SendLoginCode(ctx context.Context, req *SendLoginCodeReq) error {
+	if err := i.validate.Struct(req); err != nil {
+		return err
+	}
+	account := strings.TrimSpace(req.Account)
+	if account == "" {
+		account = strings.TrimSpace(req.Email)
+	}
+	if account == "" {
+		return errContract.NewBizError("INVALID_ACCOUNT", "请输入手机号或邮箱")
+	}
+
+	isEmail := strings.Contains(account, "@")
+	if !isEmail {
+		phone, ok := normalizePhone(account)
+		if !ok {
+			return errContract.NewBizError("INVALID_ACCOUNT", "请输入有效的手机号或邮箱")
+		}
+		if _, err := i.userRepo.WithContext(ctx).GetByPhone(phone); err != nil {
+			return UserNotFound()
+		}
+		return i.issueCode(ctx, loginCooldownPrefix, loginCodeKeyPrefix, phone, func(code string, minutes int) error {
+			return i.sendSMS(ctx, phone, code, minutes)
+		})
+	}
+
+	codeTTL, cooldown, err := i.registerTiming(ctx)
+	if err != nil {
+		return err
+	}
+
+	email := strings.ToLower(account)
+	user, err := i.userRepo.WithContext(ctx).GetByEmail(email)
+	if err != nil || user.ID == 0 {
+		return UserNotFound()
+	}
+
+	cooldownKey := loginCooldownPrefix + email
+	ok, err := i.redisClient.SetNX(ctx, cooldownKey, "1", cooldown).Result()
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return EmailCodeTooOften()
+	}
+
+	code, err := generateNumericCode(registerCodeLength)
+	if err != nil {
+		return err
+	}
+
+	codeKey := loginCodeKeyPrefix + email
+	if err = i.redisClient.Set(ctx, codeKey, code, codeTTL).Err(); err != nil {
+		return err
+	}
+
+	minutes := int(codeTTL.Minutes())
+	subject := "登录验证码"
+	body := fmt.Sprintf("您的登录验证码为：%s，%d 分钟内有效。如非本人操作请忽略。", code, minutes)
+	htmlBody := fmt.Sprintf("<p>您的登录验证码为：<strong>%s</strong>，%d 分钟内有效。</p><p>如非本人操作请忽略。</p>", code, minutes)
+
+	if err = i.mailer.Send(ctx, &mailerContract.Message{
+		To:      []string{email},
+		Subject: subject,
+		Body:    body,
+		HTML:    htmlBody,
+	}); err != nil {
+		_ = i.redisClient.Del(ctx, codeKey).Err()
+		return EmailSendFailed()
+	}
+	return nil
+}
+
+// LoginByEmailCode 验证码登录（支持邮箱与手机号）
+func (i *UserService) LoginByEmailCode(ctx context.Context, req *EmailCodeLoginReq) (*LoginResp, error) {
+	if err := i.validate.Struct(req); err != nil {
+		return nil, err
+	}
+	account := strings.TrimSpace(req.Account)
+	if account == "" {
+		account = strings.TrimSpace(req.Email)
+	}
+	if account == "" {
+		return nil, errContract.NewBizError("INVALID_ACCOUNT", "请输入手机号或邮箱")
+	}
+	accountKey := strings.ToLower(account)
+	code := strings.TrimSpace(req.Code)
+
+	codeKey := loginCodeKeyPrefix + accountKey
+	stored, err := i.redisClient.Get(ctx, codeKey).Result()
+	if err != nil {
+		if errors.Is(err, redis.Nil) {
+			return nil, EmailCodeInvalid()
+		}
+		return nil, err
+	}
+	if stored != code {
+		return nil, EmailCodeInvalid()
+	}
+
+	var user model.User
+	if strings.Contains(accountKey, "@") {
+		user, err = i.userRepo.WithContext(ctx).GetByEmail(accountKey)
+	} else {
+		user, err = i.userRepo.WithContext(ctx).GetByPhone(account)
+	}
+	if err != nil || user.ID == 0 {
+		return nil, UserNotFound()
+	}
+	if user.Status != model.UserStatusEnabled {
+		return nil, ErrLogin
+	}
+
+	_ = i.redisClient.Del(ctx, codeKey).Err()
+	return i.CompleteLogin(ctx, &user, req.RememberMe, nil, "")
+}
+
+// SendResetPasswordCode 发送邮箱找回密码验证码
+func (i *UserService) SendResetPasswordCode(ctx context.Context, req *SendResetPasswordCodeReq) error {
+	if err := i.validate.Struct(req); err != nil {
+		return err
+	}
+	target, bySMS, err := resolveAccount(req.Email, req.Account)
+	if err != nil {
+		return err
+	}
+	if bySMS {
+		if _, err = i.userRepo.WithContext(ctx).GetByPhone(target); err != nil {
+			return UserNotFound()
+		}
+		return i.issueCode(ctx, resetPwdCooldownPrefix, resetPwdCodeKeyPrefix, target, func(code string, minutes int) error {
+			return i.sendSMS(ctx, target, code, minutes)
+		})
+	}
+
+	codeTTL, cooldown, err := i.registerTiming(ctx)
+	if err != nil {
+		return err
+	}
+
+	email := target
+	user, err := i.userRepo.WithContext(ctx).GetByEmail(email)
+	if err != nil || user.ID == 0 {
+		return UserNotFound()
+	}
+
+	cooldownKey := resetPwdCooldownPrefix + email
+	ok, err := i.redisClient.SetNX(ctx, cooldownKey, "1", cooldown).Result()
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return EmailCodeTooOften()
+	}
+
+	code, err := generateNumericCode(registerCodeLength)
+	if err != nil {
+		return err
+	}
+
+	codeKey := resetPwdCodeKeyPrefix + email
+	if err = i.redisClient.Set(ctx, codeKey, code, codeTTL).Err(); err != nil {
+		return err
+	}
+
+	minutes := int(codeTTL.Minutes())
+	subject := "密码重置验证码"
+	body := fmt.Sprintf("您的密码重置验证码为：%s，%d 分钟内有效。如非本人操作请忽略。", code, minutes)
+	htmlBody := fmt.Sprintf("<p>您的密码重置验证码为：<strong>%s</strong>，%d 分钟内有效。</p><p>如非本人操作请忽略。</p>", code, minutes)
+
+	if err = i.mailer.Send(ctx, &mailerContract.Message{
+		To:      []string{email},
+		Subject: subject,
+		Body:    body,
+		HTML:    htmlBody,
+	}); err != nil {
+		_ = i.redisClient.Del(ctx, codeKey).Err()
+		return EmailSendFailed()
+	}
+	return nil
+}
+
+// VerifyResetPasswordCode 校验邮箱重置验证码（不立即销毁）
+func (i *UserService) VerifyResetPasswordCode(ctx context.Context, req *VerifyResetPasswordCodeReq) error {
+	if err := i.validate.Struct(req); err != nil {
+		return err
+	}
+	target, _, err := resolveAccount(req.Email, req.Account)
+	if err != nil {
+		return err
+	}
+	code := strings.TrimSpace(req.Code)
+	stored, err := i.redisClient.Get(ctx, resetPwdCodeKeyPrefix+target).Result()
+	if err != nil {
+		if errors.Is(err, redis.Nil) {
+			return EmailCodeInvalid()
+		}
+		return err
+	}
+	if stored != code {
+		return EmailCodeInvalid()
+	}
+	return nil
+}
+
+// ResetPasswordByEmail 通过邮箱验证码重置密码
+func (i *UserService) ResetPasswordByEmail(ctx context.Context, req *ResetPasswordByEmailReq) error {
+	if err := i.validate.Struct(req); err != nil {
+		return err
+	}
+	target, bySMS, err := resolveAccount(req.Email, req.Account)
+	if err != nil {
+		return err
+	}
+	code := strings.TrimSpace(req.Code)
+
+	l := i.locker.New()
+	if err := l.Lock("user:reset_pwd:" + target); err != nil {
+		return err
+	}
+	defer l.Unlock()
+
+	codeKey := resetPwdCodeKeyPrefix + target
+	stored, err := i.redisClient.Get(ctx, codeKey).Result()
+	if err != nil {
+		if errors.Is(err, redis.Nil) {
+			return EmailCodeInvalid()
+		}
+		return err
+	}
+	if stored != code {
+		return EmailCodeInvalid()
+	}
+
+	var user model.User
+	if bySMS {
+		user, err = i.userRepo.WithContext(ctx).GetByPhone(target)
+	} else {
+		user, err = i.userRepo.WithContext(ctx).GetByEmail(target)
+	}
+	if err != nil || user.ID == 0 {
+		return UserNotFound()
+	}
+	user.SetPassword(req.NewPassword)
+	if err := i.userRepo.WithContext(ctx).Save(&user); err != nil {
+		return err
+	}
 	_ = i.redisClient.Del(ctx, codeKey).Err()
 	return nil
 }
@@ -986,6 +1303,11 @@ func (i *UserService) UpdateUser(ctx context.Context, req *UpdateUserReq) error 
 		return err
 	}
 
+	// 内置超管不能被改成停用，避免把系统锁死。
+	if user.IsSuperAdmin {
+		user.Status = model.UserStatusEnabled
+	}
+
 	if req.DeptID != "" {
 		user.Depts = db.GetModelsByIDs[model.Dept]([]string{req.DeptID})
 	} else {
@@ -1004,6 +1326,9 @@ func (i *UserService) ChangeUserStatus(ctx context.Context, req *db.ChangeStatus
 	if err := i.ensureUsersInScope(ctx, req.ID); err != nil {
 		return err
 	}
+	if err := i.ensureUsersNotSuperAdmin(ctx, req.ID); err != nil {
+		return err
+	}
 
 	l := i.locker.New()
 	if err := l.Lock("user:status:" + cast.ToString(req.ID)); err != nil {
@@ -1018,6 +1343,9 @@ func (i *UserService) DeleteUser(ctx context.Context, id uint) error {
 	if err := i.ensureUsersInScope(ctx, id); err != nil {
 		return err
 	}
+	if err := i.ensureUsersNotSuperAdmin(ctx, id); err != nil {
+		return err
+	}
 
 	l := i.locker.New()
 	if err := l.Lock("user:delete:" + cast.ToString(id)); err != nil {
@@ -1027,6 +1355,23 @@ func (i *UserService) DeleteUser(ctx context.Context, id uint) error {
 
 	err := i.BaseRepository.Delete(id)
 	return err
+}
+
+// ensureUsersNotSuperAdmin 内置超管是系统唯一的最高权限账号，不能被删除或停用。
+func (i *UserService) ensureUsersNotSuperAdmin(ctx context.Context, ids ...uint) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	var count int64
+	if err := i.db.WithContext(ctx).Model(&model.User{}).
+		Where("id IN ? AND is_super_admin = ?", ids, true).
+		Count(&count).Error; err != nil {
+		return err
+	}
+	if count > 0 {
+		return errContract.NewBizError("SUPER_ADMIN_IMMUTABLE", "内置超管不能被删除或停用")
+	}
+	return nil
 }
 
 // userDataScope 有登录用户时解析数据范围。没有登录用户的内部调用不套范围。

@@ -97,7 +97,7 @@ func TestOwlFactory(t *testing.T) {
 	if strings.Join(op.cfg.Scopes, " ") != "openid profile email phone" {
 		t.Fatalf("scopes = %v", op.cfg.Scopes)
 	}
-	if op.fields.id[0] != "user_id" || op.fields.phone[0] != "mobile" {
+	if op.fields.id[0] != "sub" || op.fields.phone[0] != "phone_number" || op.fields.username[0] != "preferred_username" || op.fields.nickName[0] != "name" {
 		t.Fatalf("fields = %+v", op.fields)
 	}
 }
@@ -141,6 +141,21 @@ func TestOwlAuthCodeURL(t *testing.T) {
 }
 
 func TestOwlUserInfo(t *testing.T) {
+	p := NewCatalog(nil).get("owl").(*oauth2Provider)
+
+	// OIDC Core 1.0 Section 5.3 标准字段
+	oidcID := pickIdentity(map[string]any{
+		"sub":                "42",
+		"preferred_username": "alice",
+		"name":               "爱丽丝",
+		"phone_number":       "13900000000",
+		"email":              "alice@bit-labs.cn",
+	}, p.fields)
+	if oidcID.Username != "alice" || oidcID.NickName != "爱丽丝" || oidcID.Phone != "13900000000" || oidcID.Email != "alice@bit-labs.cn" || oidcID.SourceID != "42" {
+		t.Fatalf("oidc identity = %+v", oidcID)
+	}
+
+	// 兼容旧字段
 	id := pickIdentity(map[string]any{
 		"user_id":      "U1",
 		"username":     "zhangsan",
@@ -149,13 +164,7 @@ func TestOwlUserInfo(t *testing.T) {
 		"email":        "a@b.c",
 		"client_id":    "owl-admin",
 		"access_token": "tok",
-	}, identityFields{
-		username: []string{"username"},
-		nickName: []string{"nickname"},
-		email:    []string{"email"},
-		phone:    []string{"mobile"},
-		id:       []string{"user_id"},
-	})
+	}, p.fields)
 	if id.Username != "zhangsan" || id.NickName != "张三" || id.Phone != "13800000000" || id.Email != "a@b.c" || id.SourceID != "U1" {
 		t.Fatalf("identity = %+v", id)
 	}

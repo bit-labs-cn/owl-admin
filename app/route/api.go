@@ -23,10 +23,28 @@ var (
 	userMenu, roleMenu, menuMenu, apiMenu, deptMenu, dictMenu, positionMenu, userGroupMenu, appVersionMenu, legalMenu, settingMenu, passwordToolMenu, serverMonitorMenu *router.Menu
 	eventWorkbenchMenu, eventLogMenu                                                                                                                                    *router.Menu
 	schedulerMenu                                                                                                                                                       *router.Menu
+	loginLogMenu, operationLogMenu                                                                                                                                      *router.Menu
+	oauthClientMenu, oauthGrantMenu, ssoSessionMenu                                                                                                                     *router.Menu
 )
 
 func InitMenu() []*router.Menu {
 	return []*router.Menu{
+		{
+			Path: "/system/identity",
+			Name: "UnifiedIdentity",
+			Meta: router.Meta{
+				Title:      "统一身份",
+				Icon:       "ri:shield-user-line",
+				ShowParent: true,
+				ShowLink:   true,
+			},
+			MenuType: router.MenuTypeDir,
+			Children: []*router.Menu{
+				oauthClientMenu,
+				oauthGrantMenu,
+				ssoSessionMenu,
+			},
+		},
 		{
 			Path: "/system/rbac",
 			Name: "SystemRbac",
@@ -76,28 +94,8 @@ func InitMenu() []*router.Menu {
 			},
 			MenuType: router.MenuTypeDir,
 			Children: []*router.Menu{
-				{
-					Path: "/system/login-log/index",
-					Name: "SystemLoginLog",
-					Meta: router.Meta{
-						Title:      "登录日志",
-						Icon:       "material-symbols-light:login-outline-rounded",
-						ShowParent: true,
-						ShowLink:   true,
-					},
-					MenuType: router.MenuTypeMenu,
-				},
-				{
-					Path: "/system/operation-log/index",
-					Name: "SystemMonitorOperationLog",
-					Meta: router.Meta{
-						Title:      "操作日志",
-						Icon:       "twemoji:hammer-and-wrench",
-						ShowParent: true,
-						ShowLink:   true,
-					},
-					MenuType: router.MenuTypeMenu,
-				},
+				loginLogMenu,
+				operationLogMenu,
 			},
 		},
 		{
@@ -165,6 +163,13 @@ func InitApi(app foundation.Application, appName string) {
 		serverMonitorHandle *v1.ServerMonitorHandle,
 		eventHandle *v1.EventHandle,
 		schedulerHandle *v1.SchedulerHandle,
+		oauthServerHandle *v1.OAuthServerHandle,
+		oauthClientHandle *v1.OAuthClientHandle,
+		oauthGrantHandle *v1.OAuthGrantHandle,
+		oauthPendingHandle *v1.OAuthPendingHandle,
+		oauthServerSvc *service.OAuthServerService,
+		oauthClientSvc *service.OAuthClientService,
+		oauthGrantSvc *service.OAuthGrantService,
 		enforcer *casbin.SyncedEnforcer,
 		engine *gin.Engine,
 		jwtSvc *jwt.JWTService,
@@ -173,7 +178,25 @@ func InitApi(app foundation.Application, appName string) {
 		captchaSvc *captcha.Service,
 		userSvc *service.UserService,
 		trustedDeviceRepo repository.TrustedDeviceRepositoryInterface,
+		oauthPendingSvc *service.OAuthPendingService,
 	) {
+		oauthPendingSvc.SetUserService(userSvc)
+		oauthServerSvc.SetGrantService(oauthGrantSvc)
+		oauthClientSvc.SetGrantService(oauthGrantSvc)
+		userHandle.SetOAuthServerService(oauthServerSvc)
+
+		// 标准 OAuth 2.0 / OIDC 协议端点（直接输出 RFC 标准响应，不经过业务包装中间件）
+		engine.GET("/.well-known/openid-configuration", oauthServerHandle.Discovery)
+		oauthGroup := engine.Group("/api/v1/oauth")
+		{
+			oauthGroup.GET("/authorize", oauthServerHandle.Authorize)
+			oauthGroup.POST("/authorize", oauthServerHandle.AuthorizeConfirm)
+			oauthGroup.GET("/switch-account", oauthServerHandle.SwitchAccount)
+			oauthGroup.POST("/token", oauthServerHandle.Token)
+			oauthGroup.GET("/userinfo", oauthServerHandle.UserInfo)
+			oauthGroup.POST("/userinfo", oauthServerHandle.UserInfo)
+			oauthGroup.POST("/revoke", oauthServerHandle.Revoke)
+		}
 
 		gv1 := engine.Group("/api/v1", middleware2.PermissionCheck(enforcer, jwtSvc))
 		gv1.Use(middleware2.OperationLog(logService))
@@ -199,6 +222,17 @@ func InitApi(app foundation.Application, appName string) {
 			r.Use(middleware.RateLimiter(time.Second*1, 2)).
 				Use(middleware2.LoginCaptchaGuard(userSvc, trustedDeviceRepo, captchaSvc)).
 				Post("/users/login", router.AccessPublic, userHandle.Login).Name("用户登录").WithoutOperateLog().Build()
+			r.Use(middleware.RateLimiter(time.Second*1, 2)).
+				Use(captcha.GuardAlways(captchaSvc)).
+				Post("/users/login/send-code", router.AccessPublic, userHandle.SendLoginCode).Name("发送登录验证码").WithoutOperateLog().Build()
+			r.Use(middleware.RateLimiter(time.Second*1, 2)).
+				Post("/users/login/code", router.AccessPublic, userHandle.LoginByEmailCode).Name("邮箱验证码登录").WithoutOperateLog().Build()
+			r.Use(middleware.RateLimiter(time.Second*1, 2)).
+				Post("/users/mfa/verify", router.AccessPublic, userHandle.VerifyMFA).Name("校验双因素认证").WithoutOperateLog().Build()
+			r.Post("/users/me/mfa", router.AccessAuthenticated, userHandle.BeginMFA).Name("开始开启双因素认证").WithoutOperateLog().Build()
+			r.Post("/users/me/mfa/confirm", router.AccessAuthenticated, userHandle.ConfirmMFA).Name("确认开启双因素认证").Build()
+			r.Post("/users/me/mfa/disable", router.AccessAuthenticated, userHandle.DisableMFA).Name("关闭双因素认证").Build()
+			r.Post("/users/logout", router.AccessPublic, userHandle.Logout).Name("退出登录").WithoutOperateLog().Build()
 
 			r.Use(middleware.RateLimiter(time.Second*1, 2)).
 				Use(captcha.GuardAlways(captchaSvc)).
@@ -206,10 +240,29 @@ func InitApi(app foundation.Application, appName string) {
 			r.Use(middleware.RateLimiter(time.Second*1, 2)).
 				Post("/users/register", router.AccessPublic, userHandle.Register).Name("邮箱注册").WithoutOperateLog().Build()
 
+			r.Use(middleware.RateLimiter(time.Second*1, 2)).
+				Use(captcha.GuardAlways(captchaSvc)).
+				Post("/users/password/send-code", router.AccessPublic, userHandle.SendResetPasswordCode).Name("发送找回密码验证码").WithoutOperateLog().Build()
+			r.Use(middleware.RateLimiter(time.Second*1, 2)).
+				Post("/users/password/verify-code", router.AccessPublic, userHandle.VerifyResetPasswordCode).Name("校验找回密码验证码").WithoutOperateLog().Build()
+			r.Use(middleware.RateLimiter(time.Second*1, 2)).
+				Post("/users/password/reset", router.AccessPublic, userHandle.ResetPasswordByEmail).Name("邮箱重置密码").WithoutOperateLog().Build()
+
+			r.Put("/users/me", router.AccessAuthenticated, userHandle.UpdateMe).Name("更新个人信息").Build()
+			r.Put("/users/me/avatar", router.AccessAuthenticated, userHandle.ChangeMyAvatar).WithoutOperateLog().Name("修改我的头像").Build()
 			r.Put("/users/me/password", router.AccessAuthenticated, userHandle.ChangePassword).Name("修改我的密码").Build()
 			r.Get("/users/me/menus", router.AccessAuthenticated, userHandle.GetMyMenus).Name("我的菜单").Build()
 			r.Get("/users/me/permissions", router.AccessAuthenticated, userHandle.GetMyPermissions).Name("我的权限").Build()
 			r.Get("/users/me", router.AccessAuthenticated, userHandle.Me).Name("我的信息").Build()
+			r.Get("/users/me/identities", router.AccessAuthenticated, oauthClientHandle.MyIdentities).Name("我的绑定身份").WithoutOperateLog().Build()
+			r.Delete("/users/me/identities/:provider", router.AccessAuthenticated, oauthClientHandle.UnbindIdentity).Name("解绑第三方身份").Build()
+			r.Get("/users/me/authorizations", router.AccessAuthenticated, oauthGrantHandle.MyAuthorizations).Name("我的已授权应用").WithoutOperateLog().Build()
+			r.Delete("/users/me/authorizations/:id", router.AccessAuthenticated, oauthGrantHandle.RevokeMyAuthorization).Name("撤销我的授权").Build()
+			r.Get("/users/me/login-logs", router.AccessAuthenticated, logHandle.MyLoginLogs).Name("我的登录记录").WithoutOperateLog().Build()
+			r.Get("/users/me/sessions", router.AccessAuthenticated, oauthGrantHandle.MySessions).Name("我的登录设备").WithoutOperateLog().Build()
+			r.Delete("/users/me/sessions/:sid", router.AccessAuthenticated, oauthGrantHandle.RevokeMySession).Name("下线我的登录设备").Build()
+			r.Post("/users/me/sessions/revoke-others", router.AccessAuthenticated, oauthGrantHandle.RevokeOtherSessions).Name("下线其他登录设备").Build()
+			r.Post("/oauth/sso-session", router.AccessAuthenticated, oauthServerHandle.SyncSSOSession).Name("同步SSO会话").WithoutOperateLog().Build()
 
 			r.Get("/users/import-template", router.AccessAuthorized, userHandle.ImportTemplate).Name("下载用户导入模板").WithoutOperateLog().Build()
 			r.Post("/users/import", router.AccessAuthorized, userHandle.Import).Name("批量导入用户").WithoutOperateLog().Build()
@@ -407,13 +460,21 @@ func InitApi(app foundation.Application, appName string) {
 		}
 		// monitor
 		{
-			r := router.NewRouteInfoBuilder(appName, logHandle, gv1, router.MenuOption{
-				ComponentName: "SystemMonitor",
-				Path:          "/system/monitor/index",
-				Icon:          "ep:monitor",
+			rLogin := router.NewRouteInfoBuilder(appName, logHandle, gv1, router.MenuOption{
+				ComponentName: "SystemLoginLog",
+				Path:          "/system/login-log/index",
+				Icon:          "material-symbols-light:login-outline-rounded",
 			})
-			r.Post("/monitor/login-logs", router.AccessAuthorized, logHandle.LoginLogs).Name("登录日志").WithoutOperateLog().Build()
-			r.Post("/monitor/operation-logs", router.AccessAuthorized, logHandle.OperationLogs).Name("操作日志").WithoutOperateLog().Build()
+			rLogin.Post("/monitor/login-logs", router.AccessAuthorized, logHandle.LoginLogs).Name("登录日志").WithoutOperateLog().Build()
+			loginLogMenu = rLogin.GetMenu()
+
+			rOper := router.NewRouteInfoBuilder(appName, logHandle, gv1, router.MenuOption{
+				ComponentName: "SystemMonitorOperationLog",
+				Path:          "/system/operation-log/index",
+				Icon:          "twemoji:hammer-and-wrench",
+			})
+			rOper.Post("/monitor/operation-logs", router.AccessAuthorized, logHandle.OperationLogs).Name("操作日志").WithoutOperateLog().Build()
+			operationLogMenu = rOper.GetMenu()
 		}
 
 		// event bus workbench
@@ -559,6 +620,61 @@ func InitApi(app foundation.Application, appName string) {
 			})
 			r.Get("/tools/server", router.AccessAuthorized, serverMonitorHandle.Snapshot).Name("运行概况").WithoutOperateLog().Build()
 			serverMonitorMenu = r.GetMenu()
+		}
+
+		// OAuth 2.0 客户端应用管理
+		{
+			r := router.NewRouteInfoBuilder(appName, oauthClientHandle, gv1, router.MenuOption{
+				ComponentName: "SystemOAuthClient",
+				Path:          "/system/oauth-client/index",
+				Icon:          "ep:connection",
+			})
+			r.Get("/oauth-clients", router.AccessAuthorized, oauthClientHandle.Retrieve).Name("OAuth应用列表").WithoutOperateLog().Build()
+			r.Post("/oauth-clients", router.AccessAuthorized, oauthClientHandle.Create).Name("创建OAuth应用").Build()
+			r.Put("/oauth-clients/:id", router.AccessAuthorized, oauthClientHandle.Update).Name("更新OAuth应用").Build()
+			r.Delete("/oauth-clients/:id", router.AccessAuthorized, oauthClientHandle.Delete).Name("删除OAuth应用").Build()
+			r.Post("/oauth-clients/:id/reset-secret", router.AccessAuthorized, oauthClientHandle.ResetSecret).Name("重置OAuth密钥").Build()
+			r.Post("/oauth-clients/:id/revoke-all", router.AccessAuthorized, oauthGrantHandle.RevokeAllByClient).Name("撤销应用全部授权").Build()
+			oauthClientMenu = r.GetMenu()
+		}
+
+		// OAuth 2.0 授权记录与撤销
+		{
+			r := router.NewRouteInfoBuilder(appName, oauthGrantHandle, gv1, router.MenuOption{
+				ComponentName: "SystemOAuthGrant",
+				Path:          "/system/oauth-grant/index",
+				Icon:          "ri:key-2-line",
+			})
+			r.Get("/oauth-grants", router.AccessAuthorized, oauthGrantHandle.Retrieve).Name("授权记录列表").WithoutOperateLog().Build()
+			r.Post("/oauth-grants/:id/revoke", router.AccessAuthorized, oauthGrantHandle.Revoke).Name("撤销OAuth授权").Build()
+			oauthGrantMenu = r.GetMenu()
+		}
+
+		// 统一认证 SSO 在线会话
+		{
+			r := router.NewRouteInfoBuilder(appName, oauthGrantHandle, gv1, router.MenuOption{
+				ComponentName: "SystemSSOSession",
+				Path:          "/system/sso-session/index",
+				Icon:          "ri:computer-line",
+			})
+			r.Get("/sso-sessions", router.AccessAuthorized, oauthGrantHandle.ListSSOSessions).Name("SSO在线会话列表").WithoutOperateLog().Build()
+			r.Delete("/sso-sessions/:sid", router.AccessAuthorized, oauthGrantHandle.RevokeSSOSession).Name("强制下线SSO会话").Build()
+			ssoSessionMenu = r.GetMenu()
+			// 与 OAuth 授权记录共用处理器，模块名相同，菜单标题必须显式区分。
+			ssoSessionMenu.Meta.Title = "SSO在线会话"
+		}
+
+		// 第三方登录未绑定时的关联/建号引导接口
+		{
+			r := router.NewRouteInfoBuilder(appName, oauthPendingHandle, gv1, router.MenuOption{})
+			r.Get("/oauth/pending/:token", router.AccessPublic, oauthPendingHandle.GetPending).Name("获取待绑定第三方信息").WithoutOperateLog().Build()
+			r.Use(middleware.RateLimiter(time.Second*1, 2)).
+				Use(captcha.GuardAlways(captchaSvc)).
+				Post("/oauth/pending/send-bind-code", router.AccessPublic, oauthPendingHandle.SendBindCode).Name("发送第三方绑定验证码").WithoutOperateLog().Build()
+			r.Use(middleware.RateLimiter(time.Second*1, 2)).
+				Post("/oauth/pending/bind", router.AccessPublic, oauthPendingHandle.BindExisting).Name("验证并绑定已有账号").WithoutOperateLog().Build()
+			r.Use(middleware.RateLimiter(time.Second*1, 2)).
+				Post("/oauth/pending/create", router.AccessPublic, oauthPendingHandle.CreateNew).Name("创建独立新账号").WithoutOperateLog().Build()
 		}
 	})
 	owl.PanicIf(err)

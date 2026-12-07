@@ -1,10 +1,13 @@
 package v1
 
 import (
+	"net/http"
 	"strings"
+	"time"
 
 	"bit-labs.cn/owl-admin/app/model"
 	"bit-labs.cn/owl-admin/app/service"
+	errContract "bit-labs.cn/owl/contract/errors"
 	"bit-labs.cn/owl/provider/db"
 	"bit-labs.cn/owl/provider/router"
 	"github.com/gin-gonic/gin"
@@ -18,6 +21,11 @@ type UserHandle struct {
 	userSvc  *service.UserService
 	roleSvc  *service.RoleService
 	menuRepo *router.MenuRepository
+	oauthSvc *service.OAuthServerService
+}
+
+func (i *UserHandle) SetOAuthServerService(s *service.OAuthServerService) {
+	i.oauthSvc = s
 }
 
 func (i *UserHandle) ModuleName() (string, string) {
@@ -403,7 +411,20 @@ func (i *UserHandle) Login(ctx *gin.Context) {
 		router.Fail(ctx, err)
 		return
 	}
+	i.attachSSOSession(ctx, login)
 	router.Success(ctx, login)
+}
+
+func (i *UserHandle) Logout(ctx *gin.Context) {
+	if i.oauthSvc != nil {
+		if sid, err := ctx.Cookie(service.SSOSessionCookieName); err == nil && sid != "" {
+			_ = i.oauthSvc.DeleteSSOSession(ctx.Request.Context(), sid)
+		}
+	}
+	secure := ctx.Request.TLS != nil || ctx.GetHeader("X-Forwarded-Proto") == "https"
+	ctx.SetSameSite(http.SameSiteLaxMode)
+	ctx.SetCookie(service.SSOSessionCookieName, "", -1, "/", "", secure, true)
+	router.Success(ctx, nil)
 }
 
 // @Summary		发送注册验证码
@@ -450,6 +471,149 @@ func (i *UserHandle) Register(ctx *gin.Context) {
 	router.Success(ctx, nil)
 }
 
+func (i *UserHandle) SendResetPasswordCode(ctx *gin.Context) {
+	var req service.SendResetPasswordCodeReq
+	if err := ctx.ShouldBindJSON(&req); err != nil {
+		router.Fail(ctx, err)
+		return
+	}
+	if err := i.userSvc.SendResetPasswordCode(ctx.Request.Context(), &req); err != nil {
+		router.Fail(ctx, err)
+		return
+	}
+	router.Success(ctx, nil)
+}
+
+func (i *UserHandle) VerifyResetPasswordCode(ctx *gin.Context) {
+	var req service.VerifyResetPasswordCodeReq
+	if err := ctx.ShouldBindJSON(&req); err != nil {
+		router.Fail(ctx, err)
+		return
+	}
+	if err := i.userSvc.VerifyResetPasswordCode(ctx.Request.Context(), &req); err != nil {
+		router.Fail(ctx, err)
+		return
+	}
+	router.Success(ctx, nil)
+}
+
+func (i *UserHandle) ResetPasswordByEmail(ctx *gin.Context) {
+	var req service.ResetPasswordByEmailReq
+	if err := ctx.ShouldBindJSON(&req); err != nil {
+		router.Fail(ctx, err)
+		return
+	}
+	if err := i.userSvc.ResetPasswordByEmail(ctx.Request.Context(), &req); err != nil {
+		router.Fail(ctx, err)
+		return
+	}
+	router.Success(ctx, nil)
+}
+
+func (i *UserHandle) SendLoginCode(ctx *gin.Context) {
+	var req service.SendLoginCodeReq
+	if err := ctx.ShouldBindJSON(&req); err != nil {
+		router.Fail(ctx, err)
+		return
+	}
+	if err := i.userSvc.SendLoginCode(ctx.Request.Context(), &req); err != nil {
+		router.Fail(ctx, err)
+		return
+	}
+	router.Success(ctx, nil)
+}
+
+func (i *UserHandle) LoginByEmailCode(ctx *gin.Context) {
+	var req service.EmailCodeLoginReq
+	if err := ctx.ShouldBindJSON(&req); err != nil {
+		router.Fail(ctx, err)
+		return
+	}
+	login, err := i.userSvc.LoginByEmailCode(ctx.Request.Context(), &req)
+	if err != nil {
+		router.Fail(ctx, err)
+		return
+	}
+	i.attachSSOSession(ctx, login)
+	router.Success(ctx, login)
+}
+
+func (i *UserHandle) VerifyMFA(ctx *gin.Context) {
+	var req service.VerifyMFAReq
+	if err := ctx.ShouldBindJSON(&req); err != nil {
+		router.Fail(ctx, err)
+		return
+	}
+	login, err := i.userSvc.VerifyMFA(ctx.Request.Context(), &req)
+	if err != nil {
+		router.Fail(ctx, err)
+		return
+	}
+	i.attachSSOSession(ctx, login)
+	router.Success(ctx, login)
+}
+
+func (i *UserHandle) BeginMFA(ctx *gin.Context) {
+	value, _ := ctx.Get("user")
+	current := value.(*model.User)
+	view, err := i.userSvc.BeginMFA(ctx.Request.Context(), current.ID)
+	if err != nil {
+		router.Fail(ctx, err)
+		return
+	}
+	router.Success(ctx, view)
+}
+
+func (i *UserHandle) ConfirmMFA(ctx *gin.Context) {
+	value, _ := ctx.Get("user")
+	current := value.(*model.User)
+	var req service.ConfirmMFAReq
+	if err := ctx.ShouldBindJSON(&req); err != nil {
+		router.Fail(ctx, err)
+		return
+	}
+	result, err := i.userSvc.ConfirmMFA(ctx.Request.Context(), current.ID, req.Code)
+	if err != nil {
+		router.Fail(ctx, err)
+		return
+	}
+	router.Success(ctx, result)
+}
+
+func (i *UserHandle) DisableMFA(ctx *gin.Context) {
+	value, _ := ctx.Get("user")
+	current := value.(*model.User)
+	var req service.DisableMFAReq
+	if err := ctx.ShouldBindJSON(&req); err != nil {
+		router.Fail(ctx, err)
+		return
+	}
+	if err := i.userSvc.DisableMFA(ctx.Request.Context(), current.ID, req.Code); err != nil {
+		router.Fail(ctx, err)
+		return
+	}
+	router.Success(ctx, nil)
+}
+
+func (i *UserHandle) attachSSOSession(ctx *gin.Context, login *service.LoginResp) {
+	if i.oauthSvc == nil || login == nil || login.AccessToken == "" || login.User == nil || login.ID == 0 {
+		return
+	}
+	ttl := 24 * time.Hour
+	cookieMaxAge := 0
+	if login.RememberMe {
+		ttl = 30 * 24 * time.Hour
+		cookieMaxAge = 30 * 24 * 3600
+	}
+	sid, err := i.oauthSvc.CreateSSOSessionWithTTL(ctx.Request.Context(), login.ID, ctx.ClientIP(), ctx.GetHeader("User-Agent"), ttl)
+	if err != nil {
+		return
+	}
+	secure := ctx.Request.TLS != nil || ctx.GetHeader("X-Forwarded-Proto") == "https"
+	ctx.SetSameSite(http.SameSiteLaxMode)
+	ctx.SetCookie(service.SSOSessionCookieName, sid, cookieMaxAge, "/", "", secure, true)
+}
+
 // @Summary		获取当前用户信息
 // @Description	从数据库返回当前登录用户的完整信息（含头像）
 // @Tags			用户管理
@@ -459,15 +623,67 @@ func (i *UserHandle) Register(ctx *gin.Context) {
 func (i *UserHandle) Me(ctx *gin.Context) {
 	value, _ := ctx.Get("user")
 	current := value.(*model.User)
-	// 配置超管不在库中，直接返回 JWT 中的用户信息
-	if current.IsSuperAdmin {
-		router.Success(ctx, current)
-		return
-	}
 	user, err := i.userSvc.GetMe(ctx.Request.Context(), current.ID)
 	if err != nil {
 		router.Fail(ctx, err)
 		return
 	}
 	router.Success(ctx, user)
+}
+
+// @Summary		更新当前用户个人资料
+// @Description	当前登录用户更新自己的昵称、邮箱、手机号、性别、简介
+// @Tags			用户管理
+// @Accept			json
+// @Produce		json
+// @Param			request	body		service.UpdateMyProfileReq	true	"个人资料"
+// @Success		200		{object}	router.Resp{Data=model.User}	"操作成功"
+// @Router			/api/v1/users/me [PUT]
+func (i *UserHandle) UpdateMe(ctx *gin.Context) {
+	value, _ := ctx.Get("user")
+	current := value.(*model.User)
+	if current.IsSuperAdmin || current.ID == 0 {
+		router.Fail(ctx, errContract.NewBizError("SUPER_ADMIN_IMMUTABLE", "内置超管不支持修改个人资料"))
+		return
+	}
+	var req service.UpdateMyProfileReq
+	if err := ctx.ShouldBindJSON(&req); err != nil {
+		router.Fail(ctx, err)
+		return
+	}
+	req.UserID = current.ID
+	user, err := i.userSvc.UpdateMyProfile(ctx.Request.Context(), &req)
+	if err != nil {
+		router.Fail(ctx, err)
+		return
+	}
+	router.Success(ctx, user)
+}
+
+// @Summary		修改当前用户头像
+// @Description	当前登录用户修改自己的头像
+// @Tags			用户管理
+// @Accept			json
+// @Produce		json
+// @Param			request	body		service.ChangeAvatarReq	true	"头像请求"
+// @Success		200		{object}	router.Resp				"操作成功"
+// @Router			/api/v1/users/me/avatar [PUT]
+func (i *UserHandle) ChangeMyAvatar(ctx *gin.Context) {
+	value, _ := ctx.Get("user")
+	current := value.(*model.User)
+	if current.IsSuperAdmin || current.ID == 0 {
+		router.Fail(ctx, errContract.NewBizError("SUPER_ADMIN_IMMUTABLE", "内置超管不支持修改头像"))
+		return
+	}
+	var req service.ChangeAvatarReq
+	if err := ctx.ShouldBindJSON(&req); err != nil {
+		router.Fail(ctx, err)
+		return
+	}
+	req.UserID = current.ID
+	if err := i.userSvc.ChangeUserAvatar(ctx.Request.Context(), &req); err != nil {
+		router.Fail(ctx, err)
+		return
+	}
+	router.Success(ctx, nil)
 }

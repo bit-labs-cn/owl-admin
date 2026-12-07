@@ -2,7 +2,7 @@ package model
 
 type OperationLog struct {
 	Id        int    `json:"id" gorm:"primaryKey"`
-	UserId    int    `json:"userId" gorm:"column:user_id"`
+	UserId    int    `json:"userId" gorm:"column:user_id;index"`
 	UserName  string `json:"userName" gorm:"column:user_name"`
 	UserType  string `json:"userType" gorm:"column:user_type"`
 	Method    string `json:"method" gorm:"column:method"`

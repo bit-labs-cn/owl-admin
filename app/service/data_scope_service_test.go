@@ -186,7 +186,6 @@ func TestUserServiceScopeWriteDenied(t *testing.T) {
 		nil,
 		nil,
 		nil,
-		nil,
 		testLockerFactory{},
 		validatorv10.New(),
 		nil,
