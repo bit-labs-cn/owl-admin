@@ -36,11 +36,12 @@ export function useVersionList() {
     payload.page = pagination.currentPage;
     payload.pageSize = pagination.pageSize;
     try {
-      const { data } = await legalAPI.getVersions(payload);
-      dataList.value = data.list ?? [];
-      pagination.total = data.total ?? 0;
-      pagination.pageSize = data.pageSize ?? pagination.pageSize;
-      pagination.currentPage = data.currentPage ?? pagination.currentPage;
+      const res = await legalAPI.getVersions(payload);
+      dataList.value = res.data?.list ?? [];
+      // 分页字段在响应根上（router.PageSuccess），不在 data 里
+      pagination.total = res.total ?? 0;
+      pagination.pageSize = res.pageSize ?? pagination.pageSize;
+      pagination.currentPage = res.currentPage ?? pagination.currentPage;
     } finally {
       loading.value = false;
     }
