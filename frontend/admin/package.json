@@ -15,6 +15,7 @@
   "dependencies": {
     "@element-plus/icons-vue": "^2.3.1",
     "@faker-js/faker": "^9.3.0",
+    "@bit-labs.cn/owl-sms-ui": "file:../../app-sms/frontend/admin",
     "@wangeditor/editor": "^5.1.23",
     "@wangeditor/editor-for-vue": "^5.1.12",
     "@zxcvbn-ts/core": "^3.0.4",

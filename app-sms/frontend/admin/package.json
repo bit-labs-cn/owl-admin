@@ -1,0 +1,20 @@
+{
+  "name": "@bit-labs.cn/owl-sms-ui",
+  "version": "0.1.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./api/sms": "./src/api/sms/index.ts"
+  },
+  "dependencies": {
+    "@bit-labs.cn/owl-ui": "workspace:*",
+    "@pureadmin/table": "^3.2.1",
+    "echarts": "^5.6.0"
+  },
+  "peerDependencies": {
+    "vue": "^3.5.0",
+    "element-plus": "^2.9.0",
+    "vue-router": "^4.5.0",
+    "pinia": "^3.0.0"
+  }
+}
