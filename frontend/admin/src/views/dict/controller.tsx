@@ -100,7 +100,8 @@ export class DictTable extends SmartTable {
       type: "new",
       desc: "新字典",
       status: "1",
-      sort: "0"
+      // 后端校验 sort >= 1，默认给 1，否则新增后直接保存必失败
+      sort: "1"
     };
     const editDict = Object.assign({ ...newDict, editing: true });
     this.addRow(editDict);
