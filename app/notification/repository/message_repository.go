@@ -120,7 +120,7 @@ func (r *MessageRepository) RetrieveUserMessages(ctx context.Context, userID uin
 	base := r.db.WithContext(ctx).Table("notification_recipient r").
 		Joins("INNER JOIN notification_message m ON r.message_id = m.id").
 		Joins("LEFT JOIN notification_type t ON t.code = m.type_code AND t.deleted_at IS NULL").
-		Where("r.user_id = ?", userID)
+		Where("r.user_id = ? AND r.deleted_at IS NULL", userID)
 
 	if kind > 0 {
 		base = base.Where("m.kind = ?", kind)
@@ -150,14 +150,14 @@ func (r *MessageRepository) RetrieveUserMessages(ctx context.Context, userID uin
 func (r *MessageRepository) UnreadCounts(ctx context.Context, userID uint) (unreadNotice int64, pendingTodo int64, err error) {
 	err = r.db.WithContext(ctx).Table("notification_recipient r").
 		Joins("INNER JOIN notification_message m ON r.message_id = m.id").
-		Where("r.user_id = ? AND r.read_status = ? AND m.kind = ?", userID, model.ReadStatusUnread, model.KindNotice).
+		Where("r.user_id = ? AND r.deleted_at IS NULL AND r.read_status = ? AND m.kind = ?", userID, model.ReadStatusUnread, model.KindNotice).
 		Count(&unreadNotice).Error
 	if err != nil {
 		return 0, 0, err
 	}
 
 	err = r.db.WithContext(ctx).Table("notification_recipient").
-		Where("user_id = ? AND todo_status = ?", userID, model.TodoStatusPending).
+		Where("user_id = ? AND deleted_at IS NULL AND todo_status = ?", userID, model.TodoStatusPending).
 		Count(&pendingTodo).Error
 	return unreadNotice, pendingTodo, err
 }
