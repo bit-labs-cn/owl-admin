@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 
+	"bit-labs.cn/owl-admin/app/datascope"
 	"bit-labs.cn/owl-admin/app/model"
 	"bit-labs.cn/owl-admin/app/repository"
 	"bit-labs.cn/owl/provider/db"
@@ -15,6 +16,7 @@ import (
 )
 
 // scopeFixture 造一棵部门和两个用户，给数据范围相关用例复用。
+// 插件已注册在 fixture 的 DB 上，service 只写业务查询，隔离由插件完成。
 type scopeFixture struct {
 	db      *gorm.DB
 	root    model.Dept
@@ -40,6 +42,9 @@ func newScopeFixture(t *testing.T) *scopeFixture {
 	if err := gdb.AutoMigrate(
 		&model.User{}, &model.Dept{}, &model.Role{}, &model.LoginLog{}, &model.OperationLog{},
 	); err != nil {
+		t.Fatal(err)
+	}
+	if err := gdb.Use(datascope.NewPlugin(datascope.NewRegistry())); err != nil {
 		t.Fatal(err)
 	}
 
@@ -86,16 +91,23 @@ func (f *scopeFixture) grant(t *testing.T, userID uint, dataScope int, deptIDs .
 	return role
 }
 
-func (f *scopeFixture) ctx(user model.User) context.Context {
-	return WithActor(context.Background(), &user)
+// ctx 解析用户数据范围并写进上下文，模拟 DataScope 中间件在请求入口做的事。
+// 解析发生在 scope 写入之前，本身不会被插件过滤。
+func (f *scopeFixture) ctx(t *testing.T, user *model.User) context.Context {
+	t.Helper()
+	scope, err := NewDataScopeService(f.db).Resolve(context.Background(), user)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return datascope.WithScope(context.Background(), scope)
 }
 
 func TestDeptServiceScopeFilter(t *testing.T) {
 	f := newScopeFixture(t)
 	f.grant(t, f.dev1.ID, model.DataScopeDeptAndChild)
 
-	svc := NewDeptService(repository.NewDeptRepository(f.db), NewDataScopeService(f.db), testLockerFactory{}, validatorv10.New())
-	_, list, err := svc.RetrieveDepts(f.ctx(f.dev1), &RetrieveDeptReq{})
+	svc := NewDeptService(repository.NewDeptRepository(f.db), testLockerFactory{}, validatorv10.New())
+	_, list, err := svc.RetrieveDepts(f.ctx(t, &f.dev1), &RetrieveDeptReq{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,14 +128,23 @@ func TestDeptServiceScopeFilter(t *testing.T) {
 	if _, ok := visible[f.root.ID]; ok {
 		t.Fatal("父部门不在范围内时不应通过列表泄露")
 	}
+
+	super := model.User{BaseModel: db.BaseModel{ID: 1}, IsSuperAdmin: true}
+	_, all, err := svc.RetrieveDepts(f.ctx(t, &super), &RetrieveDeptReq{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(all) != 4 {
+		t.Fatalf("超管应看到全部部门，got %d", len(all))
+	}
 }
 
 func TestDeptServiceScopeWriteDenied(t *testing.T) {
 	f := newScopeFixture(t)
 	f.grant(t, f.dev1.ID, model.DataScopeDeptAndChild)
 
-	svc := NewDeptService(repository.NewDeptRepository(f.db), NewDataScopeService(f.db), testLockerFactory{}, validatorv10.New())
-	ctx := f.ctx(f.dev1)
+	svc := NewDeptService(repository.NewDeptRepository(f.db), testLockerFactory{}, validatorv10.New())
+	ctx := f.ctx(t, &f.dev1)
 
 	if err := svc.CreateDept(ctx, &CreateDeptReq{Name: "市场二组", ParentId: int(f.market.ID), Status: 1}); err == nil {
 		t.Fatal("在范围外部门下建部门应被拒绝")
@@ -153,8 +174,8 @@ func TestLogServiceScopeFilter(t *testing.T) {
 		}
 	}
 
-	svc := NewLogService(repository.NewLogRepository(f.db), NewDataScopeService(f.db), validatorv10.New())
-	_, list, err := svc.RetrieveLoginLogs(f.ctx(f.dev1), &RetrieveLoginLogsReq{})
+	svc := NewLogService(repository.NewLogRepository(f.db), validatorv10.New())
+	_, list, err := svc.RetrieveLoginLogs(f.ctx(t, &f.dev1), &RetrieveLoginLogsReq{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -163,7 +184,7 @@ func TestLogServiceScopeFilter(t *testing.T) {
 	}
 
 	super := model.User{BaseModel: db.BaseModel{ID: 1}, IsSuperAdmin: true}
-	_, all, err := svc.RetrieveLoginLogs(f.ctx(super), &RetrieveLoginLogsReq{})
+	_, all, err := svc.RetrieveLoginLogs(f.ctx(t, &super), &RetrieveLoginLogsReq{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -191,9 +212,8 @@ func TestUserServiceScopeWriteDenied(t *testing.T) {
 		nil,
 		nil,
 		nil,
-		NewDataScopeService(f.db),
 	)
-	ctx := f.ctx(f.dev1)
+	ctx := f.ctx(t, &f.dev1)
 
 	if err := svc.CreateUser(ctx, &CreateUserReq{
 		UserBatchFields: UserBatchFields{Username: "market2", Status: model.UserStatusEnabled},
@@ -202,7 +222,6 @@ func TestUserServiceScopeWriteDenied(t *testing.T) {
 		t.Fatal("受限用户不能建无部门用户")
 	}
 
-	svc.userRepo = repository.NewUserRepository(f.db)
 	if _, err := svc.GetUserDetail(ctx, f.market1.ID); err == nil {
 		t.Fatal("查看范围外用户详情应被拒绝")
 	}

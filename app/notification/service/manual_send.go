@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"bit-labs.cn/owl-admin/app/datascope"
 	adminmodel "bit-labs.cn/owl-admin/app/model"
 	"bit-labs.cn/owl-admin/app/notification/contract"
 	"bit-labs.cn/owl-admin/app/notification/model"
@@ -144,41 +145,35 @@ func (s *NotificationService) ManualSend(ctx context.Context, in ManualSendInput
 	})
 }
 
-// ensureAudienceInScope 校验解析后的接收人是否都在数据范围内。
+// ensureAudienceInScope 校验解析后的接收人都在数据范围内。
+// 受众解析走角色/用户组展开，主表不是 admin_user，插件不会过滤，这里用一次带范围的 count 比较兜住。
 func (s *NotificationService) ensureAudienceInScope(ctx context.Context, userIDs []uint) error {
-	allowed, err := s.visibleUserIDs(ctx)
-	if err != nil {
-		return err
-	}
-	if allowed == nil || len(userIDs) == 0 {
+	if len(userIDs) == 0 {
 		return nil
 	}
-	for _, id := range userIDs {
-		if _, ok := allowed[id]; !ok {
-			return adminsvc.DataScopeDenied()
-		}
+	scope, ok := datascope.ScopeFromContext(ctx)
+	if !ok || scope.Unrestricted {
+		return nil
+	}
+
+	var visible int64
+	if err := s.db.WithContext(ctx).Model(&adminmodel.User{}).
+		Where("id IN ?", userIDs).
+		Count(&visible).Error; err != nil {
+		return err
+	}
+	if visible != int64(len(userIDs)) {
+		return adminsvc.DataScopeDenied()
 	}
 	return nil
 }
 
-// RecipientOptions 返回收件人候选。传 ID 时按 ID 回显，否则按关键字搜索。范围受限时只返回范围内用户。
+// RecipientOptions 返回收件人候选。传 ID 时按 ID 回显，否则按关键字搜索。
+// admin_user 由插件按数据范围过滤，不需要再在内存里筛一遍。
 func (s *NotificationService) RecipientOptions(ctx context.Context, keyword string, userIDs []uint) ([]RecipientOption, error) {
 	contacts, err := s.catalog.SearchContacts(ctx, keyword, userIDs, 50)
 	if err != nil {
 		return nil, err
-	}
-	allowed, err := s.visibleUserIDs(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if allowed != nil {
-		filtered := contacts[:0]
-		for _, contact := range contacts {
-			if _, ok := allowed[contact.ID]; ok {
-				filtered = append(filtered, contact)
-			}
-		}
-		contacts = filtered
 	}
 	return s.toRecipientOptions(contacts), nil
 }
@@ -234,51 +229,13 @@ func (s *NotificationService) EstimateAudience(
 }
 
 // AudienceOptions 返回角色、部门树和用户组选项，供发送页选择受众。
-// 范围受限时部门树只保留范围内部门，避免把消息发给看不到的组织。
+// 部门树来自 admin_dept，插件已按数据范围过滤，父节点缺失时仓储会挂到根。
 func (s *NotificationService) AudienceOptions(ctx context.Context) (*repository.AudienceOptions, error) {
-	options, err := s.catalog.AudienceOptions(ctx)
-	if err != nil || options == nil {
-		return options, err
-	}
-	if s.dataScope == nil {
-		return options, nil
-	}
-	scope, ok, err := s.dataScope.ResolveActor(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if !ok || scope.Unrestricted {
-		return options, nil
-	}
-	allowed := make(map[uint]struct{}, len(scope.DeptIDs))
-	for _, id := range scope.DeptIDs {
-		allowed[id] = struct{}{}
-	}
-	options.Depts = filterAudienceDepts(options.Depts, allowed)
-	return options, nil
+	return s.catalog.AudienceOptions(ctx)
 }
 
-// filterAudienceDepts 只保留范围内的部门节点；父节点被过滤时其子节点按原层级继续保留。
-func filterAudienceDepts(nodes []repository.AudienceOption, allowed map[uint]struct{}) []repository.AudienceOption {
-	out := make([]repository.AudienceOption, 0, len(nodes))
-	for _, node := range nodes {
-		node.Children = filterAudienceDepts(node.Children, allowed)
-		if _, ok := allowed[node.ID]; ok {
-			out = append(out, node)
-		}
-	}
-	return out
-}
-
-// AdminMessages 返回管理端消息记录及接收统计。范围受限时只返回范围内发送或接收的消息。
+// AdminMessages 返回管理端消息记录及接收统计。数据范围由插件在 notification_message 上过滤。
 func (s *NotificationService) AdminMessages(ctx context.Context, q repository.MessageQuery) (int64, []repository.MessageSummaryDTO, error) {
-	if q.Scope == nil {
-		scope, err := s.messageScopeForQuery(ctx)
-		if err != nil {
-			return 0, nil, err
-		}
-		q.Scope = scope
-	}
 	total, list, err := s.catalog.ListMessages(ctx, q)
 	if err != nil {
 		return 0, nil, err
@@ -300,18 +257,9 @@ func (s *NotificationService) AdminMessages(ctx context.Context, q repository.Me
 }
 
 // AdminMessageDetail 返回一条消息的正文与接收人已读、待办明细。
-// 范围受限时消息必须在范围内，接收人明细也只列范围内的人，避免带出其他部门姓名。
+// 消息与接收人两张主表分别由插件过滤，不在范围内的消息直接查不到。
 func (s *NotificationService) AdminMessageDetail(ctx context.Context, id uint) (*repository.MessageDetailDTO, error) {
-	notSender, err := s.scopeForQuery(ctx, "m.sender_id")
-	if err != nil {
-		return nil, err
-	}
-	notRecipient, err := s.scopeForQuery(ctx, "r.user_id")
-	if err != nil {
-		return nil, err
-	}
-
-	detail, err := s.catalog.FindMessageDetail(ctx, id, notSender, notRecipient)
+	detail, err := s.catalog.FindMessageDetail(ctx, id)
 	if err != nil {
 		return nil, err
 	}

@@ -10,7 +10,6 @@ import (
 	"bit-labs.cn/owl-admin/app/notification/contract"
 	"bit-labs.cn/owl-admin/app/notification/model"
 	"bit-labs.cn/owl-admin/app/notification/repository"
-	adminsvc "bit-labs.cn/owl-admin/app/service"
 )
 
 // scheduleBizKeyPrefix 是定时任务的业务键前缀。
@@ -155,14 +154,8 @@ func (s *NotificationService) scheduleAudienceSummary(ctx context.Context, userI
 }
 
 // AdminSchedules 返回管理端定时发送列表，补齐类型名与发送人。
+// 数据范围由插件在 notification_schedule 上过滤。
 func (s *NotificationService) AdminSchedules(ctx context.Context, q repository.ScheduleQuery) (int64, []repository.ScheduleDTO, error) {
-	if q.Scope == nil {
-		scope, err := s.scopeForQuery(ctx, "s.sender_id")
-		if err != nil {
-			return 0, nil, err
-		}
-		q.Scope = scope
-	}
 	total, list, err := s.catalog.ListSchedules(ctx, q)
 	if err != nil {
 		return 0, nil, err
@@ -183,25 +176,7 @@ func (s *NotificationService) AdminSchedules(ctx context.Context, q repository.S
 	return total, list, nil
 }
 
-// ensureScheduleInScope 校验定时任务的发送人是否在当前登录用户的数据范围内。
-func (s *NotificationService) ensureScheduleInScope(ctx context.Context, senderID uint) error {
-	if senderID == 0 {
-		return nil
-	}
-	allowed, err := s.visibleUserIDs(ctx)
-	if err != nil {
-		return err
-	}
-	if allowed == nil {
-		return nil
-	}
-	if _, ok := allowed[senderID]; !ok {
-		return adminsvc.DataScopeDenied()
-	}
-	return nil
-}
-
-// CancelSchedule 取消一条还没发出去的定时任务。范围受限时只允许操作范围内的定时任务。
+// CancelSchedule 取消一条还没发出去的定时任务。越权的任务由插件过滤后查不到。
 func (s *NotificationService) CancelSchedule(ctx context.Context, id uint) error {
 	row, err := s.catalog.FindSchedule(ctx, id)
 	if err != nil {
@@ -209,9 +184,6 @@ func (s *NotificationService) CancelSchedule(ctx context.Context, id uint) error
 	}
 	if row == nil {
 		return NotFound("定时任务不存在")
-	}
-	if err := s.ensureScheduleInScope(ctx, row.SenderID); err != nil {
-		return err
 	}
 
 	switch row.Status {
@@ -237,9 +209,6 @@ func (s *NotificationService) SendScheduleNow(ctx context.Context, id uint) erro
 	}
 	if row == nil {
 		return NotFound("定时任务不存在")
-	}
-	if err := s.ensureScheduleInScope(ctx, row.SenderID); err != nil {
-		return err
 	}
 	if row.Status == model.ScheduleStatusSent {
 		return Invalid("该定时任务已经发送")
@@ -272,9 +241,6 @@ func (s *NotificationService) RetrySchedule(ctx context.Context, id uint) error 
 	}
 	if row == nil {
 		return NotFound("定时任务不存在")
-	}
-	if err := s.ensureScheduleInScope(ctx, row.SenderID); err != nil {
-		return err
 	}
 	if row.Status != model.ScheduleStatusFailed {
 		return Invalid("只有失败的定时任务可以重试")

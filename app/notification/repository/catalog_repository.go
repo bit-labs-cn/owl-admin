@@ -26,7 +26,7 @@ type TemplateQuery struct {
 }
 
 // DeliveryQuery 是发送记录列表的筛选条件。MessageID 非空时只查该消息的明细。
-// Scope 由服务层注入数据范围条件。
+// 数据范围由 GORM 插件在 notification_delivery 主表上注入。
 type DeliveryQuery struct {
 	Status        int
 	Channel       string
@@ -34,7 +34,6 @@ type DeliveryQuery struct {
 	MessageID     uint
 	Page          int
 	PageSize      int
-	Scope         func(*gorm.DB)
 }
 
 // DeliveryDTO 是管理端看到的一条发送记录。
@@ -107,7 +106,7 @@ type CatalogRepositoryInterface interface {
 	SaveDelivery(ctx context.Context, row *model.NotifyDelivery) error
 	ListDeliveries(ctx context.Context, q DeliveryQuery) (int64, []DeliveryDTO, error)
 	ListDeliveryBatches(ctx context.Context, q DeliveryQuery) (int64, []DeliveryBatchDTO, error)
-	ListDeliveriesByMessage(ctx context.Context, messageID uint, scope func(*gorm.DB)) ([]DeliveryDTO, error)
+	ListDeliveriesByMessage(ctx context.Context, messageID uint) ([]DeliveryDTO, error)
 
 	ListContacts(ctx context.Context, userIDs []uint) ([]UserContact, error)
 	SearchContacts(ctx context.Context, keyword string, userIDs []uint, limit int) ([]UserContact, error)
@@ -115,7 +114,7 @@ type CatalogRepositoryInterface interface {
 	ResolveAudience(ctx context.Context, sel AudienceSelection) ([]uint, error)
 
 	ListMessages(ctx context.Context, q MessageQuery) (int64, []MessageSummaryDTO, error)
-	FindMessageDetail(ctx context.Context, id uint, messageScope, recipientScope func(*gorm.DB)) (*MessageDetailDTO, error)
+	FindMessageDetail(ctx context.Context, id uint) (*MessageDetailDTO, error)
 
 	ResolveAnnouncementAudience(ctx context.Context, scope string, values []uint) ([]uint, error)
 	ListAnnouncementStates(ctx context.Context, announcementID uint) ([]model.NotifyAnnouncementState, error)
@@ -276,9 +275,6 @@ func (r *CatalogRepository) ListDeliveries(ctx context.Context, q DeliveryQuery)
 	base := r.db.WithContext(ctx).Table("notification_delivery d").
 		Joins("INNER JOIN notification_message m ON m.id = d.message_id AND m.deleted_at IS NULL").
 		Where("d.deleted_at IS NULL")
-	if q.Scope != nil {
-		q.Scope(base)
-	}
 	if q.Status > 0 {
 		base = base.Where("d.status = ?", q.Status)
 	}

@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"bit-labs.cn/owl-admin/app/datascope"
 	"bit-labs.cn/owl-admin/app/model"
 	"bit-labs.cn/owl-admin/app/repository"
 	"gorm.io/gorm"
@@ -64,14 +65,6 @@ func NewOAuthGrantService(
 		dataScope:  dataScope,
 		store:      store,
 	}
-}
-
-// scopeFor 解析当前登录用户的数据范围。没有登录用户时不套范围。
-func (s *OAuthGrantService) scopeFor(ctx context.Context) (DataScope, bool, error) {
-	if s.dataScope == nil {
-		return DataScope{}, false, nil
-	}
-	return s.dataScope.ResolveActor(ctx)
 }
 
 // RecordAuthorization 创建或更新用户对客户端的有效授权记录。
@@ -152,6 +145,7 @@ func (s *OAuthGrantService) TouchGrantUsed(ctx context.Context, grantID uint) {
 }
 
 // Retrieve 分页查询授权记录并聚合用户与应用展示信息。
+// 数据范围由插件在 admin_oauth_grant 上过滤，关键词命中的用户也已被限制在可见范围内。
 func (s *OAuthGrantService) Retrieve(ctx context.Context, q *OAuthGrantQuery) (int64, []OAuthGrantVO, error) {
 	if q == nil {
 		q = &OAuthGrantQuery{Page: 1, PageSize: 20}
@@ -187,15 +181,7 @@ func (s *OAuthGrantService) Retrieve(ctx context.Context, q *OAuthGrantQuery) (i
 		}
 	}
 
-	scope, scoped, err := s.scopeFor(ctx)
-	if err != nil {
-		return 0, nil, err
-	}
-
 	count, list, err := s.grantRepo.WithContext(ctx).Retrieve(q.Page, q.PageSize, func(db *gorm.DB) {
-		if scoped {
-			scope.ApplyUserColumn(db, "user_id")
-		}
 		if cid := strings.TrimSpace(q.ClientID); cid != "" {
 			db.Where("client_id = ?", cid)
 		}
@@ -308,16 +294,10 @@ func (s *OAuthGrantService) ListSSOSessions(ctx context.Context, userID uint) ([
 	if err != nil {
 		return nil, err
 	}
-	scope, scoped, err := s.scopeFor(ctx)
+	// 会话存在 Redis 里，插件管不到内存数据，仍在内存里按数据范围过滤。
+	visibleUsers, err := s.dataScope.VisibleUserIDs(ctx)
 	if err != nil {
 		return nil, err
-	}
-	var visibleUsers map[uint]struct{}
-	if scoped {
-		visibleUsers, err = s.dataScope.VisibleUserIDs(ctx, scope)
-		if err != nil {
-			return nil, err
-		}
 	}
 	userIDs := make([]uint, 0, len(sessions))
 	seen := make(map[uint]struct{})
@@ -325,7 +305,7 @@ func (s *OAuthGrantService) ListSSOSessions(ctx context.Context, userID uint) ([
 		if userID > 0 && sess.UserID != userID {
 			continue
 		}
-		if scoped && visibleUsers != nil {
+		if visibleUsers != nil {
 			if _, ok := visibleUsers[sess.UserID]; !ok {
 				continue
 			}
@@ -342,7 +322,7 @@ func (s *OAuthGrantService) ListSSOSessions(ctx context.Context, userID uint) ([
 		if userID > 0 && sess.UserID != userID {
 			continue
 		}
-		if scoped && visibleUsers != nil {
+		if visibleUsers != nil {
 			if _, ok := visibleUsers[sess.UserID]; !ok {
 				continue
 			}
@@ -372,10 +352,7 @@ func (s *OAuthGrantService) RevokeSSOSession(ctx context.Context, sid string) er
 	}
 	sid = strings.TrimSpace(sid)
 
-	scope, scoped, err := s.scopeFor(ctx)
-	if err != nil {
-		return err
-	}
+	scope, scoped := datascope.ScopeFromContext(ctx)
 	if scoped && !scope.Unrestricted {
 		sessions, listErr := s.store.ListActiveSSOSessions(ctx)
 		if listErr != nil {

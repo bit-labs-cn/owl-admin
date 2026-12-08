@@ -30,9 +30,12 @@ func NewPositionRepository(d *gorm.DB) PositionRepositoryInterface {
 }
 
 func (i *PositionRepository) WithContext(ctx context.Context) PositionRepositoryInterface {
-	i.db = i.db.WithContext(ctx)
-	i.ctx = ctx
-	return i
+	// 返回副本而不是原地改 db：仓储在容器里是单例，原地改会让并发请求互相覆盖上下文。
+	cloned := *i
+	cloned.db = i.db.WithContext(ctx)
+	cloned.ctx = ctx
+	cloned.BaseRepository.WithContext(ctx)
+	return &cloned
 }
 
 func (i *PositionRepository) Save(p *model.Position) error { return i.BaseRepository.Save(p) }

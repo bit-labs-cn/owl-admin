@@ -5,6 +5,7 @@ import (
 	"bit-labs.cn/owl-admin/app/cmd"
 	"bit-labs.cn/owl-admin/app/database"
 	"bit-labs.cn/owl-admin/app/database/seeder"
+	"bit-labs.cn/owl-admin/app/datascope"
 	"bit-labs.cn/owl-admin/app/notification"
 	"bit-labs.cn/owl-admin/app/provider/jwt"
 	"bit-labs.cn/owl-admin/app/provider/oauth2"
@@ -64,6 +65,7 @@ func (i *SubAppAdmin) ServiceProviders() []foundation.ServiceProvider {
 		&permission.GuardProvider{},
 		&router.RouterServiceProvider{},
 		&db.DBServiceProvider{},
+		&datascope.Provider{},
 		&jwt.JwtServiceProvider{},
 		&redis.RedisServiceProvider{},
 		&socketio.SocketIOServiceProvider{},

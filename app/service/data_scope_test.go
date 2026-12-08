@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 
+	"bit-labs.cn/owl-admin/app/datascope"
 	"bit-labs.cn/owl-admin/app/model"
 	"bit-labs.cn/owl/provider/db"
 	"bit-labs.cn/owl/utils"
@@ -144,7 +145,7 @@ func TestResolveSuperAdmin(t *testing.T) {
 }
 
 func TestDataScopeAllowsDept(t *testing.T) {
-	scope := DataScope{UserID: 9, DeptIDs: []uint{2, 5}, IncludeSelf: true}
+	scope := datascope.Scope{UserID: 9, DeptIDs: []uint{2, 5}, IncludeSelf: true}
 	if !scope.AllowsDept(2) || !scope.AllowsDept(5) {
 		t.Fatal("范围内部门应允许")
 	}
@@ -154,82 +155,8 @@ func TestDataScopeAllowsDept(t *testing.T) {
 	if scope.AllowsDept(0) {
 		t.Fatal("空部门应拒绝")
 	}
-	if !(DataScope{Unrestricted: true}).AllowsDept(0) {
+	if !(datascope.Scope{Unrestricted: true}).AllowsDept(0) {
 		t.Fatal("不限制时应允许任意部门")
-	}
-}
-
-func TestApplyUserColumn(t *testing.T) {
-	if err := utils.InitSnowFlakeWorker(1, 1); err != nil {
-		t.Fatal(err)
-	}
-	gdb, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{
-		Logger:                                   logger.Default.LogMode(logger.Silent),
-		DisableForeignKeyConstraintWhenMigrating: true,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := gdb.AutoMigrate(&model.User{}, &model.Dept{}, &model.LoginLog{}); err != nil {
-		t.Fatal(err)
-	}
-
-	dept := model.Dept{Name: "运营"}
-	if err := gdb.Create(&dept).Error; err != nil {
-		t.Fatal(err)
-	}
-	inDept := model.User{Username: "in", Depts: []model.Dept{dept}}
-	self := model.User{Username: "self"}
-	other := model.User{Username: "other"}
-	for _, user := range []*model.User{&inDept, &self, &other} {
-		if err := gdb.Create(user).Error; err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	logs := []model.LoginLog{
-		{Ip: "1.1.1.1", UserId: int(inDept.ID), UserName: "in"},
-		{Ip: "2.2.2.2", UserId: int(self.ID), UserName: "self"},
-		{Ip: "3.3.3.3", UserId: int(other.ID), UserName: "other"},
-	}
-	for n := range logs {
-		if err := gdb.Create(&logs[n]).Error; err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	scope := DataScope{UserID: self.ID, DeptIDs: []uint{dept.ID}, IncludeSelf: true}
-	var list []model.LoginLog
-	if err := scope.ApplyUserColumn(gdb.Model(&model.LoginLog{}), "user_id").Order("ip asc").Find(&list).Error; err != nil {
-		t.Fatal(err)
-	}
-	if len(list) != 2 {
-		t.Fatalf("got %d logs, want dept member and self", len(list))
-	}
-
-	selfOnly := DataScope{UserID: self.ID, IncludeSelf: true}
-	var mine []model.LoginLog
-	if err := selfOnly.ApplyUserColumn(gdb.Model(&model.LoginLog{}), "user_id").Find(&mine).Error; err != nil {
-		t.Fatal(err)
-	}
-	if len(mine) != 1 || mine[0].UserId != int(self.ID) {
-		t.Fatalf("self scope got %+v", mine)
-	}
-
-	var none []model.LoginLog
-	if err := (DataScope{}).ApplyUserColumn(gdb.Model(&model.LoginLog{}), "user_id").Find(&none).Error; err != nil {
-		t.Fatal(err)
-	}
-	if len(none) != 0 {
-		t.Fatalf("empty scope returned %d", len(none))
-	}
-
-	var all []model.LoginLog
-	if err := (DataScope{Unrestricted: true}).ApplyUserColumn(gdb.Model(&model.LoginLog{}), "user_id").Find(&all).Error; err != nil {
-		t.Fatal(err)
-	}
-	if len(all) != 3 {
-		t.Fatalf("unrestricted returned %d", len(all))
 	}
 }
 
@@ -247,6 +174,10 @@ func TestVisibleUserIDs(t *testing.T) {
 	if err := gdb.AutoMigrate(&model.User{}, &model.Dept{}); err != nil {
 		t.Fatal(err)
 	}
+	// 用户查询靠插件过滤，这里注册插件才能验证 VisibleUserIDs 与 SQL 过滤一致。
+	if err := gdb.Use(datascope.NewPlugin(datascope.NewRegistry())); err != nil {
+		t.Fatal(err)
+	}
 
 	dept := model.Dept{Name: "客服"}
 	if err := gdb.Create(&dept).Error; err != nil {
@@ -261,7 +192,8 @@ func TestVisibleUserIDs(t *testing.T) {
 	}
 
 	svc := NewDataScopeService(gdb)
-	ids, err := svc.VisibleUserIDs(context.Background(), DataScope{UserID: 99, DeptIDs: []uint{dept.ID}})
+	scopedCtx := datascope.WithScope(context.Background(), datascope.Scope{UserID: 99, DeptIDs: []uint{dept.ID}})
+	ids, err := svc.VisibleUserIDs(scopedCtx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -269,17 +201,17 @@ func TestVisibleUserIDs(t *testing.T) {
 		t.Fatalf("ids=%v want only in-dept user", ids)
 	}
 
-	unrestricted, err := svc.VisibleUserIDs(context.Background(), DataScope{Unrestricted: true})
+	unrestricted, err := svc.VisibleUserIDs(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
 	if unrestricted != nil {
-		t.Fatal("unrestricted should return nil map")
+		t.Fatal("没有范围时应返回 nil map，表示不限制")
 	}
 }
 
 func TestDataScopeAllowsUser(t *testing.T) {
-	scope := DataScope{UserID: 9, DeptIDs: []uint{2}, IncludeSelf: true}
+	scope := datascope.Scope{UserID: 9, DeptIDs: []uint{2}, IncludeSelf: true}
 	if !scope.AllowsUser(9, nil) {
 		t.Fatal("本人应可见")
 	}
@@ -290,54 +222,11 @@ func TestDataScopeAllowsUser(t *testing.T) {
 		t.Fatal("部门无交集且不是本人应拒绝")
 	}
 
-	empty := DataScope{UserID: 9}
-	if empty.AllowsUser(9, nil) {
-		t.Fatal("空自定义范围连本人也不该看见")
+	empty := datascope.Scope{UserID: 9}
+	if !empty.AllowsUser(9, nil) {
+		t.Fatal("本人始终可见，空自定义范围也一样")
 	}
-}
-
-func TestApplyUsers(t *testing.T) {
-	if err := utils.InitSnowFlakeWorker(1, 1); err != nil {
-		t.Fatal(err)
-	}
-	gdb, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{
-		Logger:                                   logger.Default.LogMode(logger.Silent),
-		DisableForeignKeyConstraintWhenMigrating: true,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := gdb.AutoMigrate(&model.User{}, &model.Dept{}); err != nil {
-		t.Fatal(err)
-	}
-
-	dept := model.Dept{Name: "研发"}
-	if err := gdb.Create(&dept).Error; err != nil {
-		t.Fatal(err)
-	}
-	inDept := model.User{Username: "in", Depts: []model.Dept{dept}}
-	self := model.User{Username: "self"}
-	other := model.User{Username: "other"}
-	for _, user := range []*model.User{&inDept, &self, &other} {
-		if err := gdb.Create(user).Error; err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	scope := DataScope{UserID: self.ID, DeptIDs: []uint{dept.ID}, IncludeSelf: true}
-	var list []model.User
-	if err := scope.ApplyUsers(gdb.Model(&model.User{})).Order("id asc").Find(&list).Error; err != nil {
-		t.Fatal(err)
-	}
-	if len(list) != 2 {
-		t.Fatalf("got %d users, want in-dept and self", len(list))
-	}
-
-	var none []model.User
-	if err := (DataScope{}).ApplyUsers(gdb.Model(&model.User{})).Find(&none).Error; err != nil {
-		t.Fatal(err)
-	}
-	if len(none) != 0 {
-		t.Fatalf("empty scope returned %d", len(none))
+	if empty.AllowsUser(3, nil) {
+		t.Fatal("空自定义范围不应看见其他用户")
 	}
 }

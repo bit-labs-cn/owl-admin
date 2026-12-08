@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 
+	"bit-labs.cn/owl-admin/app/datascope"
 	"bit-labs.cn/owl-admin/app/model"
 	"bit-labs.cn/owl-admin/app/repository"
 	errContract "bit-labs.cn/owl/contract/errors"
@@ -29,51 +30,42 @@ func DeptNotFound() *errContract.BizError {
 }
 
 type DeptService struct {
-	deptRepo  repository.DeptRepositoryInterface
-	dataScope *DataScopeService
-	locker    redis.LockerFactory
-	validate  *validatorv10.Validate
+	deptRepo repository.DeptRepositoryInterface
+	locker   redis.LockerFactory
+	validate *validatorv10.Validate
 }
 
 func NewDeptService(
 	deptRepo repository.DeptRepositoryInterface,
-	dataScope *DataScopeService,
 	locker redis.LockerFactory,
 	validate *validatorv10.Validate,
 ) *DeptService {
 	return &DeptService{
-		deptRepo:  deptRepo,
-		dataScope: dataScope,
-		locker:    locker,
-		validate:  validate,
+		deptRepo: deptRepo,
+		locker:   locker,
+		validate: validate,
 	}
 }
 
-// requireDeptInScope 校验目标部门在当前登录用户的数据范围内。没有登录用户时不限制。
-func (i *DeptService) requireDeptInScope(ctx context.Context, deptID uint) error {
-	if i.dataScope == nil {
-		return nil
+// requireDeptVisible 用一次普通查询确认部门存在且对当前用户可见。
+// 数据范围由 GORM 插件过滤，查不到就是不可见。
+func (i DeptService) requireDeptVisible(ctx context.Context, deptID uint) error {
+	if deptID == 0 {
+		return DeptNotFound()
 	}
-	scope, ok, err := i.dataScope.ResolveActor(ctx)
-	if err != nil || !ok || scope.Unrestricted {
-		return err
-	}
-	if !scope.AllowsDept(deptID) {
-		return DataScopeDenied()
+	if _, err := i.deptRepo.WithContext(ctx).Detail(deptID); err != nil {
+		return DeptNotFound()
 	}
 	return nil
 }
 
 // requireRootAllowed 受限用户不能新建根部门，否则新部门落在范围外，建完自己也看不到。
-func (i *DeptService) requireRootAllowed(ctx context.Context) error {
-	if i.dataScope == nil {
-		return nil
+func (i DeptService) requireRootAllowed(ctx context.Context) error {
+	scope, ok := datascope.ScopeFromContext(ctx)
+	if ok && !scope.Unrestricted {
+		return DataScopeDenied()
 	}
-	scope, ok, err := i.dataScope.ResolveActor(ctx)
-	if err != nil || !ok || scope.Unrestricted {
-		return err
-	}
-	return DataScopeDenied()
+	return nil
 }
 
 type CreateDeptReq struct {
@@ -109,9 +101,9 @@ func (i DeptService) CreateDept(ctx context.Context, req *CreateDeptReq) error {
 	}
 	defer l.Unlock()
 
-	// 新建时父部门必须在数据范围内；受限用户不能建范围外的根部门。
+	// 新建时父部门必须存在且在数据范围内；受限用户不能建范围外的根部门。
 	if req.ParentId > 0 {
-		if err := i.requireDeptInScope(ctx, uint(req.ParentId)); err != nil {
+		if err := i.requireDeptVisible(ctx, uint(req.ParentId)); err != nil {
 			return err
 		}
 	} else if err := i.requireRootAllowed(ctx); err != nil {
@@ -143,12 +135,12 @@ func (i DeptService) UpdateDept(ctx context.Context, req *UpdateDeptReq) error {
 	}
 	defer l.Unlock()
 
-	// 目标部门与新的父部门都必须在范围内，避免把部门挪到范围外。
-	if err := i.requireDeptInScope(ctx, req.ID); err != nil {
+	// 目标部门与新的父部门都必须可见，避免把部门挪到范围外。
+	if err := i.requireDeptVisible(ctx, req.ID); err != nil {
 		return err
 	}
 	if req.ParentId > 0 {
-		if err := i.requireDeptInScope(ctx, uint(req.ParentId)); err != nil {
+		if err := i.requireDeptVisible(ctx, uint(req.ParentId)); err != nil {
 			return err
 		}
 	} else if err := i.requireRootAllowed(ctx); err != nil {
@@ -168,8 +160,9 @@ func (i DeptService) UpdateDept(ctx context.Context, req *UpdateDeptReq) error {
 
 	return i.deptRepo.WithContext(ctx).Update(&dept)
 }
+
 func (i DeptService) DeleteDept(ctx context.Context, id uint) error {
-	if err := i.requireDeptInScope(ctx, id); err != nil {
+	if err := i.requireDeptVisible(ctx, id); err != nil {
 		return err
 	}
 
@@ -187,27 +180,17 @@ func (i DeptService) RetrieveDepts(ctx context.Context, req *RetrieveDeptReq) (c
 		return 0, nil, err
 	}
 
-	scope, scoped, err := i.scopeFor(ctx)
-	if err != nil {
-		return 0, nil, err
-	}
-
 	count, list, err = i.deptRepo.WithContext(ctx).Retrieve(req.Page, req.PageSize, func(tx *gorm.DB) {
 		db.AppendWhereFromStruct(tx, req)
 		tx.Order("sort asc, id asc")
-		if scoped && !scope.Unrestricted {
-			if len(scope.DeptIDs) == 0 {
-				tx.Where("1 = 0")
-				return
-			}
-			tx.Where("admin_dept.id IN ?", scope.DeptIDs)
-		}
 	})
 	if err != nil {
 		return 0, nil, err
 	}
-	// 父节点被过滤掉时把节点挂到根，前端 handleTree 才能正常渲染成多棵树。
-	if scoped && !scope.Unrestricted {
+
+	// 数据范围由插件过滤。父节点被过滤掉时把节点挂到根，前端 handleTree 才能正常渲染成多棵树。
+	// 超管看到的是全量分页，父节点可能只是不在本页，不能重挂。
+	if scope, ok := datascope.ScopeFromContext(ctx); ok && !scope.Unrestricted {
 		visible := make(map[uint]struct{}, len(list))
 		for _, dept := range list {
 			visible[dept.ID] = struct{}{}
@@ -222,12 +205,4 @@ func (i DeptService) RetrieveDepts(ctx context.Context, req *RetrieveDeptReq) (c
 		}
 	}
 	return count, list, err
-}
-
-// scopeFor 解析当前登录用户的数据范围。没有登录用户时返回 ok=false，不套范围。
-func (i DeptService) scopeFor(ctx context.Context) (DataScope, bool, error) {
-	if i.dataScope == nil {
-		return DataScope{}, false, nil
-	}
-	return i.dataScope.ResolveActor(ctx)
 }

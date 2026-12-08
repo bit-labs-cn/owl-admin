@@ -33,14 +33,13 @@ func (a ScheduleAudience) Selection() AudienceSelection {
 	}
 }
 
-// ScheduleQuery 是定时发送列表的筛选条件。Scope 由服务层注入数据范围条件。
+// ScheduleQuery 是定时发送列表的筛选条件。数据范围由插件在 notification_schedule 上过滤。
 type ScheduleQuery struct {
 	Keyword  string
 	Kind     int
 	Status   int
 	Page     int
 	PageSize int
-	Scope    func(*gorm.DB)
 }
 
 // ScheduleDTO 是管理端看到的一条定时发送任务。
@@ -114,9 +113,6 @@ func (r *CatalogRepository) ListSchedules(ctx context.Context, q ScheduleQuery) 
 			Joins("LEFT JOIN notification_type t ON t.code = s.type_code AND t.deleted_at IS NULL").
 			Joins("LEFT JOIN admin_user u ON u.id = s.sender_id AND u.deleted_at IS NULL").
 			Where("s.deleted_at IS NULL")
-		if q.Scope != nil {
-			q.Scope(tx)
-		}
 		if q.Keyword != "" {
 			like := "%" + q.Keyword + "%"
 			tx = tx.Where("s.title LIKE ? OR s.content LIKE ?", like, like)

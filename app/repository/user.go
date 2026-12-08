@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 
+	"bit-labs.cn/owl-admin/app/datascope"
 	"bit-labs.cn/owl-admin/app/model"
 	"bit-labs.cn/owl/contract"
 	"bit-labs.cn/owl/provider/db"
@@ -54,9 +55,17 @@ func NewUserRepository(tx *gorm.DB) UserRepositoryInterface {
 }
 
 func (i *UserRepository) WithContext(ctx context.Context) UserRepositoryInterface {
-	i.db = i.db.WithContext(ctx)
-	i.ctx = ctx
-	return i
+	// 返回副本而不是原地改 db：仓储在容器里是单例，原地改会让并发请求互相覆盖上下文。
+	cloned := *i
+	cloned.db = i.db.WithContext(ctx)
+	cloned.ctx = ctx
+	cloned.BaseRepository.WithContext(ctx)
+	return &cloned
+}
+
+// bypass 返回跳过数据范围的查询句柄：唯一性校验与身份查询必须看全量用户。
+func (i *UserRepository) bypass() *gorm.DB {
+	return i.db.WithContext(datascope.WithBypass(i.ctx))
 }
 
 func (i *UserRepository) Save(user *model.User) error {
@@ -101,7 +110,7 @@ func (i *UserRepository) ExistingUsernames(usernames []string, source string) (m
 		return out, nil
 	}
 	var found []string
-	err := i.db.Model(&model.User{}).
+	err := i.bypass().Model(&model.User{}).
 		Where("username IN ? AND source = ?", usernames, source).
 		Pluck("username", &found).Error
 	if err != nil {
@@ -133,13 +142,13 @@ func (i *UserRepository) FindById(id any) (*model.User, error) {
 }
 func (i *UserRepository) GetByName(name string) (model.User, error) {
 	var user model.User
-	err := i.db.Where("username = ?", name).Preload("Roles").Omit("Avatar").Preload("Depts").First(&user).Error
+	err := i.bypass().Where("username = ?", name).Preload("Roles").Omit("Avatar").Preload("Depts").First(&user).Error
 	return user, err
 }
 
 func (i *UserRepository) GetByEmail(email string) (model.User, error) {
 	var user model.User
-	err := i.db.Where("email = ?", email).Preload("Roles").Preload("Depts").First(&user).Error
+	err := i.bypass().Where("email = ?", email).Preload("Roles").Preload("Depts").First(&user).Error
 	return user, err
 }
 
@@ -165,7 +174,7 @@ func (i *UserRepository) UniqueByPhone(id uint, phone string) bool {
 
 func (i *UserRepository) GetByNameAndThirdProvider(name string, provider string, sourceID string) (model.User, error) {
 	var user model.User
-	err := i.db.Where("username = ?", name).Where("source = ?", provider).Where("source_id = ?", sourceID).Preload("Roles").First(&user).Error
+	err := i.bypass().Where("username = ?", name).Where("source = ?", provider).Where("source_id = ?", sourceID).Preload("Roles").First(&user).Error
 	return user, err
 }
 
@@ -178,7 +187,7 @@ func (i *UserRepository) ListSources() ([]string, error) {
 		Source string `gorm:"column:source"`
 	}
 	var rows []sourceRow
-	err := i.db.Model(&model.User{}).
+	err := i.bypass().Model(&model.User{}).
 		Select("COALESCE(source, '') AS source").
 		Group("COALESCE(source, '')").
 		Scan(&rows).Error
@@ -194,18 +203,18 @@ func (i *UserRepository) ListSources() ([]string, error) {
 
 func (i *UserRepository) GetByPhone(phone string) (model.User, error) {
 	var user model.User
-	err := i.db.Where("phone = ?", phone).Preload("Roles").First(&user).Error
+	err := i.bypass().Where("phone = ?", phone).Preload("Roles").First(&user).Error
 	return user, err
 }
 
 func (i *UserRepository) CountByEmail(email string) (int64, error) {
 	var count int64
-	err := i.db.Model(&model.User{}).Where("email = ?", email).Count(&count).Error
+	err := i.bypass().Model(&model.User{}).Where("email = ?", email).Count(&count).Error
 	return count, err
 }
 
 func (i *UserRepository) CountByPhone(phone string) (int64, error) {
 	var count int64
-	err := i.db.Model(&model.User{}).Where("phone = ?", phone).Count(&count).Error
+	err := i.bypass().Model(&model.User{}).Where("phone = ?", phone).Count(&count).Error
 	return count, err
 }

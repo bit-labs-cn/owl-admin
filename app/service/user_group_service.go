@@ -56,17 +56,15 @@ type AssignUsersToGroupReq struct {
 
 type UserGroupService struct {
 	db.BaseRepository[model.UserGroup]
-	repo      repository.UserGroupRepositoryInterface
-	userRepo  repository.UserRepositoryInterface
-	dataScope *DataScopeService
-	locker    redis.LockerFactory
-	validate  *validatorv10.Validate
+	repo     repository.UserGroupRepositoryInterface
+	userRepo repository.UserRepositoryInterface
+	locker   redis.LockerFactory
+	validate *validatorv10.Validate
 }
 
 func NewUserGroupService(
 	repo repository.UserGroupRepositoryInterface,
 	userRepo repository.UserRepositoryInterface,
-	dataScope *DataScopeService,
 	tx *gorm.DB,
 	locker redis.LockerFactory,
 	validate *validatorv10.Validate,
@@ -75,7 +73,6 @@ func NewUserGroupService(
 		BaseRepository: db.NewBaseRepository[model.UserGroup](tx),
 		repo:           repo,
 		userRepo:       userRepo,
-		dataScope:      dataScope,
 		locker:         locker,
 		validate:       validate,
 	}
@@ -178,36 +175,8 @@ func (i *UserGroupService) Options(ctx context.Context) (list []repository.UserG
 }
 
 func (i *UserGroupService) GetUsersByGroupID(ctx context.Context, groupID uint, page, pageSize int) (count int64, list []model.User, err error) {
-	scope, scoped, err := i.scopeFor(ctx)
-	if err != nil {
-		return 0, nil, err
-	}
-	count, list, err = i.repo.WithContext(ctx).GetUsersByGroupID(groupID, page, pageSize)
-	if err != nil || !scoped {
-		return count, list, err
-	}
-
-	// 组成员在仓储里已分页，这里按数据范围过滤可见项，并把计数改成过滤后的数量，
-	// 避免出现“共 20 人但只列出 3 人”的错位。
-	filtered := make([]model.User, 0, len(list))
-	for _, user := range list {
-		deptIDs := make([]uint, 0, len(user.Depts))
-		for _, dept := range user.Depts {
-			deptIDs = append(deptIDs, dept.ID)
-		}
-		if scope.AllowsUser(user.ID, deptIDs) {
-			filtered = append(filtered, user)
-		}
-	}
-	return int64(len(filtered)), filtered, nil
-}
-
-// scopeFor 解析当前登录用户的数据范围。没有登录用户时不套范围。
-func (i *UserGroupService) scopeFor(ctx context.Context) (DataScope, bool, error) {
-	if i.dataScope == nil {
-		return DataScope{}, false, nil
-	}
-	return i.dataScope.ResolveActor(ctx)
+	// 组成员的数据范围由 GORM 插件在 admin_user 主表上过滤，count 与列表条件一致。
+	return i.repo.WithContext(ctx).GetUsersByGroupID(groupID, page, pageSize)
 }
 
 func (i *UserGroupService) AssignUsersToGroup(ctx context.Context, req *AssignUsersToGroupReq) error {

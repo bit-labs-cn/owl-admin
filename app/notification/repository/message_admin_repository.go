@@ -6,18 +6,16 @@ import (
 	"time"
 
 	"bit-labs.cn/owl-admin/app/notification/model"
-	"gorm.io/gorm"
 )
 
 // MessageQuery 是管理端消息记录的筛选条件。
-// Scope 由服务层注入数据范围条件，仓储只在本查询里套用，不改全局。
+// 数据范围由 GORM 插件在 notification_message 主表上注入，仓储不再接收过滤条件。
 type MessageQuery struct {
 	Keyword  string
 	TypeCode string
 	Kind     int
 	Page     int
 	PageSize int
-	Scope    func(*gorm.DB)
 }
 
 // MessageSummaryDTO 是一条已发消息及其接收统计。
@@ -85,9 +83,6 @@ func (r *CatalogRepository) ListMessages(ctx context.Context, q MessageQuery) (i
 		Joins("LEFT JOIN notification_type t ON t.code = m.type_code AND t.deleted_at IS NULL").
 		Joins("LEFT JOIN admin_user u ON u.id = m.sender_id AND u.deleted_at IS NULL").
 		Where("m.deleted_at IS NULL")
-	if q.Scope != nil {
-		q.Scope(base)
-	}
 	if q.Keyword != "" {
 		like := "%" + q.Keyword + "%"
 		base = base.Where("m.title LIKE ? OR m.content LIKE ?", like, like)
@@ -111,16 +106,13 @@ func (r *CatalogRepository) ListMessages(ctx context.Context, q MessageQuery) (i
 	return total, list, err
 }
 
-// FindMessageSummary 查询单条消息的概要。scope 非空时只返回范围内的消息。
-func (r *CatalogRepository) FindMessageSummary(ctx context.Context, id uint, scope func(*gorm.DB)) (*MessageSummaryDTO, error) {
+// FindMessageSummary 查询单条消息的概要。数据范围由插件在 notification_message 上过滤。
+func (r *CatalogRepository) FindMessageSummary(ctx context.Context, id uint) (*MessageSummaryDTO, error) {
 	var row MessageSummaryDTO
 	tx := r.db.WithContext(ctx).Table("notification_message m").
 		Joins("LEFT JOIN notification_type t ON t.code = m.type_code AND t.deleted_at IS NULL").
 		Joins("LEFT JOIN admin_user u ON u.id = m.sender_id AND u.deleted_at IS NULL").
 		Where("m.id = ? AND m.deleted_at IS NULL", id)
-	if scope != nil {
-		scope(tx)
-	}
 	err := tx.Select(messageSummaryFields()).
 		Scan(&row).Error
 	if err != nil {
@@ -133,9 +125,9 @@ func (r *CatalogRepository) FindMessageSummary(ctx context.Context, id uint, sco
 }
 
 // FindMessageDetail 返回消息正文与接收人状态。
-// messageScope 限定消息本身，recipientScope 限定接收人明细，两个别名不同不能混用。
-func (r *CatalogRepository) FindMessageDetail(ctx context.Context, id uint, messageScope, recipientScope func(*gorm.DB)) (*MessageDetailDTO, error) {
-	summary, err := r.FindMessageSummary(ctx, id, messageScope)
+// 消息与接收人两张主表分别由插件按别名注入条件，不需要业务传过滤函数。
+func (r *CatalogRepository) FindMessageDetail(ctx context.Context, id uint) (*MessageDetailDTO, error) {
+	summary, err := r.FindMessageSummary(ctx, id)
 	if err != nil || summary == nil {
 		return nil, err
 	}
@@ -155,9 +147,6 @@ func (r *CatalogRepository) FindMessageDetail(ctx context.Context, id uint, mess
 	rq := r.db.WithContext(ctx).Table("notification_recipient r").
 		Joins("LEFT JOIN admin_user u ON u.id = r.user_id AND u.deleted_at IS NULL").
 		Where("r.message_id = ? AND r.deleted_at IS NULL", id)
-	if recipientScope != nil {
-		recipientScope(rq)
-	}
 	err = rq.Select(`r.id, r.user_id, COALESCE(NULLIF(u.nickname, ''), u.username, '') as user_name,
 			COALESCE(u.username, '') as username, COALESCE(u.email, '') as email,
 			r.read_status, r.read_at, r.todo_status, r.done_at`).

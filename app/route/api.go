@@ -174,6 +174,7 @@ func InitApi(app foundation.Application, appName string) {
 		engine *gin.Engine,
 		jwtSvc *jwt.JWTService,
 		logService *service.LogService,
+		dataScopeSvc *service.DataScopeService,
 		log log.Logger,
 		captchaSvc *captcha.Service,
 		userSvc *service.UserService,
@@ -198,7 +199,7 @@ func InitApi(app foundation.Application, appName string) {
 			oauthGroup.POST("/revoke", oauthServerHandle.Revoke)
 		}
 
-		gv1 := engine.Group("/api/v1", middleware2.PermissionCheck(enforcer, jwtSvc))
+		gv1 := engine.Group("/api/v1", middleware2.PermissionCheck(enforcer, jwtSvc), middleware2.DataScope(dataScopeSvc))
 		gv1.Use(middleware2.OperationLog(logService))
 
 		// file

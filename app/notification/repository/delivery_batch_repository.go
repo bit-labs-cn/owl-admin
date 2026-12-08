@@ -34,9 +34,6 @@ func (r *CatalogRepository) ListDeliveryBatches(ctx context.Context, q DeliveryQ
 			Joins("INNER JOIN notification_message m ON m.id = d.message_id AND m.deleted_at IS NULL").
 			Joins("LEFT JOIN notification_type t ON t.code = m.type_code AND t.deleted_at IS NULL").
 			Where("d.deleted_at IS NULL")
-		if q.Scope != nil {
-			q.Scope(tx)
-		}
 		if q.Status > 0 {
 			tx = tx.Where("d.status = ?", q.Status)
 		}
@@ -82,14 +79,11 @@ func (r *CatalogRepository) ListDeliveryBatches(ctx context.Context, q DeliveryQ
 	return total, list, err
 }
 
-// ListDeliveriesByMessage 返回一次发送下的全部渠道记录。scope 非空时只返回范围内的接收人记录。
-func (r *CatalogRepository) ListDeliveriesByMessage(ctx context.Context, messageID uint, scope func(*gorm.DB)) ([]DeliveryDTO, error) {
+// ListDeliveriesByMessage 返回一次发送下的全部渠道记录。数据范围由插件在 notification_delivery 上过滤。
+func (r *CatalogRepository) ListDeliveriesByMessage(ctx context.Context, messageID uint) ([]DeliveryDTO, error) {
 	var list []DeliveryDTO
 	tx := r.db.WithContext(ctx).Table("notification_delivery d").
 		Where("d.message_id = ? AND d.deleted_at IS NULL", messageID)
-	if scope != nil {
-		scope(tx)
-	}
 	err := tx.Select("d.id, d.message_id, d.title, d.user_id, d.channel, d.status, d.attempts, d.last_error, d.recipient_type, d.recipient_name, d.recipient_email, d.sent_at, d.created_at").
 		Order("d.channel asc, d.id asc").
 		Scan(&list).Error

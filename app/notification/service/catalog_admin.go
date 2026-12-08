@@ -224,16 +224,9 @@ func (s *NotificationService) PreviewTemplate(title, body, link string, vars map
 	return rendered.forChannel(model.ChannelInApp), nil
 }
 
-// AdminDeliveries 返回一条消息的渠道发送明细，范围受限时只返回范围内接收人的记录。
+// AdminDeliveries 返回一条消息的渠道发送明细。数据范围由插件在 notification_delivery 上过滤。
 func (s *NotificationService) AdminDeliveries(ctx context.Context, q repository.DeliveryQuery) (int64, []DeliveryView, error) {
-	if q.Scope == nil {
-		scope, err := s.scopeForQuery(ctx, "d.user_id")
-		if err != nil {
-			return 0, nil, err
-		}
-		q.Scope = scope
-	}
-	rows, err := s.catalog.ListDeliveriesByMessage(ctx, q.MessageID, q.Scope)
+	rows, err := s.catalog.ListDeliveriesByMessage(ctx, q.MessageID)
 	if err != nil {
 		return 0, nil, err
 	}
@@ -245,15 +238,8 @@ func (s *NotificationService) AdminDeliveries(ctx context.Context, q repository.
 }
 
 // AdminDeliveryBatches 按消息聚合一页发送批次，筛选条件作用于明细。
-// 范围受限时只统计接收人或在范围内、或发送人范围内的记录。
+// 数据范围由插件在 notification_delivery 上过滤。
 func (s *NotificationService) AdminDeliveryBatches(ctx context.Context, q repository.DeliveryQuery) (int64, []repository.DeliveryBatchDTO, error) {
-	if q.Scope == nil {
-		scope, err := s.scopeForQuery(ctx, "d.user_id")
-		if err != nil {
-			return 0, nil, err
-		}
-		q.Scope = scope
-	}
 	total, list, err := s.catalog.ListDeliveryBatches(ctx, q)
 	if err != nil {
 		return 0, nil, err

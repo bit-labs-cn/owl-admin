@@ -35,9 +35,12 @@ func NewAppVersionRepository(tx *gorm.DB) AppVersionRepositoryInterface {
 }
 
 func (i *AppVersionRepository) WithContext(ctx context.Context) AppVersionRepositoryInterface {
-	i.db = i.db.WithContext(ctx)
-	i.ctx = ctx
-	return i
+	// 返回副本而不是原地改 db：仓储在容器里是单例，原地改会让并发请求互相覆盖上下文。
+	cloned := *i
+	cloned.db = i.db.WithContext(ctx)
+	cloned.ctx = ctx
+	cloned.BaseRepository.WithContext(ctx)
+	return &cloned
 }
 
 func (i *AppVersionRepository) Latest(apkType *int32) (*model.AppVersion, error) {

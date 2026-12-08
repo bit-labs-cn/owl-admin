@@ -44,8 +44,9 @@ func InitAPI(app foundation.Application, appName string) {
 		enforcer *casbin.SyncedEnforcer,
 		jwtSvc *jwt.JWTService,
 		logService *service.LogService,
+		dataScopeSvc *service.DataScopeService,
 	) {
-		gv1 := engine.Group("/api/v1", middleware.PermissionCheck(enforcer, jwtSvc))
+		gv1 := engine.Group("/api/v1", middleware.PermissionCheck(enforcer, jwtSvc), middleware.DataScope(dataScopeSvc))
 		gv1.Use(middleware.OperationLog(logService))
 
 		// ====== 服务商管理 ======

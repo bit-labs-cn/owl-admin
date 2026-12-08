@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 
+	"bit-labs.cn/owl-admin/app/datascope"
 	"bit-labs.cn/owl-admin/app/model"
 	"bit-labs.cn/owl/contract"
 	"bit-labs.cn/owl/provider/db"
@@ -61,15 +62,22 @@ func (i *RoleRepository) ReplaceMenus(roleID uint, menus []model.Menu) error {
 
 // WithContext 设置上下文
 func (i *RoleRepository) WithContext(ctx context.Context) RoleRepositoryInterface {
-	i.db = i.db.WithContext(ctx)
-	i.ctx = ctx
-	return i
+	// 返回副本而不是原地改 db：仓储在容器里是单例，原地改会让并发请求互相覆盖上下文。
+	cloned := *i
+	cloned.db = i.db.WithContext(ctx)
+	cloned.ctx = ctx
+	cloned.BaseRepository.WithContext(ctx)
+	return &cloned
 }
 
-// Detail 角色详情
+// Detail 角色详情。数据范围是内置配置，不受业务数据范围过滤，必须加载完整。
 func (i *RoleRepository) Detail(id any) (*model.Role, error) {
 	var role model.Role
-	err := i.db.Where("id = ?", id).Preload("Menus").Preload("ScopeDepts").First(&role).Error
+	err := i.db.WithContext(datascope.WithBypass(i.ctx)).
+		Where("id = ?", id).
+		Preload("Menus").
+		Preload("ScopeDepts").
+		First(&role).Error
 	return &role, err
 }
 

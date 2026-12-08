@@ -47,8 +47,9 @@ func (s *Oauth2ServiceProvider) Boot() {
 		enforcer *casbin.SyncedEnforcer,
 		jwtSvc *jwt.JWTService,
 		logService *service.LogService,
+		dataScopeSvc *service.DataScopeService,
 	) {
-		g := engine.Group("/oauth2", middleware2.PermissionCheck(enforcer, jwtSvc))
+		g := engine.Group("/oauth2", middleware2.PermissionCheck(enforcer, jwtSvc), middleware2.DataScope(dataScopeSvc))
 		g.Use(middleware2.OperationLog(logService))
 
 		r := router.NewRouteInfoBuilder("admin", oauthHandle, g, router.MenuOption{})

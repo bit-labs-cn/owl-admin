@@ -88,9 +88,6 @@ func (i *UserService) BatchDeleteUsers(ctx context.Context, req *BatchUserIDsReq
 	if err != nil {
 		return err
 	}
-	if err := i.ensureUsersInScope(ctx, ids...); err != nil {
-		return err
-	}
 	if err := i.ensureUsersNotSuperAdmin(ctx, ids...); err != nil {
 		return err
 	}
@@ -118,9 +115,6 @@ func (i *UserService) BatchChangeUserStatus(ctx context.Context, req *BatchChang
 	if err != nil {
 		return err
 	}
-	if err := i.ensureUsersInScope(ctx, ids...); err != nil {
-		return err
-	}
 	if err := i.ensureUsersNotSuperAdmin(ctx, ids...); err != nil {
 		return err
 	}
@@ -143,9 +137,6 @@ func (i *UserService) BatchAssignUserRoles(ctx context.Context, req *BatchAssign
 	if err != nil {
 		return err
 	}
-	if err := i.ensureUsersInScope(ctx, ids...); err != nil {
-		return err
-	}
 
 	l := i.locker.New()
 	if err := l.Lock("user:batch-roles"); err != nil {
@@ -159,11 +150,12 @@ func (i *UserService) BatchAssignUserRoles(ctx context.Context, req *BatchAssign
 		roleIDs = append(roleIDs, cast.ToString(role.ID))
 	}
 
+	// 目标用户由插件过滤，查不到就是不可见。
 	users := make([]*model.User, 0, len(ids))
 	for _, id := range ids {
 		user, err := i.userRepo.WithContext(ctx).FindById(id)
 		if err != nil {
-			return err
+			return visibleUserError(err)
 		}
 		user.SetRoles(roles)
 		users = append(users, user)
@@ -205,9 +197,6 @@ func (i *UserService) BatchAssignUserDept(ctx context.Context, req *BatchAssignU
 	if err != nil {
 		return err
 	}
-	if err := i.ensureUsersInScope(ctx, ids...); err != nil {
-		return err
-	}
 
 	l := i.locker.New()
 	if err := l.Lock("user:batch-dept"); err != nil {
@@ -227,11 +216,12 @@ func (i *UserService) BatchAssignUserDept(ctx context.Context, req *BatchAssignU
 		}
 	}
 
+	// 目标用户由插件过滤，查不到就是不可见。
 	users := make([]*model.User, 0, len(ids))
 	for _, id := range ids {
 		user, err := i.userRepo.WithContext(ctx).FindById(id)
 		if err != nil {
-			return err
+			return visibleUserError(err)
 		}
 		user.Depts = depts
 		users = append(users, user)

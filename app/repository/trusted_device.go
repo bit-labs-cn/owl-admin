@@ -26,9 +26,11 @@ func NewTrustedDeviceRepository(tx *gorm.DB) TrustedDeviceRepositoryInterface {
 }
 
 func (r *TrustedDeviceRepository) WithContext(ctx context.Context) TrustedDeviceRepositoryInterface {
-	r.db = r.db.WithContext(ctx)
-	r.ctx = ctx
-	return r
+	// 返回副本而不是原地改 db：仓储在容器里是单例，原地改会让并发请求互相覆盖上下文。
+	cloned := *r
+	cloned.db = r.db.WithContext(ctx)
+	cloned.ctx = ctx
+	return &cloned
 }
 
 func (r *TrustedDeviceRepository) FindByUserAndDevice(userID uint, deviceID string) (*model.TrustedDevice, error) {

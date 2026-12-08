@@ -12,6 +12,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"bit-labs.cn/owl-admin/app/datascope"
 	"bit-labs.cn/owl-admin/app/event"
 	"bit-labs.cn/owl-admin/app/model"
 	errContract "bit-labs.cn/owl/contract/errors"
@@ -309,7 +310,10 @@ func (i *UserService) ImportUsers(ctx context.Context, filename string, data []b
 		return nil, err
 	}
 
-	scope, scoped, err := i.userDataScope(ctx)
+	// 一次性取出可见部门集合，逐行校验不再重复查库。
+	scope, scoped := datascope.ScopeFromContext(ctx)
+	scoped = scoped && !scope.Unrestricted
+	visibleDepts, err := i.visibleDeptIDSet(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -327,13 +331,13 @@ func (i *UserService) ImportUsers(ctx context.Context, filename string, data []b
 			out.addErr(d.Line, d.Username, reason)
 			continue
 		}
-		// 导入的归属部门必须在数据范围内，越权行按失败行返回，不静默跳过。
-		if scoped && !scope.Unrestricted {
+		// 导入的归属部门必须对当前用户可见，越权行按失败行返回，不静默跳过。
+		if scoped {
 			if len(row.user.Depts) == 0 {
 				out.addErr(d.Line, d.Username, "当前数据范围内不能导入无归属部门的用户")
 				continue
 			}
-			if !scope.AllowsDept(row.user.Depts[0].ID) {
+			if _, ok := visibleDepts[row.user.Depts[0].ID]; !ok {
 				out.addErr(d.Line, d.Username, "归属部门不在数据范围内")
 				continue
 			}
@@ -357,7 +361,6 @@ func (i *UserService) ImportUsers(ctx context.Context, filename string, data []b
 
 	out.Created = len(prepared)
 	out.Failed = out.Total - out.Created
-
 	events := make([]*contractEvent.Event, 0, len(prepared))
 	for _, p := range prepared {
 		if len(p.roleIDs) == 0 {
@@ -394,6 +397,19 @@ type userImportCatalog struct {
 	roleAmbig map[string]struct{}
 	deptPaths map[string]model.Dept // path -> dept
 	deptAmbig map[string]struct{}
+}
+
+// visibleDeptIDSet 返回当前用户可见的部门 ID 集合，供导入逐行校验使用，避免重复查库。
+func (i *UserService) visibleDeptIDSet(ctx context.Context) (map[uint]struct{}, error) {
+	var ids []uint
+	if err := i.db.WithContext(ctx).Model(&model.Dept{}).Pluck("id", &ids).Error; err != nil {
+		return nil, err
+	}
+	set := make(map[uint]struct{}, len(ids))
+	for _, id := range ids {
+		set[id] = struct{}{}
+	}
+	return set, nil
 }
 
 func (i *UserService) loadUserImportCatalog(ctx context.Context, drafts []userImportDraft) (*userImportCatalog, error) {

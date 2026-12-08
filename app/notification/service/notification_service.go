@@ -27,7 +27,6 @@ type NotificationService struct {
 	announcements repository.AnnouncementRepositoryInterface
 	catalog       repository.CatalogRepositoryInterface
 	settings      *adminsvc.SettingService
-	dataScope     *adminsvc.DataScopeService
 	hub           *Hub
 	logger        log.Logger
 
@@ -42,7 +41,6 @@ func NewNotificationService(
 	announcements repository.AnnouncementRepositoryInterface,
 	catalog repository.CatalogRepositoryInterface,
 	settings *adminsvc.SettingService,
-	dataScope *adminsvc.DataScopeService,
 	hub *Hub,
 	logger log.Logger,
 ) *NotificationService {
@@ -53,80 +51,11 @@ func NewNotificationService(
 		announcements: announcements,
 		catalog:       catalog,
 		settings:      settings,
-		dataScope:     dataScope,
 		hub:           hub,
 		logger:        logger,
 		channels:      make(map[string]contract.ChannelSender),
 	}
 	return s
-}
-
-// visibleUserIDs 返回当前登录用户数据范围内的用户 ID 集合。
-// 返回 nil 表示不限制。
-func (s *NotificationService) visibleUserIDs(ctx context.Context) (map[uint]struct{}, error) {
-	if s.dataScope == nil {
-		return nil, nil
-	}
-	scope, ok, err := s.dataScope.ResolveActor(ctx)
-	if err != nil || !ok {
-		return nil, err
-	}
-	return s.dataScope.VisibleUserIDs(ctx, scope)
-}
-
-// messageScopeForQuery 让一条消息在“我发的”或“发给范围内的人”时可见。
-// 发送人和接收人都要算，否则受限用户看不到发给自己的消息。
-func (s *NotificationService) messageScopeForQuery(ctx context.Context) (func(*gorm.DB), error) {
-	if s.dataScope == nil {
-		return nil, nil
-	}
-	scope, ok, err := s.dataScope.ResolveActor(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if !ok || scope.Unrestricted {
-		return nil, nil
-	}
-
-	senderCond := "m.sender_id IN (SELECT user_id FROM admin_user_dept WHERE dept_id IN ?)"
-	recipientCond := "EXISTS (SELECT 1 FROM notification_recipient nr WHERE nr.message_id = m.id AND nr.deleted_at IS NULL AND nr.user_id IN (SELECT user_id FROM admin_user_dept WHERE dept_id IN ?))"
-	args := []any{}
-	var conds []string
-	if len(scope.DeptIDs) > 0 {
-		conds = append(conds, senderCond, recipientCond)
-		args = append(args, scope.DeptIDs, scope.DeptIDs)
-	}
-	if scope.IncludeSelf && scope.UserID != 0 {
-		conds = append(conds, "m.sender_id = ?",
-			"EXISTS (SELECT 1 FROM notification_recipient nr WHERE nr.message_id = m.id AND nr.deleted_at IS NULL AND nr.user_id = ?)")
-		args = append(args, scope.UserID, scope.UserID)
-	}
-	if len(conds) == 0 {
-		return func(tx *gorm.DB) {
-			tx.Where("1 = 0")
-		}, nil
-	}
-	return func(tx *gorm.DB) {
-		tx.Where(strings.Join(conds, " OR "), args...)
-	}, nil
-}
-
-// scopeForQuery 解析当前登录用户的数据范围，返回可直接塞进查询的过滤函数。
-// 没有登录用户或全部数据范围时返回 nil，仓储不附加条件。
-func (s *NotificationService) scopeForQuery(ctx context.Context, column string) (func(*gorm.DB), error) {
-	if s.dataScope == nil {
-		return nil, nil
-	}
-	scope, ok, err := s.dataScope.ResolveActor(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if !ok || scope.Unrestricted {
-		return nil, nil
-	}
-	return func(tx *gorm.DB) {
-		scope.ApplyUserColumn(tx, column)
-	}, nil
 }
 
 // RegisterChannel 注册外部渠道插件 (SPI)

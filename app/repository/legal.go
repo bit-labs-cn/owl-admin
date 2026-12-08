@@ -49,7 +49,7 @@ type LegalRepositoryInterface interface {
 	FindEvent(userID, versionID uint, action string) (*model.LegalEvent, error)
 	LatestEvent(userID uint, documentKey string) (*model.LegalEvent, error)
 	InsertEvent(event *model.LegalEvent) error
-	ListEvents(page, pageSize int, documentKey, sceneKey, action string, scope func(*gorm.DB)) (int64, []LegalEventRow, error)
+	ListEvents(page, pageSize int, documentKey, sceneKey, action string) (int64, []LegalEventRow, error)
 
 	contract.WithContext[LegalRepositoryInterface]
 }
@@ -399,15 +399,12 @@ func (i *LegalRepository) InsertEvent(event *model.LegalEvent) error {
 	return i.db.Create(event).Error
 }
 
-func (i *LegalRepository) ListEvents(page, pageSize int, documentKey, sceneKey, action string, scope func(*gorm.DB)) (int64, []LegalEventRow, error) {
+func (i *LegalRepository) ListEvents(page, pageSize int, documentKey, sceneKey, action string) (int64, []LegalEventRow, error) {
 	tx := i.db.Table("admin_legal_event AS e").
 		Select("e.*, u.id AS live_user_id, u.nickname AS live_nickname, u.username AS live_username, s.name AS scene_name").
 		Joins("LEFT JOIN admin_user AS u ON u.id = e.user_id AND u.deleted_at IS NULL").
 		Joins("LEFT JOIN admin_legal_scene AS s ON s.key = e.scene_key AND s.deleted_at IS NULL").
 		Where("e.deleted_at IS NULL")
-	if scope != nil {
-		scope(tx)
-	}
 	if documentKey != "" {
 		tx = tx.Where("e.document_key = ?", documentKey)
 	}

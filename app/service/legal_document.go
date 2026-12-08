@@ -20,23 +20,14 @@ var legalVersionPattern = regexp.MustCompile(`^[0-9A-Za-z][0-9A-Za-z._-]{0,31}$`
 
 // LegalService 管理条款版本、出示场景和同意记录。
 type LegalService struct {
-	repo      repository.LegalRepositoryInterface
-	dataScope *DataScopeService
-	locker    redis.LockerFactory
-	validate  *validator.Validate
+	repo     repository.LegalRepositoryInterface
+	locker   redis.LockerFactory
+	validate *validator.Validate
 }
 
 // NewLegalService 创建条款服务。
-func NewLegalService(repo repository.LegalRepositoryInterface, dataScope *DataScopeService, locker redis.LockerFactory, validate *validator.Validate) *LegalService {
-	return &LegalService{repo: repo, dataScope: dataScope, locker: locker, validate: validate}
-}
-
-// scopeFor 解析当前登录用户的数据范围。没有登录用户时不套范围。
-func (i *LegalService) scopeFor(ctx context.Context) (DataScope, bool, error) {
-	if i.dataScope == nil {
-		return DataScope{}, false, nil
-	}
-	return i.dataScope.ResolveActor(ctx)
+func NewLegalService(repo repository.LegalRepositoryInterface, locker redis.LockerFactory, validate *validator.Validate) *LegalService {
+	return &LegalService{repo: repo, locker: locker, validate: validate}
 }
 
 func (i *LegalService) lock(key string) (func(), error) {

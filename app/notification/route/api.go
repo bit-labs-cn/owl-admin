@@ -36,6 +36,7 @@ func InitAPI(app foundation.Application, appName string) {
 		enforcer *casbin.SyncedEnforcer,
 		jwtSvc *jwt.JWTService,
 		logSvc *adminsvc.LogService,
+		dataScopeSvc *adminsvc.DataScopeService,
 		announcement *v1.AnnouncementHandle,
 		message *v1.MessageHandle,
 		notifyType *v1.TypeHandle,
@@ -45,7 +46,7 @@ func InitAPI(app foundation.Application, appName string) {
 		schedule *v1.ScheduleHandle,
 		messageAdmin *v1.MessageAdminHandle,
 	) {
-		gv1 := engine.Group("/api/v1", adminmw.PermissionCheck(enforcer, jwtSvc))
+		gv1 := engine.Group("/api/v1", adminmw.PermissionCheck(enforcer, jwtSvc), adminmw.DataScope(dataScopeSvc))
 		gv1.Use(adminmw.OperationLog(logSvc))
 
 		// 1. 公告管理与用户拉取

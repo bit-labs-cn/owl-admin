@@ -34,7 +34,7 @@ func TestListMyLoginLogsOnlyReturnsCurrentUser(t *testing.T) {
 		}
 	}
 
-	count, list, err := NewLogService(repo, nil, validatorv10.New()).ListMyLoginLogs(context.Background(), 7, 1, 20)
+	count, list, err := NewLogService(repo, validatorv10.New()).ListMyLoginLogs(context.Background(), 7, 1, 20)
 	if err != nil {
 		t.Fatalf("list: %v", err)
 	}

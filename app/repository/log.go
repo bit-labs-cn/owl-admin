@@ -40,9 +40,11 @@ func NewLogRepository(d *gorm.DB) LogRepositoryInterface {
 }
 
 func (i *LogRepository) WithContext(ctx context.Context) LogRepositoryInterface {
-	i.db = i.db.WithContext(ctx)
-	i.ctx = ctx
-	return i
+	// 返回副本而不是原地改 db：仓储在容器里是单例，原地改会让并发请求互相覆盖上下文。
+	cloned := *i
+	cloned.db = i.db.WithContext(ctx)
+	cloned.ctx = ctx
+	return &cloned
 }
 
 func (i *LogRepository) SaveLoginLog(log *model.LoginLog) error {
