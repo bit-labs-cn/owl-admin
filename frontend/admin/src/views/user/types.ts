@@ -27,7 +27,11 @@ export interface RoleFormItemProps {
   ids: Record<number, unknown>[];
 }
 
-export type { ImportUserError, ImportUserResult } from "../../api/user";
+export type {
+  ImportUserError,
+  ImportUserResult,
+  UserIdentityItem
+} from "../../api/user";
 
 export interface UserSourceOption {
   value: string;

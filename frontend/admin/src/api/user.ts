@@ -13,6 +13,18 @@ export interface ImportUserResult {
   errors?: ImportUserError[];
 }
 
+export interface UserIdentityItem {
+  id: number;
+  user_id: number;
+  provider: string;
+  provider_user_id: string;
+  email?: string;
+  nickname?: string;
+  avatar?: string;
+  createTime?: string;
+  created_at?: string;
+}
+
 class UserManageAPI {
   /** 获取用户管理列表（GET 使用 params 传参，便于后端 query 绑定与分页） */
   getUserList = (params?: object) => {
@@ -45,6 +57,15 @@ class UserManageAPI {
   /** 根据 userId 获取对应角色 id 列表 */
   getRoleIds = (userID: number) => {
     return http.request<Result>("get", `/api/v1/users/${userID}/roles`, {}, { silentMessage: true });
+  };
+  /** 根据 userId 获取已绑定的第三方身份列表 */
+  getUserIdentities = (userID: number | string) => {
+    return http.request<Result>(
+      "get",
+      `/api/v1/users/${userID}/identities`,
+      {},
+      { silentMessage: true }
+    );
   };
   /** 分配角色给用户 */
   assignRoleToUser = (data?: object) => {

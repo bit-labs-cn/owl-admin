@@ -327,6 +327,7 @@ func InitApi(app foundation.Application, appName string) {
 			).Name("分配角色给用户").Build()
 
 			r.Get("/users/:id/roles", router.AccessAuthorized, userHandle.GetRoleIdsByUserId).Name("获取用户角色").Build()
+			r.Get("/users/:id/identities", router.AccessAuthorized, userHandle.GetIdentitiesByUserID).Name("获取用户绑定第三方").WithoutOperateLog().Build()
 
 			userMenu = r.GetMenu()
 		}

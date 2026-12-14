@@ -22,6 +22,7 @@ import { roleAPI } from "@bit-labs.cn/owl-admin-ui/api/role";
 import UserForm from "./UserForm.vue";
 import UserRoleForm from "./UserRoleForm.vue";
 import UserImportForm from "./UserImportForm.vue";
+import UserIdentityList from "./UserIdentityList.vue";
 import BatchRoleForm from "./BatchRoleForm.vue";
 import BatchDeptForm from "./BatchDeptForm.vue";
 
@@ -501,6 +502,26 @@ export function useUserList(tableRef: Ref, treeRef: Ref) {
     });
   }
 
+  function handleIdentities(row) {
+    dialogService.open({
+      title: `查看 ${row.username} 绑定的第三方`,
+      width: "760px",
+      draggable: true,
+      alignCenter: true,
+      hideFooter: true,
+      closeOnClickModal: false,
+      closeOnPressEscape: false,
+      fullscreen: deviceDetection(),
+      fullscreenIcon: true,
+      contentRenderer: () =>
+        h(UserIdentityList, {
+          userId: row.id,
+          username: row.username,
+          nickname: row.nickname
+        })
+    });
+  }
+
   async function loadSourceOptions() {
     try {
       const res = await userAPI.getUserSources();
@@ -565,6 +586,7 @@ export function useUserList(tableRef: Ref, treeRef: Ref) {
     handleDelete,
     handleReset,
     handleRole,
+    handleIdentities,
     onChange,
     handleSizeChange,
     onSelectionCancel,

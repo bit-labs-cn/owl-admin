@@ -17,10 +17,11 @@ var _ router.Handler = (*UserHandle)(nil)
 var _ router.CrudHandler = (*UserHandle)(nil)
 
 type UserHandle struct {
-	userSvc  *service.UserService
-	roleSvc  *service.RoleService
-	menuRepo *router.MenuRepository
-	oauthSvc *service.OAuthServerService
+	userSvc     *service.UserService
+	roleSvc     *service.RoleService
+	menuRepo    *router.MenuRepository
+	oauthSvc    *service.OAuthServerService
+	identitySvc *service.UserIdentityService
 }
 
 func (i *UserHandle) SetOAuthServerService(s *service.OAuthServerService) {
@@ -31,11 +32,17 @@ func (i *UserHandle) ModuleName() (string, string) {
 	return "user", "用户管理"
 }
 
-func NewUserHandle(userService *service.UserService, roleService *service.RoleService, manager *router.MenuRepository) *UserHandle {
+func NewUserHandle(
+	userService *service.UserService,
+	roleService *service.RoleService,
+	manager *router.MenuRepository,
+	identitySvc *service.UserIdentityService,
+) *UserHandle {
 	return &UserHandle{
-		userSvc:  userService,
-		roleSvc:  roleService,
-		menuRepo: manager,
+		userSvc:     userService,
+		roleSvc:     roleService,
+		menuRepo:    manager,
+		identitySvc: identitySvc,
 	}
 }
 
@@ -246,6 +253,24 @@ func (i *UserHandle) GetRoleIdsByUserId(ctx *gin.Context) {
 		return
 	}
 	router.Success(ctx, ids)
+}
+
+// @Summary		获取用户绑定的第三方身份
+// @Description	查询指定用户已绑定的第三方账号列表
+// @Tags			用户管理
+// @Produce		json
+// @Param			id	path		int			true	"用户ID"
+// @Success		200	{object}	router.Resp	"操作成功"
+// @Failure		500	{object}	router.Resp	"服务器内部错误"
+// @Router			/api/v1/users/{id}/identities [GET]
+func (i *UserHandle) GetIdentitiesByUserID(ctx *gin.Context) {
+	userID := cast.ToUint(ctx.Param("id"))
+	list, err := i.identitySvc.ListByUserID(ctx.Request.Context(), userID)
+	if err != nil {
+		router.Fail(ctx, err)
+		return
+	}
+	router.Success(ctx, list)
 }
 
 // @Summary		分配菜单/权限给用户

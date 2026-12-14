@@ -1309,7 +1309,7 @@ func (i *UserService) DeleteUser(ctx context.Context, id uint) error {
 	}
 	defer l.Unlock()
 
-	err := i.BaseRepository.WithContext(ctx).Delete(id)
+	err := i.userRepo.WithContext(ctx).Delete(id)
 	return err
 }
 

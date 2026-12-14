@@ -50,7 +50,7 @@ func setupUserImportDB(t *testing.T) *gorm.DB {
 	if err != nil {
 		t.Fatalf("open sqlite: %v", err)
 	}
-	if err := gdb.AutoMigrate(&model.User{}, &model.Role{}, &model.Dept{}, &model.UserGroup{}, &model.Menu{}, &eventProvider.OutboxEvent{}); err != nil {
+	if err := gdb.AutoMigrate(&model.User{}, &model.UserIdentity{}, &model.Role{}, &model.Dept{}, &model.UserGroup{}, &model.Menu{}, &eventProvider.OutboxEvent{}); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
 	return gdb

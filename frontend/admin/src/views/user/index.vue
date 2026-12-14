@@ -7,6 +7,7 @@ import { PureTableBar } from "@bit-labs.cn/owl-ui/components/RePureTableBar";
 import { useRenderIcon } from "@bit-labs.cn/owl-ui/components/ReIcon/src/hooks";
 import { usePublicHooks } from "../hooks";
 import { ADMIN_PERMS } from "../../permissions";
+import { hasPerms } from "@bit-labs.cn/owl-ui/utils/auth";
 
 import Role from "@iconify-icons/ri/admin-line";
 import Password from "@iconify-icons/ri/lock-password-line";
@@ -15,6 +16,8 @@ import EditPen from "@iconify-icons/ep/edit-pen";
 import Refresh from "@iconify-icons/ep/refresh";
 import AddFill from "@iconify-icons/ri/add-circle-line";
 import Upload from "@iconify-icons/ep/upload";
+import LinkIcon from "@iconify-icons/ep/link";
+import More from "@iconify-icons/ep/more-filled";
 
 defineOptions({
   name: "SystemUser"
@@ -51,6 +54,7 @@ const {
   handleDelete,
   handleReset,
   handleRole,
+  handleIdentities,
   onChange,
   handleSizeChange,
   onSelectionCancel,
@@ -230,56 +234,96 @@ const columns = computed(() =>
             @page-current-change="handleCurrentChange"
           >
             <template #operation="{ row }">
-              <Perms :value="ADMIN_PERMS.user.update">
-                <el-button
-                  link
-                  type="primary"
-                  :size="size"
-                  :icon="useRenderIcon(EditPen)"
-                  @click="openDialog('修改', row)"
+              <div class="flex items-center justify-center whitespace-nowrap">
+                <Perms :value="ADMIN_PERMS.user.update">
+                  <el-button
+                    link
+                    type="primary"
+                    :size="size"
+                    :icon="useRenderIcon(EditPen)"
+                    @click="openDialog('修改', row)"
+                  >
+                    修改
+                  </el-button>
+                </Perms>
+                <Perms :value="ADMIN_PERMS.user.assignRoles">
+                  <el-button
+                    link
+                    type="primary"
+                    :size="size"
+                    :icon="useRenderIcon(Role)"
+                    @click="handleRole(row)"
+                  >
+                    角色
+                  </el-button>
+                </Perms>
+                <Perms :value="ADMIN_PERMS.user.delete">
+                  <el-popconfirm
+                    :title="`是否确认删除用户编号为${row.id}的这条数据`"
+                    @confirm="handleDelete(row)"
+                  >
+                    <template #reference>
+                      <el-button
+                        link
+                        type="danger"
+                        :size="size"
+                        :icon="useRenderIcon(Delete)"
+                      >
+                        删除
+                      </el-button>
+                    </template>
+                  </el-popconfirm>
+                </Perms>
+                <el-dropdown
+                  v-if="
+                    hasPerms(ADMIN_PERMS.user.getIdentities) ||
+                    hasPerms(ADMIN_PERMS.user.resetPassword)
+                  "
+                  trigger="click"
                 >
-                  修改
-                </el-button>
-              </Perms>
-              <Perms :value="ADMIN_PERMS.user.assignRoles">
-                <el-button
-                  link
-                  type="success"
-                  :size="size"
-                  :icon="useRenderIcon(Role)"
-                  @click="handleRole(row)"
-                >
-                  角色
-                </el-button>
-              </Perms>
-              <Perms :value="ADMIN_PERMS.user.delete">
-                <el-popconfirm
-                  :title="`是否确认删除用户编号为${row.id}的这条数据`"
-                  @confirm="handleDelete(row)"
-                >
-                  <template #reference>
-                    <el-button
-                      link
-                      type="danger"
-                      :size="size"
-                      :icon="useRenderIcon(Delete)"
-                    >
-                      删除
-                    </el-button>
+                  <el-button
+                    class="ml-3"
+                    link
+                    type="primary"
+                    :size="size"
+                    :icon="useRenderIcon(More)"
+                  >
+                    更多
+                  </el-button>
+                  <template #dropdown>
+                    <el-dropdown-menu>
+                      <el-dropdown-item
+                        v-if="hasPerms(ADMIN_PERMS.user.getIdentities)"
+                        @click="handleIdentities(row)"
+                      >
+                        <el-button
+                          :class="buttonClass"
+                          link
+                          type="primary"
+                          :size="size"
+                          :icon="useRenderIcon(LinkIcon)"
+                        >
+                          第三方账号
+                        </el-button>
+                      </el-dropdown-item>
+                      <el-dropdown-item
+                        v-if="hasPerms(ADMIN_PERMS.user.resetPassword)"
+                        @click="handleReset(row)"
+                      >
+                        <el-button
+                          :class="buttonClass"
+                          link
+                          type="primary"
+                          :size="size"
+                          :icon="useRenderIcon(Password)"
+                        >
+                          重置密码
+                        </el-button>
+                      </el-dropdown-item>
+                    </el-dropdown-menu>
                   </template>
-                </el-popconfirm>
-              </Perms>
-              <Perms :value="ADMIN_PERMS.user.resetPassword">
-                <el-button
-                  link
-                  type="warning"
-                  :size="size"
-                  :icon="useRenderIcon(Password)"
-                  @click="handleReset(row)"
-                >
-                  重置
-                </el-button>
-              </Perms>
+                </el-dropdown>
+              </div>
             </template>
           </pure-table>
         </template>

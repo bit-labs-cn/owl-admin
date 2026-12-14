@@ -218,3 +218,18 @@ func (i *UserRepository) CountByPhone(phone string) (int64, error) {
 	err := i.bypass().Model(&model.User{}).Where("phone = ?", phone).Count(&count).Error
 	return count, err
 }
+
+func (i *UserRepository) Delete(ids ...any) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	return i.db.Transaction(func(tx *gorm.DB) error {
+		if tx.Migrator().HasTable(&model.UserIdentity{}) {
+			if err := tx.Unscoped().Where("user_id IN ?", ids).Delete(&model.UserIdentity{}).Error; err != nil {
+				return err
+			}
+		}
+		base := db.NewBaseRepository[model.User](tx)
+		return base.Delete(ids...)
+	})
+}

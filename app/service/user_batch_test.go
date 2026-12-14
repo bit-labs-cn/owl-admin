@@ -35,6 +35,22 @@ func TestBatchDeleteAndStatus(t *testing.T) {
 	if err := gdb.Create(&u2).Error; err != nil {
 		t.Fatal(err)
 	}
+	if err := gdb.Create(&model.UserIdentity{
+		UserID:         u1.ID,
+		Provider:       "gitee",
+		ProviderUserID: "g-1",
+		Nickname:       "B1-Gitee",
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := gdb.Create(&model.UserIdentity{
+		UserID:         u2.ID,
+		Provider:       "github",
+		ProviderUserID: "gh-2",
+		Nickname:       "B2-GitHub",
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
 
 	if err := svc.BatchChangeUserStatus(context.Background(), &BatchChangeUserStatusReq{
 		BatchUserIDsReq: BatchUserIDsReq{IDs: []string{cast.ToString(u1.ID), cast.ToString(u2.ID)}},
@@ -57,6 +73,11 @@ func TestBatchDeleteAndStatus(t *testing.T) {
 	_ = gdb.Model(&model.User{}).Count(&count)
 	if count != 0 {
 		t.Fatalf("count=%d", count)
+	}
+	var idCount int64
+	_ = gdb.Unscoped().Model(&model.UserIdentity{}).Count(&idCount)
+	if idCount != 0 {
+		t.Fatalf("expected user identities deleted, got %d", idCount)
 	}
 }
 

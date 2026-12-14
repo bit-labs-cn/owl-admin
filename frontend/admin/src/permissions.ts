@@ -16,6 +16,7 @@ export const ADMIN_PERMS = {
     resetPassword: "admin:user:ResetPassword",
     assignRoles: "admin:user:AssignRolesToUser",
     getRoleIds: "admin:user:GetRoleIdsByUserId",
+    getIdentities: "admin:user:GetIdentitiesByUserID",
     import: "admin:user:Import",
     importTemplate: "admin:user:ImportTemplate",
     exportImportErrors: "admin:user:ExportImportErrors"
