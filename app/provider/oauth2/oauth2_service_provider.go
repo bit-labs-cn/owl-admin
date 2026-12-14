@@ -114,8 +114,12 @@ func (s *Oauth2ServiceProvider) Boot() {
 //go:embed oauth2.yaml
 var oauthYAML string
 
+//go:embed sso.yaml
+var ssoYAML string
+
 func (s *Oauth2ServiceProvider) Conf() map[string]string {
 	return map[string]string{
 		"oauth2.yaml": oauthYAML,
+		"sso.yaml":    ssoYAML,
 	}
 }

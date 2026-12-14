@@ -25,11 +25,23 @@ type OAuthServerHandle struct {
 
 func NewOAuthServerHandle(oauthSvc *service.OAuthServerService, configure *conf.Configure) *OAuthServerHandle {
 	loginURL := strings.TrimSpace(os.Getenv("OWL_SSO_LOGIN_URL"))
-	if loginURL == "" && configure != nil {
-		var cfgURL string
-		if err := configure.GetConfig("app.sso-login-url", &cfgURL); err == nil {
-			loginURL = strings.TrimSpace(cfgURL)
+	cookieDomain := strings.TrimSpace(os.Getenv("OWL_SSO_COOKIE_DOMAIN"))
+	if configure != nil {
+		var ssoCfg struct {
+			LoginURL     string `json:"login-url"`
+			CookieDomain string `json:"cookie-domain"`
 		}
+		if err := configure.GetConfig("sso", &ssoCfg); err == nil {
+			if loginURL == "" {
+				loginURL = strings.TrimSpace(ssoCfg.LoginURL)
+			}
+			if cookieDomain == "" {
+				cookieDomain = strings.TrimSpace(ssoCfg.CookieDomain)
+			}
+		}
+	}
+	if oauthSvc != nil && cookieDomain != "" {
+		oauthSvc.SetCookieDomain(cookieDomain)
 	}
 	return &OAuthServerHandle{
 		oauthSvc: oauthSvc,
@@ -89,7 +101,7 @@ func (h *OAuthServerHandle) Authorize(c *gin.Context) {
 
 	user, err := h.oauthSvc.GetUserByID(c.Request.Context(), sess.UserID)
 	if err != nil || user == nil || user.Status != 1 {
-		clearSSOSessionCookie(c)
+		clearSSOSessionCookie(c, h.oauthSvc)
 		c.Redirect(http.StatusFound, h.buildLoginRedirectTarget(c, c.Request.URL.RequestURI()))
 		return
 	}
@@ -107,7 +119,7 @@ func (h *OAuthServerHandle) SwitchAccount(c *gin.Context) {
 	if sid, err := c.Cookie(service.SSOSessionCookieName); err == nil && sid != "" {
 		_ = h.oauthSvc.DeleteSSOSession(c.Request.Context(), sid)
 	}
-	clearSSOSessionCookie(c)
+	clearSSOSessionCookie(c, h.oauthSvc)
 
 	next := strings.TrimSpace(c.Query("redirect"))
 	if !strings.HasPrefix(next, "/") || strings.HasPrefix(next, "//") {
@@ -134,9 +146,7 @@ func (h *OAuthServerHandle) SyncSSOSession(c *gin.Context) {
 		router.Fail(c, err)
 		return
 	}
-	secure := c.Request.TLS != nil || strings.EqualFold(c.GetHeader("X-Forwarded-Proto"), "https")
-	c.SetSameSite(http.SameSiteLaxMode)
-	c.SetCookie(service.SSOSessionCookieName, sid, 0, "/", "", secure, true)
+	setSSOSessionCookie(c, h.oauthSvc, sid, 0)
 	router.Success(c, nil)
 }
 
@@ -311,10 +321,18 @@ func (h *OAuthServerHandle) buildLoginRedirectTarget(c *gin.Context, nextURI str
 	return loginBase + sep + "redirect=" + url.QueryEscape(nextURI)
 }
 
-func clearSSOSessionCookie(c *gin.Context) {
+func setSSOSessionCookie(c *gin.Context, oauthSvc *service.OAuthServerService, sid string, maxAge int) {
 	secure := c.Request.TLS != nil || strings.EqualFold(c.GetHeader("X-Forwarded-Proto"), "https")
+	domain := ""
+	if oauthSvc != nil {
+		domain = oauthSvc.CookieDomain()
+	}
 	c.SetSameSite(http.SameSiteLaxMode)
-	c.SetCookie(service.SSOSessionCookieName, "", -1, "/", "", secure, true)
+	c.SetCookie(service.SSOSessionCookieName, sid, maxAge, "/", domain, secure, true)
+}
+
+func clearSSOSessionCookie(c *gin.Context, oauthSvc *service.OAuthServerService) {
+	setSSOSessionCookie(c, oauthSvc, "", -1)
 }
 
 func scopeDescription(scope string) (string, string) {

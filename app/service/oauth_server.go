@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -113,8 +114,9 @@ type OAuthServerService struct {
 	clientSvc  *OAuthClientService
 	userRepo   repository.UserRepositoryInterface
 	store      OAuthStore
-	jwtOpt     jwt.JWTOptions
-	grantSvc   *OAuthGrantService
+	jwtOpt       jwt.JWTOptions
+	grantSvc     *OAuthGrantService
+	cookieDomain string
 }
 
 func NewOAuthServerService(
@@ -139,6 +141,20 @@ func NewOAuthServerService(
 
 func (s *OAuthServerService) SetGrantService(grantSvc *OAuthGrantService) {
 	s.grantSvc = grantSvc
+}
+
+func (s *OAuthServerService) SetCookieDomain(domain string) {
+	if s == nil {
+		return
+	}
+	s.cookieDomain = strings.TrimSpace(domain)
+}
+
+func (s *OAuthServerService) CookieDomain() string {
+	if s != nil && s.cookieDomain != "" {
+		return s.cookieDomain
+	}
+	return strings.TrimSpace(os.Getenv("OWL_SSO_COOKIE_DOMAIN"))
 }
 
 func (s *OAuthServerService) HasActiveConsent(ctx context.Context, userID uint, clientID, scope string) bool {

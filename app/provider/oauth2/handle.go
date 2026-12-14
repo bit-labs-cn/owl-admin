@@ -344,7 +344,7 @@ func (i *Handle) Callback(c *gin.Context) {
 		if sid, sErr := i.oauthServerSvc.CreateSSOSession(c.Request.Context(), resolvedUserID, c.ClientIP(), c.GetHeader("User-Agent")); sErr == nil {
 			secure := c.Request.TLS != nil || c.GetHeader("X-Forwarded-Proto") == "https"
 			c.SetSameSite(http.SameSiteLaxMode)
-			c.SetCookie(service.SSOSessionCookieName, sid, 7*24*3600, "/", "", secure, true)
+			c.SetCookie(service.SSOSessionCookieName, sid, 7*24*3600, "/", i.oauthServerSvc.CookieDomain(), secure, true)
 		}
 	}
 

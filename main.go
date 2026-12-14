@@ -9,7 +9,7 @@ import (
 func main() {
 	var subApps = []owl.SubApp{
 		&sms.SubAppSms{},
-		&admin.SubAppAdmin{},
+		&admin.SubAppAdmin{IdentityCenter: true},
 	}
 	owl.NewApp(subApps...).WebShell()
 }

@@ -1,0 +1,4 @@
+# SSO 登录页地址（可选，为空时默认使用 /login 或 debug 模式下同主机 3001 端口）
+login-url: ""
+# SSO 会话 Cookie 作用域（可选，跨子域如 sso-site.bitlabs.test 与 admin-api.bitlabs.test 共享时填 .bitlabs.test）
+cookie-domain: ""

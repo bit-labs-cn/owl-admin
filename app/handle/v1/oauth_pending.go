@@ -1,7 +1,6 @@
 package v1
 
 import (
-	"net/http"
 	"time"
 
 	"bit-labs.cn/owl-admin/app/service"
@@ -122,8 +121,6 @@ func (h *OAuthPendingHandle) setSSOCookie(c *gin.Context, login *service.LoginRe
 		cookieMaxAge = 30 * 24 * 3600
 	}
 	if sid, err := h.oauthSvc.CreateSSOSessionWithTTL(c.Request.Context(), login.ID, c.ClientIP(), c.GetHeader("User-Agent"), ttl); err == nil {
-		secure := c.Request.TLS != nil || c.GetHeader("X-Forwarded-Proto") == "https"
-		c.SetSameSite(http.SameSiteLaxMode)
-		c.SetCookie(service.SSOSessionCookieName, sid, cookieMaxAge, "/", "", secure, true)
+		setSSOSessionCookie(c, h.oauthSvc, sid, cookieMaxAge)
 	}
 }

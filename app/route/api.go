@@ -27,11 +27,26 @@ var (
 	oauthClientMenu, oauthGrantMenu, ssoSessionMenu                                                                                                                     *router.Menu
 )
 
+// IdentityMenuName 是「统一身份」目录的根菜单 Name。
+const IdentityMenuName = "UnifiedIdentity"
+
+// WithoutIdentityMenus 去掉「统一身份」目录。非统一身份认证中心的业务系统注册菜单时使用。
+func WithoutIdentityMenus(menus []*router.Menu) []*router.Menu {
+	filtered := make([]*router.Menu, 0, len(menus))
+	for _, menu := range menus {
+		if menu == nil || menu.Name == IdentityMenuName {
+			continue
+		}
+		filtered = append(filtered, menu)
+	}
+	return filtered
+}
+
 func InitMenu() []*router.Menu {
 	return []*router.Menu{
 		{
 			Path: "/system/identity",
-			Name: "UnifiedIdentity",
+			Name: IdentityMenuName,
 			Meta: router.Meta{
 				Title:      "统一身份",
 				Icon:       "ri:shield-user-line",

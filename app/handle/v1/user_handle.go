@@ -1,7 +1,6 @@
 package v1
 
 import (
-	"net/http"
 	"strings"
 	"time"
 
@@ -421,9 +420,7 @@ func (i *UserHandle) Logout(ctx *gin.Context) {
 			_ = i.oauthSvc.DeleteSSOSession(ctx.Request.Context(), sid)
 		}
 	}
-	secure := ctx.Request.TLS != nil || ctx.GetHeader("X-Forwarded-Proto") == "https"
-	ctx.SetSameSite(http.SameSiteLaxMode)
-	ctx.SetCookie(service.SSOSessionCookieName, "", -1, "/", "", secure, true)
+	clearSSOSessionCookie(ctx, i.oauthSvc)
 	router.Success(ctx, nil)
 }
 
@@ -609,9 +606,7 @@ func (i *UserHandle) attachSSOSession(ctx *gin.Context, login *service.LoginResp
 	if err != nil {
 		return
 	}
-	secure := ctx.Request.TLS != nil || ctx.GetHeader("X-Forwarded-Proto") == "https"
-	ctx.SetSameSite(http.SameSiteLaxMode)
-	ctx.SetCookie(service.SSOSessionCookieName, sid, cookieMaxAge, "/", "", secure, true)
+	setSSOSessionCookie(ctx, i.oauthSvc, sid, cookieMaxAge)
 }
 
 // @Summary		获取当前用户信息

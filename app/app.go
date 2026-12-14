@@ -34,6 +34,9 @@ var _ owl.SubApp = (*SubAppAdmin)(nil)
 
 type SubAppAdmin struct {
 	app foundation.Application
+	// IdentityCenter 标记当前部署是统一身份认证中心，只有中心展示「统一身份」菜单。
+	// 业务系统保持零值 false，菜单在注册阶段直接不产生。
+	IdentityCenter bool
 }
 
 func (i *SubAppAdmin) Name() string {
@@ -76,7 +79,11 @@ func (i *SubAppAdmin) ServiceProviders() []foundation.ServiceProvider {
 	}
 }
 func (i *SubAppAdmin) RegisterMenus() []*router.Menu {
-	return append(route.InitMenu(), notification.Menus()...)
+	menus := append(notification.Menus(), route.InitMenu()...)
+	if !i.IdentityCenter {
+		menus = route.WithoutIdentityMenus(menus)
+	}
+	return menus
 }
 
 func (i *SubAppAdmin) RegisterConfigs() setting.Catalog {

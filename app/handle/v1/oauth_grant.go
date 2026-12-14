@@ -168,7 +168,7 @@ func (h *OAuthGrantHandle) RevokeMySession(c *gin.Context) {
 		return
 	}
 	if current, cookieErr := c.Cookie(service.SSOSessionCookieName); cookieErr == nil && current == sid {
-		clearSSOSessionCookie(c)
+		clearSSOSessionCookie(c, nil)
 	}
 	router.Success(c, nil)
 }
