@@ -442,7 +442,7 @@ func (i *UserHandle) Login(ctx *gin.Context) {
 func (i *UserHandle) Logout(ctx *gin.Context) {
 	if i.oauthSvc != nil {
 		if sid, err := ctx.Cookie(service.SSOSessionCookieName); err == nil && sid != "" {
-			_ = i.oauthSvc.DeleteSSOSession(ctx.Request.Context(), sid)
+			_ = i.oauthSvc.LogoutSSOSession(ctx.Request.Context(), i.oauthSvc.Issuer(requestOrigin(ctx)), sid)
 		}
 	}
 	clearSSOSessionCookie(ctx, i.oauthSvc)

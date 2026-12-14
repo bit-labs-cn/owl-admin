@@ -373,6 +373,41 @@ func (s *OAuthGrantService) RevokeSSOSession(ctx context.Context, sid string) er
 	return s.store.DeleteSSOSession(ctx, sid)
 }
 
+// RevokeAllSSOSessions 一键下线当前数据范围内的全部活跃 SSO 会话（可选保留 keepSID）。
+func (s *OAuthGrantService) RevokeAllSSOSessions(ctx context.Context, keepSID string) (int, error) {
+	if s == nil || s.store == nil {
+		return 0, nil
+	}
+	sessions, err := s.store.ListActiveSSOSessions(ctx)
+	if err != nil {
+		return 0, err
+	}
+	var visibleUsers map[uint]struct{}
+	if s.dataScope != nil {
+		visibleUsers, err = s.dataScope.VisibleUserIDs(ctx)
+		if err != nil {
+			return 0, err
+		}
+	}
+	keepSID = strings.TrimSpace(keepSID)
+	revoked := 0
+	for _, sess := range sessions {
+		if keepSID != "" && sess.SessionID == keepSID {
+			continue
+		}
+		if visibleUsers != nil {
+			if _, ok := visibleUsers[sess.UserID]; !ok {
+				continue
+			}
+		}
+		if err := s.store.DeleteSSOSession(ctx, sess.SessionID); err != nil {
+			return revoked, err
+		}
+		revoked++
+	}
+	return revoked, nil
+}
+
 // userDeptIDs 取用户所属部门，供会话下线时判断数据范围。
 func (s *OAuthGrantService) userDeptIDs(ctx context.Context, userID uint) []uint {
 	user, err := s.userRepo.WithContext(ctx).FindById(userID)

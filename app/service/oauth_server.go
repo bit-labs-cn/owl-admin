@@ -58,6 +58,9 @@ type AuthorizeRequest struct {
 	Nonce               string
 	CodeChallenge       string
 	CodeChallengeMethod string
+	Prompt              string
+	MaxAge              string
+	LoginHint           string
 }
 
 type AuthorizeValidated struct {
@@ -68,6 +71,9 @@ type AuthorizeValidated struct {
 	Nonce         string
 	CodeChallenge string
 	Method        string
+	Prompts       []string
+	MaxAge        *int64
+	LoginHint     string
 }
 
 type TokenRequest struct {
@@ -106,16 +112,40 @@ type OIDCIdentityClaims struct {
 	EmailVerified     *bool  `json:"email_verified,omitempty"`
 	PhoneNumber       string `json:"phone_number,omitempty"`
 	Nonce             string `json:"nonce,omitempty"`
+	AuthTime          int64  `json:"auth_time,omitempty"`
+	jwtlib.RegisteredClaims
+}
+
+// IntrospectResponse 遵循 RFC 7662 Section 2.2 标准响应结构。
+type IntrospectResponse struct {
+	Active    bool   `json:"active"`
+	Scope     string `json:"scope,omitempty"`
+	ClientID  string `json:"client_id,omitempty"`
+	Username  string `json:"username,omitempty"`
+	TokenType string `json:"token_type,omitempty"`
+	Exp       int64  `json:"exp,omitempty"`
+	Iat       int64  `json:"iat,omitempty"`
+	Sub       string `json:"sub,omitempty"`
+	Aud       string `json:"aud,omitempty"`
+	Iss       string `json:"iss,omitempty"`
+	JTI       string `json:"jti,omitempty"`
+}
+
+type LogoutTokenClaims struct {
+	SID    string         `json:"sid,omitempty"`
+	Events map[string]any `json:"events"`
 	jwtlib.RegisteredClaims
 }
 
 type OAuthServerService struct {
-	clientRepo repository.OAuthClientRepositoryInterface
-	clientSvc  *OAuthClientService
-	userRepo   repository.UserRepositoryInterface
-	store      OAuthStore
+	clientRepo   repository.OAuthClientRepositoryInterface
+	clientSvc    *OAuthClientService
+	userRepo     repository.UserRepositoryInterface
+	store        OAuthStore
 	jwtOpt       jwt.JWTOptions
 	grantSvc     *OAuthGrantService
+	jwks         *OAuthJWKSManager
+	httpClient   *http.Client
 	cookieDomain string
 }
 
@@ -130,13 +160,32 @@ func NewOAuthServerService(
 	if jwtSvc != nil {
 		opt = jwtSvc.Options()
 	}
+	jwks, err := NewOAuthJWKSManager("")
+	if err != nil {
+		jwks, _ = NewEphemeralOAuthJWKSManager()
+	}
 	return &OAuthServerService{
 		clientRepo: clientRepo,
 		clientSvc:  clientSvc,
 		userRepo:   userRepo,
 		store:      store,
 		jwtOpt:     opt,
+		jwks:       jwks,
+		httpClient: &http.Client{Timeout: 5 * time.Second},
 	}
+}
+
+func (s *OAuthServerService) SetJWKSManager(m *OAuthJWKSManager) {
+	if s != nil && m != nil {
+		s.jwks = m
+	}
+}
+
+func (s *OAuthServerService) JWKS() map[string]any {
+	if s == nil || s.jwks == nil {
+		return map[string]any{"keys": []any{}}
+	}
+	return s.jwks.PublicJWKS()
 }
 
 func (s *OAuthServerService) SetGrantService(grantSvc *OAuthGrantService) {
@@ -221,6 +270,30 @@ func (s *OAuthServerService) ValidateAuthorize(ctx context.Context, req *Authori
 		}
 	}
 
+	var prompts []string
+	if rawPrompt := strings.TrimSpace(req.Prompt); rawPrompt != "" {
+		prompts = strings.Fields(rawPrompt)
+		for _, p := range prompts {
+			switch p {
+			case "none", "login", "consent", "select_account":
+			default:
+				return nil, nil, newOAuthErr(http.StatusFound, "invalid_request", "unsupported prompt value")
+			}
+		}
+		if slices.Contains(prompts, "none") && len(prompts) > 1 {
+			return nil, nil, newOAuthErr(http.StatusFound, "invalid_request", "prompt=none cannot be combined with other values")
+		}
+	}
+
+	var maxAgePtr *int64
+	if rawMaxAge := strings.TrimSpace(req.MaxAge); rawMaxAge != "" {
+		parsed, err := strconv.ParseInt(rawMaxAge, 10, 64)
+		if err != nil || parsed < 0 {
+			return nil, nil, newOAuthErr(http.StatusFound, "invalid_request", "invalid max_age")
+		}
+		maxAgePtr = &parsed
+	}
+
 	return &AuthorizeValidated{
 		Client:        client,
 		RedirectURI:   redirectURI,
@@ -229,6 +302,9 @@ func (s *OAuthServerService) ValidateAuthorize(ctx context.Context, req *Authori
 		Nonce:         req.Nonce,
 		CodeChallenge: challenge,
 		Method:        method,
+		Prompts:       prompts,
+		MaxAge:        maxAgePtr,
+		LoginHint:     strings.TrimSpace(req.LoginHint),
 	}, nil, nil
 }
 
@@ -239,6 +315,11 @@ func (s *OAuthServerService) IssueAuthorizationCode(ctx context.Context, userID 
 
 // IssueAuthorizationCodeWithMeta 签发一次性授权码并持久化用户授权记录。
 func (s *OAuthServerService) IssueAuthorizationCodeWithMeta(ctx context.Context, userID uint, v *AuthorizeValidated, ip, ua string) (string, error) {
+	return s.IssueAuthorizationCodeWithSession(ctx, userID, v, ip, ua, "", time.Time{})
+}
+
+// IssueAuthorizationCodeWithSession 签发一次性授权码，记录 auth_time 并关联 SSO 会话已登录客户端。
+func (s *OAuthServerService) IssueAuthorizationCodeWithSession(ctx context.Context, userID uint, v *AuthorizeValidated, ip, ua, sid string, authTime time.Time) (string, error) {
 	code, err := randomHexToken(24)
 	if err != nil {
 		return "", err
@@ -259,10 +340,14 @@ func (s *OAuthServerService) IssueAuthorizationCodeWithMeta(ctx context.Context,
 		Nonce:               v.Nonce,
 		CodeChallenge:       v.CodeChallenge,
 		CodeChallengeMethod: v.Method,
+		AuthTime:            authTime,
 		ExpiresAt:           time.Now().Add(defaultAuthCodeTTL),
 	}
 	if err := s.store.SaveAuthCode(ctx, data, defaultAuthCodeTTL); err != nil {
 		return "", err
+	}
+	if sid != "" {
+		_ = s.store.TouchSSOSessionClient(ctx, sid, v.Client.ClientID)
 	}
 	return code, nil
 }
@@ -315,7 +400,7 @@ func (s *OAuthServerService) handleAuthCodeGrant(ctx context.Context, issuer str
 		}
 	}
 
-	return s.issueTokenPair(ctx, issuer, client, codeData.UserID, codeData.GrantID, codeData.Scope, codeData.Nonce)
+	return s.issueTokenPair(ctx, issuer, client, codeData.UserID, codeData.GrantID, codeData.Scope, codeData.Nonce, codeData.AuthTime, "")
 }
 
 func (s *OAuthServerService) handleRefreshTokenGrant(ctx context.Context, issuer string, client *model.OAuthClient, req *TokenRequest) (*TokenResponse, *OAuthError) {
@@ -326,8 +411,15 @@ func (s *OAuthServerService) handleRefreshTokenGrant(ctx context.Context, issuer
 	if rawRT == "" {
 		return nil, newOAuthErr(http.StatusBadRequest, "invalid_request", "refresh_token is required")
 	}
-	rtData, err := s.store.ConsumeRefreshToken(ctx, hashSecretSHA256(rawRT))
+	tokenHash := hashSecretSHA256(rawRT)
+	rtData, err := s.store.ConsumeRefreshToken(ctx, tokenHash)
 	if err != nil {
+		if _, grantID, reused, rErr := s.store.GetUsedRefreshTokenInfo(ctx, tokenHash); rErr == nil && reused {
+			if grantID != 0 {
+				_ = s.store.RevokeGrantTokens(ctx, grantID)
+			}
+			return nil, newOAuthErr(http.StatusBadRequest, "invalid_grant", "refresh_token reuse detected; authorization revoked")
+		}
 		return nil, newOAuthErr(http.StatusBadRequest, "invalid_grant", "refresh_token is invalid or expired")
 	}
 	if rtData.ClientID != client.ClientID {
@@ -335,6 +427,14 @@ func (s *OAuthServerService) handleRefreshTokenGrant(ctx context.Context, issuer
 	}
 	if rtData.GrantID != 0 && s.grantSvc != nil && !s.grantSvc.IsGrantActive(ctx, rtData.GrantID) {
 		return nil, newOAuthErr(http.StatusBadRequest, "invalid_grant", "authorization has been revoked")
+	}
+
+	familyID := rtData.FamilyID
+	if familyID == "" {
+		familyID = uuid.NewString()
+	}
+	if ttl := time.Until(rtData.ExpiresAt); ttl > 0 {
+		_ = s.store.MarkRefreshTokenUsed(ctx, tokenHash, familyID, rtData.GrantID, ttl)
 	}
 
 	grantedScope := rtData.Scope
@@ -349,10 +449,17 @@ func (s *OAuthServerService) handleRefreshTokenGrant(ctx context.Context, issuer
 		grantedScope = strings.Join(reqScopes, " ")
 	}
 
-	return s.issueTokenPair(ctx, issuer, client, rtData.UserID, rtData.GrantID, grantedScope, "")
+	return s.issueTokenPair(ctx, issuer, client, rtData.UserID, rtData.GrantID, grantedScope, "", time.Time{}, familyID)
 }
 
-func (s *OAuthServerService) issueTokenPair(ctx context.Context, issuer string, client *model.OAuthClient, userID, grantID uint, scope, nonce string) (*TokenResponse, *OAuthError) {
+func (s *OAuthServerService) signJWT(client *model.OAuthClient, claims jwtlib.Claims) (string, error) {
+	if client.EffectiveSigningAlg() == model.OAuthSigningAlgRS256 && s.jwks != nil {
+		return s.jwks.SignRS256(claims)
+	}
+	return jwtlib.NewWithClaims(jwtlib.SigningMethodHS256, claims).SignedString([]byte(s.jwtOpt.SigningKey))
+}
+
+func (s *OAuthServerService) issueTokenPair(ctx context.Context, issuer string, client *model.OAuthClient, userID, grantID uint, scope, nonce string, authTime time.Time, familyID string) (*TokenResponse, *OAuthError) {
 	user, err := s.userRepo.WithContext(ctx).FindById(userID)
 	if err != nil || user.Status != 1 {
 		return nil, newOAuthErr(http.StatusBadRequest, "invalid_grant", "user not found or disabled")
@@ -376,7 +483,7 @@ func (s *OAuthServerService) issueTokenPair(ctx context.Context, issuer string, 
 			ID:        jti,
 		},
 	}
-	accessToken, err := jwtlib.NewWithClaims(jwtlib.SigningMethodHS256, accessClaims).SignedString([]byte(s.jwtOpt.SigningKey))
+	accessToken, err := s.signJWT(client, accessClaims)
 	if err != nil {
 		return nil, newOAuthErr(http.StatusInternalServerError, "server_error", "failed to sign access_token")
 	}
@@ -400,8 +507,12 @@ func (s *OAuthServerService) issueTokenPair(ctx context.Context, issuer string, 
 		if err != nil {
 			return nil, newOAuthErr(http.StatusInternalServerError, "server_error", "failed to generate refresh_token")
 		}
+		if familyID == "" {
+			familyID = uuid.NewString()
+		}
 		rtData := &OAuthRefreshTokenData{
 			TokenHash: hashSecretSHA256(plainRT),
+			FamilyID:  familyID,
 			GrantID:   grantID,
 			ClientID:  client.ClientID,
 			UserID:    user.ID,
@@ -418,8 +529,8 @@ func (s *OAuthServerService) issueTokenPair(ctx context.Context, issuer string, 
 	}
 
 	if slices.Contains(strings.Fields(scope), "openid") {
-		idClaims := buildOIDCClaims(user, scope, issuer, client.ClientID, nonce, now, exp)
-		idToken, err := jwtlib.NewWithClaims(jwtlib.SigningMethodHS256, idClaims).SignedString([]byte(s.jwtOpt.SigningKey))
+		idClaims := buildOIDCClaims(user, scope, issuer, client.ClientID, nonce, authTime, now, exp)
+		idToken, err := s.signJWT(client, idClaims)
 		if err != nil {
 			return nil, newOAuthErr(http.StatusInternalServerError, "server_error", "failed to sign id_token")
 		}
@@ -429,14 +540,21 @@ func (s *OAuthServerService) issueTokenPair(ctx context.Context, issuer string, 
 	return resp, nil
 }
 
-// ParseAccessToken 验证 Bearer AccessToken 并检查是否已被撤销（RFC 7009）。
+// ParseAccessToken 验证 Bearer AccessToken（支持 RS256 与 HS256）并检查是否已被撤销（RFC 7009）。
 func (s *OAuthServerService) ParseAccessToken(ctx context.Context, rawToken string) (*OAuthAccessClaims, error) {
 	claims := &OAuthAccessClaims{}
 	parsed, err := jwtlib.ParseWithClaims(rawToken, claims, func(token *jwtlib.Token) (any, error) {
-		if _, ok := token.Method.(*jwtlib.SigningMethodHMAC); !ok {
+		switch token.Method.(type) {
+		case *jwtlib.SigningMethodRSA:
+			if s.jwks == nil || s.jwks.privKey == nil {
+				return nil, errors.New("jwks public key unavailable")
+			}
+			return &s.jwks.privKey.PublicKey, nil
+		case *jwtlib.SigningMethodHMAC:
+			return []byte(s.jwtOpt.SigningKey), nil
+		default:
 			return nil, fmt.Errorf("unexpected signing method: %v", token.Header["alg"])
 		}
-		return []byte(s.jwtOpt.SigningKey), nil
 	})
 	if err != nil || !parsed.Valid || claims.TokenUse != "access" {
 		return nil, errors.New("invalid access token")
@@ -448,6 +566,66 @@ func (s *OAuthServerService) ParseAccessToken(ctx context.Context, rawToken stri
 		}
 	}
 	return claims, nil
+}
+
+// IntrospectToken 实现 RFC 7662 令牌自省。
+func (s *OAuthServerService) IntrospectToken(ctx context.Context, clientID, clientSecret, rawToken, hint string) (*IntrospectResponse, *OAuthError) {
+	if strings.TrimSpace(clientID) == "" {
+		return nil, newOAuthErr(http.StatusUnauthorized, "invalid_client", "client_id is required")
+	}
+	client, err := s.clientRepo.WithContext(ctx).FindByClientID(strings.TrimSpace(clientID))
+	if err != nil || client.Status != model.OAuthClientStatusEnabled {
+		return nil, newOAuthErr(http.StatusUnauthorized, "invalid_client", "invalid client credentials")
+	}
+	if client.ClientType == model.OAuthClientTypeConfidential && !s.clientSvc.VerifySecret(client, clientSecret) {
+		return nil, newOAuthErr(http.StatusUnauthorized, "invalid_client", "invalid client credentials")
+	}
+
+	token := strings.TrimSpace(rawToken)
+	if token == "" {
+		return &IntrospectResponse{Active: false}, nil
+	}
+
+	if hint == "" || hint == "access_token" {
+		if claims, err := s.ParseAccessToken(ctx, token); err == nil {
+			resp := &IntrospectResponse{
+				Active:    true,
+				Scope:     claims.Scope,
+				ClientID:  claims.ClientID,
+				TokenType: "Bearer",
+				Sub:       claims.Subject,
+				Iss:       claims.Issuer,
+				JTI:       claims.ID,
+			}
+			if len(claims.Audience) > 0 {
+				resp.Aud = claims.Audience[0]
+			}
+			if claims.ExpiresAt != nil {
+				resp.Exp = claims.ExpiresAt.Unix()
+			}
+			if claims.IssuedAt != nil {
+				resp.Iat = claims.IssuedAt.Unix()
+			}
+			return resp, nil
+		}
+	}
+
+	if hint == "" || hint == "refresh_token" {
+		if rtData, err := s.store.GetRefreshToken(ctx, hashSecretSHA256(token)); err == nil && rtData != nil {
+			if rtData.GrantID == 0 || s.grantSvc == nil || s.grantSvc.IsGrantActive(ctx, rtData.GrantID) {
+				return &IntrospectResponse{
+					Active:    true,
+					Scope:     rtData.Scope,
+					ClientID:  rtData.ClientID,
+					TokenType: "refresh_token",
+					Sub:       strconv.FormatUint(uint64(rtData.UserID), 10),
+					Exp:       rtData.ExpiresAt.Unix(),
+				}, nil
+			}
+		}
+	}
+
+	return &IntrospectResponse{Active: false}, nil
 }
 
 // UserInfo 按 OIDC Core 1.0 Section 5.3 根据 scope 返回标准用户信息 Claims。
@@ -529,6 +707,7 @@ func (s *OAuthServerService) CreateSSOSessionWithTTL(ctx context.Context, userID
 		UserID:    userID,
 		IP:        ip,
 		UserAgent: ua,
+		AuthTime:  now,
 		CreatedAt: now,
 		ExpiresAt: now.Add(ttl),
 	}, ttl)
@@ -550,6 +729,124 @@ func (s *OAuthServerService) DeleteSSOSession(ctx context.Context, sid string) e
 		return nil
 	}
 	return s.store.DeleteSSOSession(ctx, strings.TrimSpace(sid))
+}
+
+// LogoutSSOSession 清理全局 SSO 会话并向已登录子应用推送 Back-Channel Logout 通知。
+func (s *OAuthServerService) LogoutSSOSession(ctx context.Context, issuer, sid string) error {
+	sid = strings.TrimSpace(sid)
+	if sid == "" {
+		return nil
+	}
+	sess, err := s.store.GetSSOSession(ctx, sid)
+	_ = s.store.DeleteSSOSession(ctx, sid)
+	if err == nil && sess != nil && len(sess.AuthorizedClients) > 0 {
+		s.dispatchBackchannelLogout(issuer, sess.UserID, sid, sess.AuthorizedClients)
+	}
+	return nil
+}
+
+// ValidatePostLogoutRedirect 校验 RP-Initiated Logout 的 post_logout_redirect_uri 白名单。
+func (s *OAuthServerService) ValidatePostLogoutRedirect(ctx context.Context, clientIDHint, idTokenHint, postLogoutURI string) (string, bool) {
+	targetURI := strings.TrimSpace(postLogoutURI)
+	if targetURI == "" {
+		return "", false
+	}
+	clientID := strings.TrimSpace(clientIDHint)
+	if clientID == "" && strings.TrimSpace(idTokenHint) != "" {
+		if claims, err := s.parseIDTokenHint(idTokenHint); err == nil && len(claims.Audience) > 0 {
+			clientID = claims.Audience[0]
+		}
+	}
+	if clientID == "" {
+		return "", false
+	}
+	client, err := s.clientRepo.WithContext(ctx).FindByClientID(clientID)
+	if err != nil || client == nil || client.Status != model.OAuthClientStatusEnabled {
+		return "", false
+	}
+	if !client.HasPostLogoutRedirectURI(targetURI) {
+		return "", false
+	}
+	return targetURI, true
+}
+
+func (s *OAuthServerService) parseIDTokenHint(rawToken string) (*OIDCIdentityClaims, error) {
+	claims := &OIDCIdentityClaims{}
+	parser := jwtlib.NewParser(jwtlib.WithoutClaimsValidation())
+	parsed, err := parser.ParseWithClaims(strings.TrimSpace(rawToken), claims, func(token *jwtlib.Token) (any, error) {
+		switch token.Method.(type) {
+		case *jwtlib.SigningMethodRSA:
+			if s.jwks == nil || s.jwks.privKey == nil {
+				return nil, errors.New("jwks public key unavailable")
+			}
+			return &s.jwks.privKey.PublicKey, nil
+		case *jwtlib.SigningMethodHMAC:
+			return []byte(s.jwtOpt.SigningKey), nil
+		default:
+			return nil, fmt.Errorf("unexpected signing method: %v", token.Header["alg"])
+		}
+	})
+	if err != nil || !parsed.Valid {
+		return nil, errors.New("invalid id_token_hint")
+	}
+	return claims, nil
+}
+
+func (s *OAuthServerService) dispatchBackchannelLogout(issuer string, userID uint, sid string, clientIDs []string) {
+	if s.httpClient == nil || len(clientIDs) == 0 {
+		return
+	}
+	type logoutTarget struct {
+		client *model.OAuthClient
+		token  string
+	}
+	var targets []logoutTarget
+	now := time.Now()
+	sub := strconv.FormatUint(uint64(userID), 10)
+	for _, cid := range clientIDs {
+		client, err := s.clientRepo.WithContext(context.Background()).FindByClientID(cid)
+		if err != nil || client == nil || client.Status != model.OAuthClientStatusEnabled {
+			continue
+		}
+		uri := strings.TrimSpace(client.BackchannelLogoutURI)
+		if uri == "" {
+			continue
+		}
+		claims := LogoutTokenClaims{
+			SID: sid,
+			Events: map[string]any{
+				"http://schemas.openid.net/event/backchannel-logout": map[string]any{},
+			},
+			RegisteredClaims: jwtlib.RegisteredClaims{
+				Issuer:   issuer,
+				Subject:  sub,
+				Audience: jwtlib.ClaimStrings{client.ClientID},
+				IssuedAt: jwtlib.NewNumericDate(now),
+				ID:       uuid.NewString(),
+			},
+		}
+		logoutToken, err := s.signJWT(client, claims)
+		if err != nil {
+			continue
+		}
+		targets = append(targets, logoutTarget{client: client, token: logoutToken})
+	}
+	if len(targets) == 0 {
+		return
+	}
+
+	for _, t := range targets {
+		form := url.Values{"logout_token": {t.token}}.Encode()
+		req, err := http.NewRequest(http.MethodPost, strings.TrimSpace(t.client.BackchannelLogoutURI), strings.NewReader(form))
+		if err != nil {
+			continue
+		}
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		resp, err := s.httpClient.Do(req)
+		if err == nil && resp != nil {
+			_ = resp.Body.Close()
+		}
+	}
 }
 
 // GetUserByID 根据用户 ID 查询用户信息（用于授权确认页展示与状态校验）。
@@ -576,7 +873,7 @@ func verifyPKCE(method, challenge, verifier string) bool {
 	}
 }
 
-func buildOIDCClaims(user *model.User, scope, issuer, audience, nonce string, now, exp time.Time) OIDCIdentityClaims {
+func buildOIDCClaims(user *model.User, scope, issuer, audience, nonce string, authTime, now, exp time.Time) OIDCIdentityClaims {
 	scopes := strings.Fields(scope)
 	claims := OIDCIdentityClaims{
 		Nonce: nonce,
@@ -587,6 +884,9 @@ func buildOIDCClaims(user *model.User, scope, issuer, audience, nonce string, no
 			ExpiresAt: jwtlib.NewNumericDate(exp),
 			IssuedAt:  jwtlib.NewNumericDate(now),
 		},
+	}
+	if !authTime.IsZero() {
+		claims.AuthTime = authTime.Unix()
 	}
 	if slices.Contains(scopes, "profile") {
 		claims.PreferredUsername = user.Username

@@ -58,15 +58,26 @@ func (h *OAuthServerHandle) Discovery(c *gin.Context) {
 		"token_endpoint":                        issuer + "/api/v1/oauth/token",
 		"userinfo_endpoint":                     issuer + "/api/v1/oauth/userinfo",
 		"revocation_endpoint":                   issuer + "/api/v1/oauth/revoke",
+		"introspection_endpoint":                issuer + "/api/v1/oauth/introspect",
+		"end_session_endpoint":                  issuer + "/api/v1/oauth/logout",
+		"jwks_uri":                              issuer + "/.well-known/jwks.json",
+		"backchannel_logout_supported":          true,
+		"backchannel_logout_session_supported":  true,
 		"response_types_supported":              []string{"code"},
 		"subject_types_supported":               []string{"public"},
-		"id_token_signing_alg_values_supported": []string{"HS256"},
+		"id_token_signing_alg_values_supported": []string{"RS256", "HS256"},
 		"grant_types_supported":                 []string{"authorization_code", "refresh_token"},
 		"code_challenge_methods_supported":      []string{"S256", "plain"},
 		"scopes_supported":                      []string{"openid", "profile", "email", "phone", "offline_access"},
 		"token_endpoint_auth_methods_supported": []string{"client_secret_basic", "client_secret_post", "none"},
-		"claims_supported":                      []string{"sub", "preferred_username", "name", "picture", "email", "email_verified", "phone_number"},
+		"claims_supported":                      []string{"sub", "auth_time", "preferred_username", "name", "picture", "email", "email_verified", "phone_number"},
 	})
+}
+
+// JWKS 暴露 OIDC 公钥集 (/.well-known/jwks.json)。
+func (h *OAuthServerHandle) JWKS(c *gin.Context) {
+	c.Header("Cache-Control", "public, max-age=3600")
+	c.JSON(http.StatusOK, h.oauthSvc.JWKS())
 }
 
 // Authorize RFC 6749 Section 4.1.1 授权端点。
@@ -80,6 +91,9 @@ func (h *OAuthServerHandle) Authorize(c *gin.Context) {
 		Nonce:               c.Query("nonce"),
 		CodeChallenge:       c.Query("code_challenge"),
 		CodeChallengeMethod: c.Query("code_challenge_method"),
+		Prompt:              c.Query("prompt"),
+		MaxAge:              c.Query("max_age"),
+		LoginHint:           c.Query("login_hint"),
 	}
 
 	validated, directErr, redirectErr := h.oauthSvc.ValidateAuthorize(c.Request.Context(), req)
@@ -92,22 +106,80 @@ func (h *OAuthServerHandle) Authorize(c *gin.Context) {
 		return
 	}
 
+	hasPrompt := func(target string) bool {
+		for _, p := range validated.Prompts {
+			if p == target {
+				return true
+			}
+		}
+		return false
+	}
+	promptNone := hasPrompt("none")
+	promptLogin := hasPrompt("login")
+	promptConsent := hasPrompt("consent")
+
+	redirectToLogin := func() {
+		if promptNone {
+			h.redirectWithError(c, validated, validated.RedirectURI, validated.State, &service.OAuthError{
+				HTTPStatus:  http.StatusFound,
+				Code:        "login_required",
+				Description: "user authentication is required",
+			})
+			return
+		}
+		c.Redirect(http.StatusFound, h.buildLoginRedirectTargetWithHint(c, c.Request.URL.RequestURI(), validated.LoginHint))
+	}
+
 	sid, _ := c.Cookie(service.SSOSessionCookieName)
+	if promptLogin {
+		if sid != "" {
+			_ = h.oauthSvc.DeleteSSOSession(c.Request.Context(), sid)
+		}
+		clearSSOSessionCookie(c, h.oauthSvc)
+		redirectToLogin()
+		return
+	}
+
 	sess, err := h.oauthSvc.GetSSOSession(c.Request.Context(), sid)
 	if err != nil {
-		c.Redirect(http.StatusFound, h.buildLoginRedirectTarget(c, c.Request.URL.RequestURI()))
+		redirectToLogin()
 		return
+	}
+
+	if validated.MaxAge != nil {
+		authTime := sess.AuthTime
+		if authTime.IsZero() {
+			authTime = sess.CreatedAt
+		}
+		if time.Since(authTime) > time.Duration(*validated.MaxAge)*time.Second {
+			redirectToLogin()
+			return
+		}
 	}
 
 	user, err := h.oauthSvc.GetUserByID(c.Request.Context(), sess.UserID)
 	if err != nil || user == nil || user.Status != 1 {
 		clearSSOSessionCookie(c, h.oauthSvc)
-		c.Redirect(http.StatusFound, h.buildLoginRedirectTarget(c, c.Request.URL.RequestURI()))
+		redirectToLogin()
 		return
 	}
 
-	if validated.Client.SkipConsent || h.oauthSvc.HasActiveConsent(c.Request.Context(), sess.UserID, validated.Client.ClientID, validated.GrantedScope) {
-		h.issueAndRedirect(c, sess.UserID, validated)
+	canSkipConsent := !promptConsent && (validated.Client.SkipConsent || h.oauthSvc.HasActiveConsent(c.Request.Context(), sess.UserID, validated.Client.ClientID, validated.GrantedScope))
+	if canSkipConsent {
+		authTime := sess.AuthTime
+		if authTime.IsZero() {
+			authTime = sess.CreatedAt
+		}
+		h.issueAndRedirectWithSession(c, sess.UserID, validated, sess.SessionID, authTime)
+		return
+	}
+
+	if promptNone {
+		h.redirectWithError(c, validated, validated.RedirectURI, validated.State, &service.OAuthError{
+			HTTPStatus:  http.StatusFound,
+			Code:        "consent_required",
+			Description: "user consent is required",
+		})
 		return
 	}
 
@@ -189,7 +261,11 @@ func (h *OAuthServerHandle) AuthorizeConfirm(c *gin.Context) {
 		return
 	}
 
-	h.issueAndRedirect(c, sess.UserID, validated)
+	authTime := sess.AuthTime
+	if authTime.IsZero() {
+		authTime = sess.CreatedAt
+	}
+	h.issueAndRedirectWithSession(c, sess.UserID, validated, sess.SessionID, authTime)
 }
 
 // Token RFC 6749 Section 4.1.3 & Section 6 令牌端点（严格返回标准 RFC JSON）。
@@ -258,8 +334,71 @@ func (h *OAuthServerHandle) Revoke(c *gin.Context) {
 	c.Status(http.StatusOK)
 }
 
+// Introspect RFC 7662 令牌自省端点。
+func (h *OAuthServerHandle) Introspect(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
+	c.Header("Pragma", "no-cache")
+
+	clientID, clientSecret := extractClientCredentials(c)
+	resp, oauthErr := h.oauthSvc.IntrospectToken(
+		c.Request.Context(),
+		clientID,
+		clientSecret,
+		c.PostForm("token"),
+		c.PostForm("token_type_hint"),
+	)
+	if oauthErr != nil {
+		if oauthErr.HTTPStatus == http.StatusUnauthorized {
+			c.Header("WWW-Authenticate", `Basic realm="oauth2"`)
+		}
+		c.JSON(oauthErr.HTTPStatus, oauthErr)
+		return
+	}
+	c.JSON(http.StatusOK, resp)
+}
+
+// Logout OIDC RP-Initiated Logout 1.0 单点登出端点。
+func (h *OAuthServerHandle) Logout(c *gin.Context) {
+	param := func(name string) string {
+		if v := strings.TrimSpace(c.Query(name)); v != "" {
+			return v
+		}
+		return strings.TrimSpace(c.PostForm(name))
+	}
+
+	idTokenHint := param("id_token_hint")
+	clientIDHint := param("client_id")
+	postLogoutURI := param("post_logout_redirect_uri")
+	state := param("state")
+
+	if sid, err := c.Cookie(service.SSOSessionCookieName); err == nil && sid != "" {
+		_ = h.oauthSvc.LogoutSSOSession(c.Request.Context(), h.oauthSvc.Issuer(requestOrigin(c)), sid)
+	}
+	clearSSOSessionCookie(c, h.oauthSvc)
+
+	if target, ok := h.oauthSvc.ValidatePostLogoutRedirect(c.Request.Context(), clientIDHint, idTokenHint, postLogoutURI); ok {
+		if state != "" {
+			if u, err := url.Parse(target); err == nil {
+				q := u.Query()
+				q.Set("state", state)
+				u.RawQuery = q.Encode()
+				target = u.String()
+			}
+		}
+		c.Redirect(http.StatusFound, target)
+		return
+	}
+
+	c.Header("Content-Type", "text/html; charset=utf-8")
+	c.String(http.StatusOK, `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>已安全退出</title><style>body{font-family:system-ui,-apple-system,sans-serif;background:#f8fafc;color:#0f172a;display:flex;justify-content:center;align-items:center;min-height:100vh;margin:0}.box{background:#fff;padding:32px 36px;border-radius:16px;box-shadow:0 10px 30px rgba(15,23,42,.08);text-align:center;max-width:400px}h1{font-size:18px;margin:0 0 8px}p{font-size:14px;color:#64748b;margin:0}</style></head><body><div class="box"><h1>已安全退出统一身份认证</h1><p>您的 SSO 全局会话已清理，可安全关闭此页面。</p></div></body></html>`)
+}
+
 func (h *OAuthServerHandle) issueAndRedirect(c *gin.Context, userID uint, v *service.AuthorizeValidated) {
-	code, err := h.oauthSvc.IssueAuthorizationCodeWithMeta(c.Request.Context(), userID, v, c.ClientIP(), c.GetHeader("User-Agent"))
+	h.issueAndRedirectWithSession(c, userID, v, "", time.Time{})
+}
+
+func (h *OAuthServerHandle) issueAndRedirectWithSession(c *gin.Context, userID uint, v *service.AuthorizeValidated, sid string, authTime time.Time) {
+	code, err := h.oauthSvc.IssueAuthorizationCodeWithSession(c.Request.Context(), userID, v, c.ClientIP(), c.GetHeader("User-Agent"), sid, authTime)
 	if err != nil {
 		h.redirectWithError(c, v, v.RedirectURI, v.State, &service.OAuthError{
 			HTTPStatus:  http.StatusFound,
@@ -307,18 +446,27 @@ func (h *OAuthServerHandle) resolveLoginURL(c *gin.Context) string {
 }
 
 func (h *OAuthServerHandle) buildLoginRedirectTarget(c *gin.Context, nextURI string) string {
+	return h.buildLoginRedirectTargetWithHint(c, nextURI, "")
+}
+
+func (h *OAuthServerHandle) buildLoginRedirectTargetWithHint(c *gin.Context, nextURI, loginHint string) string {
 	loginBase := h.resolveLoginURL(c)
-	if nextURI == "" {
-		return loginBase
-	}
-	if (strings.HasPrefix(loginBase, "http://") || strings.HasPrefix(loginBase, "https://")) && strings.HasPrefix(nextURI, "/") {
-		nextURI = requestOrigin(c) + nextURI
-	}
 	sep := "?"
 	if strings.Contains(loginBase, "?") {
 		sep = "&"
 	}
-	return loginBase + sep + "redirect=" + url.QueryEscape(nextURI)
+	target := loginBase
+	if nextURI != "" {
+		if (strings.HasPrefix(loginBase, "http://") || strings.HasPrefix(loginBase, "https://")) && strings.HasPrefix(nextURI, "/") {
+			nextURI = requestOrigin(c) + nextURI
+		}
+		target += sep + "redirect=" + url.QueryEscape(nextURI)
+		sep = "&"
+	}
+	if strings.TrimSpace(loginHint) != "" {
+		target += sep + "login_hint=" + url.QueryEscape(strings.TrimSpace(loginHint))
+	}
+	return target
 }
 
 func setSSOSessionCookie(c *gin.Context, oauthSvc *service.OAuthServerService, sid string, maxAge int) {

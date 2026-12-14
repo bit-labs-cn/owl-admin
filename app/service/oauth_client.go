@@ -15,25 +15,31 @@ import (
 )
 
 type CreateOAuthClientReq struct {
-	Name          string   `json:"name" binding:"required"`
-	Logo          string   `json:"logo"`
-	ClientType    string   `json:"client_type"`
-	RedirectURIs  []string `json:"redirect_uris" binding:"required,min=1"`
-	AllowedScopes string   `json:"allowed_scopes"`
-	GrantTypes    string   `json:"grant_types"`
-	SkipConsent   bool     `json:"skip_consent"`
-	Status        *int     `json:"status"`
+	Name                     string   `json:"name" binding:"required"`
+	Logo                     string   `json:"logo"`
+	ClientType               string   `json:"client_type"`
+	RedirectURIs             []string `json:"redirect_uris" binding:"required,min=1"`
+	PostLogoutRedirectURIs   []string `json:"post_logout_redirect_uris"`
+	BackchannelLogoutURI     string   `json:"backchannel_logout_uri"`
+	IDTokenSignedResponseAlg string   `json:"id_token_signed_response_alg"`
+	AllowedScopes            string   `json:"allowed_scopes"`
+	GrantTypes               string   `json:"grant_types"`
+	SkipConsent              bool     `json:"skip_consent"`
+	Status                   *int     `json:"status"`
 }
 
 type UpdateOAuthClientReq struct {
-	Name          string   `json:"name" binding:"required"`
-	Logo          string   `json:"logo"`
-	ClientType    string   `json:"client_type"`
-	RedirectURIs  []string `json:"redirect_uris" binding:"required,min=1"`
-	AllowedScopes string   `json:"allowed_scopes"`
-	GrantTypes    string   `json:"grant_types"`
-	SkipConsent   bool     `json:"skip_consent"`
-	Status        int      `json:"status"`
+	Name                     string   `json:"name" binding:"required"`
+	Logo                     string   `json:"logo"`
+	ClientType               string   `json:"client_type"`
+	RedirectURIs             []string `json:"redirect_uris" binding:"required,min=1"`
+	PostLogoutRedirectURIs   []string `json:"post_logout_redirect_uris"`
+	BackchannelLogoutURI     string   `json:"backchannel_logout_uri"`
+	IDTokenSignedResponseAlg string   `json:"id_token_signed_response_alg"`
+	AllowedScopes            string   `json:"allowed_scopes"`
+	GrantTypes               string   `json:"grant_types"`
+	SkipConsent              bool     `json:"skip_consent"`
+	Status                   int      `json:"status"`
 }
 
 type OAuthClientVO struct {
@@ -88,17 +94,25 @@ func (s *OAuthClientService) Create(ctx context.Context, req *CreateOAuthClientR
 		status = *req.Status
 	}
 
+	signingAlg := model.OAuthSigningAlgRS256
+	if strings.EqualFold(strings.TrimSpace(req.IDTokenSignedResponseAlg), model.OAuthSigningAlgHS256) {
+		signingAlg = model.OAuthSigningAlgHS256
+	}
+
 	client := &model.OAuthClient{
-		ClientID:         clientID,
-		ClientSecretHash: secretHash,
-		ClientType:       clientType,
-		Name:             strings.TrimSpace(req.Name),
-		Logo:             strings.TrimSpace(req.Logo),
-		RedirectURIs:     req.RedirectURIs,
-		AllowedScopes:    allowedScopes,
-		GrantTypes:       grantTypes,
-		SkipConsent:      req.SkipConsent,
-		Status:           status,
+		ClientID:                 clientID,
+		ClientSecretHash:         secretHash,
+		ClientType:               clientType,
+		Name:                     strings.TrimSpace(req.Name),
+		Logo:                     strings.TrimSpace(req.Logo),
+		RedirectURIs:             req.RedirectURIs,
+		PostLogoutRedirectURIs:   req.PostLogoutRedirectURIs,
+		BackchannelLogoutURI:     strings.TrimSpace(req.BackchannelLogoutURI),
+		IDTokenSignedResponseAlg: signingAlg,
+		AllowedScopes:            allowedScopes,
+		GrantTypes:               grantTypes,
+		SkipConsent:              req.SkipConsent,
+		Status:                   status,
 	}
 	if err := s.repo.WithContext(ctx).Save(client); err != nil {
 		return nil, "", err
@@ -118,6 +132,13 @@ func (s *OAuthClientService) Update(ctx context.Context, id uint, req *UpdateOAu
 		client.ClientType = strings.TrimSpace(req.ClientType)
 	}
 	client.RedirectURIs = req.RedirectURIs
+	client.PostLogoutRedirectURIs = req.PostLogoutRedirectURIs
+	client.BackchannelLogoutURI = strings.TrimSpace(req.BackchannelLogoutURI)
+	if strings.EqualFold(strings.TrimSpace(req.IDTokenSignedResponseAlg), model.OAuthSigningAlgHS256) {
+		client.IDTokenSignedResponseAlg = model.OAuthSigningAlgHS256
+	} else if strings.EqualFold(strings.TrimSpace(req.IDTokenSignedResponseAlg), model.OAuthSigningAlgRS256) {
+		client.IDTokenSignedResponseAlg = model.OAuthSigningAlgRS256
+	}
 	if strings.TrimSpace(req.AllowedScopes) != "" {
 		client.AllowedScopes = strings.TrimSpace(req.AllowedScopes)
 	}

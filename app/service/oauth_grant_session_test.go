@@ -70,3 +70,44 @@ func TestMySSOSessionOwnership(t *testing.T) {
 		t.Fatalf("foreign session should stay after revoke-others: %v", err)
 	}
 }
+
+func TestRevokeAllSSOSessions(t *testing.T) {
+	store := NewMemoryOAuthStore()
+	svc := NewOAuthGrantService(nil, nil, nil, nil, store)
+	ctx := context.Background()
+	exp := time.Now().Add(time.Hour)
+	now := time.Now()
+
+	for _, item := range []*SSOSessionData{
+		{SessionID: "s1", UserID: 1, IP: "1.1.1.1", CreatedAt: now, ExpiresAt: exp},
+		{SessionID: "s2", UserID: 2, IP: "2.2.2.2", CreatedAt: now, ExpiresAt: exp},
+		{SessionID: "s3", UserID: 3, IP: "3.3.3.3", CreatedAt: now, ExpiresAt: exp},
+	} {
+		if err := store.SaveSSOSession(ctx, item, time.Hour); err != nil {
+			t.Fatalf("save session %s: %v", item.SessionID, err)
+		}
+	}
+
+	revoked, err := svc.RevokeAllSSOSessions(ctx, "s1")
+	if err != nil {
+		t.Fatalf("revoke all keep s1: %v", err)
+	}
+	if revoked != 2 {
+		t.Fatalf("revoked = %d, want 2", revoked)
+	}
+	if _, err := store.GetSSOSession(ctx, "s1"); err != nil {
+		t.Fatalf("kept session s1 should remain: %v", err)
+	}
+
+	revokedAll, err := svc.RevokeAllSSOSessions(ctx, "")
+	if err != nil {
+		t.Fatalf("revoke all: %v", err)
+	}
+	if revokedAll != 1 {
+		t.Fatalf("revokedAll = %d, want 1", revokedAll)
+	}
+	list, err := store.ListActiveSSOSessions(ctx)
+	if err != nil || len(list) != 0 {
+		t.Fatalf("expected 0 remaining sessions, got %d (err=%v)", len(list), err)
+	}
+}

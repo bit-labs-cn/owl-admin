@@ -2,13 +2,17 @@ package v1
 
 import (
 	"context"
+	"crypto/rsa"
+	"encoding/base64"
 	"encoding/json"
 	"io"
+	"math/big"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"bit-labs.cn/owl-admin/app/model"
 	"bit-labs.cn/owl-admin/app/provider/jwt"
@@ -17,6 +21,7 @@ import (
 	"bit-labs.cn/owl/utils"
 	"github.com/gin-gonic/gin"
 	"github.com/glebarez/sqlite"
+	jwtlib "github.com/golang-jwt/jwt/v5"
 	"golang.org/x/oauth2"
 	"gorm.io/gorm"
 )
@@ -59,12 +64,16 @@ func setupOAuthTestEnv(t *testing.T) (*gin.Engine, *service.OAuthClientService, 
 		Issuer:     "",
 	})
 	serverSvc := service.NewOAuthServerService(clientRepo, clientSvc, userRepo, store, jwtSvc)
+	if jwks, err := service.NewEphemeralOAuthJWKSManager(); err == nil {
+		serverSvc.SetJWKSManager(jwks)
+	}
 	serverSvc.SetGrantService(grantSvc)
 	clientSvc.SetGrantService(grantSvc)
 	serverHandle := NewOAuthServerHandle(serverSvc, nil)
 
 	r := gin.New()
 	r.GET("/.well-known/openid-configuration", serverHandle.Discovery)
+	r.GET("/.well-known/jwks.json", serverHandle.JWKS)
 	g := r.Group("/api/v1/oauth")
 	{
 		g.GET("/authorize", serverHandle.Authorize)
@@ -73,6 +82,9 @@ func setupOAuthTestEnv(t *testing.T) (*gin.Engine, *service.OAuthClientService, 
 		g.POST("/token", serverHandle.Token)
 		g.GET("/userinfo", serverHandle.UserInfo)
 		g.POST("/revoke", serverHandle.Revoke)
+		g.POST("/introspect", serverHandle.Introspect)
+		g.GET("/logout", serverHandle.Logout)
+		g.POST("/logout", serverHandle.Logout)
 	}
 
 	return r, clientSvc, serverSvc, user
@@ -594,5 +606,381 @@ func TestOAuth2_GrantRecord_ConsentRemember_And_Revoke(t *testing.T) {
 	resp4.Body.Close()
 	if resp4.StatusCode != http.StatusOK {
 		t.Fatalf("expected 200 consent page after revocation, got %d", resp4.StatusCode)
+	}
+}
+
+func TestOIDCJWKSAndRS256(t *testing.T) {
+	r, clientSvc, serverSvc, user := setupOAuthTestEnv(t)
+	srv := httptest.NewServer(r)
+	defer srv.Close()
+
+	// 1. Discovery includes jwks_uri, introspection_endpoint, end_session_endpoint
+	discResp, err := http.Get(srv.URL + "/.well-known/openid-configuration")
+	if err != nil {
+		t.Fatalf("get discovery: %v", err)
+	}
+	defer discResp.Body.Close()
+	var disc map[string]any
+	if err := json.NewDecoder(discResp.Body).Decode(&disc); err != nil {
+		t.Fatalf("decode discovery: %v", err)
+	}
+	if disc["jwks_uri"] != srv.URL+"/.well-known/jwks.json" {
+		t.Fatalf("unexpected jwks_uri: %v", disc["jwks_uri"])
+	}
+	if disc["end_session_endpoint"] != srv.URL+"/api/v1/oauth/logout" {
+		t.Fatalf("unexpected end_session_endpoint: %v", disc["end_session_endpoint"])
+	}
+	if disc["introspection_endpoint"] != srv.URL+"/api/v1/oauth/introspect" {
+		t.Fatalf("unexpected introspection_endpoint: %v", disc["introspection_endpoint"])
+	}
+
+	// 2. Fetch JWKS and reconstruct RSA public key
+	jwksResp, err := http.Get(srv.URL + "/.well-known/jwks.json")
+	if err != nil {
+		t.Fatalf("get jwks: %v", err)
+	}
+	defer jwksResp.Body.Close()
+	var jwks struct {
+		Keys []struct {
+			Kty string `json:"kty"`
+			Alg string `json:"alg"`
+			Kid string `json:"kid"`
+			N   string `json:"n"`
+			E   string `json:"e"`
+		} `json:"keys"`
+	}
+	if err := json.NewDecoder(jwksResp.Body).Decode(&jwks); err != nil {
+		t.Fatalf("decode jwks: %v", err)
+	}
+	if len(jwks.Keys) != 1 || jwks.Keys[0].Kty != "RSA" || jwks.Keys[0].Alg != "RS256" {
+		t.Fatalf("unexpected jwks keys: %+v", jwks.Keys)
+	}
+	nBytes, _ := base64.RawURLEncoding.DecodeString(jwks.Keys[0].N)
+	eBytes, _ := base64.RawURLEncoding.DecodeString(jwks.Keys[0].E)
+	eInt := 0
+	for _, b := range eBytes {
+		eInt = (eInt << 8) | int(b)
+	}
+	pubKey := &rsa.PublicKey{N: new(big.Int).SetBytes(nBytes), E: eInt}
+
+	// 3. Issue RS256 token and verify with JWKS public key
+	callbackURL := "http://127.0.0.1:9999/cb"
+	client, plainSecret, err := clientSvc.Create(context.Background(), &service.CreateOAuthClientReq{
+		Name:         "RS256 App",
+		RedirectURIs: []string{callbackURL},
+		SkipConsent:  true,
+	})
+	if err != nil {
+		t.Fatalf("create client: %v", err)
+	}
+
+	sid, _ := serverSvc.CreateSSOSession(context.Background(), user.ID, "127.0.0.1", "test")
+	noRedirect := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	req, _ := http.NewRequest(http.MethodGet, srv.URL+"/api/v1/oauth/authorize?response_type=code&client_id="+client.ClientID+"&redirect_uri="+url.QueryEscape(callbackURL)+"&scope=openid+profile&state=s1&nonce=n1", nil)
+	req.AddCookie(&http.Cookie{Name: service.SSOSessionCookieName, Value: sid})
+	resp, err := noRedirect.Do(req)
+	if err != nil {
+		t.Fatalf("authorize: %v", err)
+	}
+	resp.Body.Close()
+	loc, _ := url.Parse(resp.Header.Get("Location"))
+	code := loc.Query().Get("code")
+
+	tokResp, err := http.PostForm(srv.URL+"/api/v1/oauth/token", url.Values{
+		"grant_type":    {"authorization_code"},
+		"code":          {code},
+		"redirect_uri":  {callbackURL},
+		"client_id":     {client.ClientID},
+		"client_secret": {plainSecret},
+	})
+	if err != nil {
+		t.Fatalf("token: %v", err)
+	}
+	defer tokResp.Body.Close()
+	var tokPayload service.TokenResponse
+	_ = json.NewDecoder(tokResp.Body).Decode(&tokPayload)
+
+	idClaims := &service.OIDCIdentityClaims{}
+	parsedID, err := jwtlib.ParseWithClaims(tokPayload.IDToken, idClaims, func(token *jwtlib.Token) (any, error) {
+		if token.Header["kid"] != jwks.Keys[0].Kid {
+			t.Fatalf("unexpected kid: %v", token.Header["kid"])
+		}
+		return pubKey, nil
+	})
+	if err != nil || !parsedID.Valid {
+		t.Fatalf("verify RS256 id_token with JWKS failed: %v", err)
+	}
+	if idClaims.AuthTime == 0 {
+		t.Fatalf("expected auth_time claim in id_token")
+	}
+}
+
+func TestOIDCRPInitiatedAndBackchannelLogout(t *testing.T) {
+	r, clientSvc, serverSvc, user := setupOAuthTestEnv(t)
+	srv := httptest.NewServer(r)
+	defer srv.Close()
+
+	var receivedLogoutToken string
+	rpSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = r.ParseForm()
+		receivedLogoutToken = r.PostFormValue("logout_token")
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer rpSrv.Close()
+
+	callbackURL := "http://127.0.0.1:9999/cb"
+	postLogoutURL := "http://127.0.0.1:9999/logged-out"
+	client, plainSecret, err := clientSvc.Create(context.Background(), &service.CreateOAuthClientReq{
+		Name:                   "SLO App",
+		RedirectURIs:           []string{callbackURL},
+		PostLogoutRedirectURIs: []string{postLogoutURL},
+		BackchannelLogoutURI:   rpSrv.URL + "/backchannel-logout",
+		SkipConsent:            true,
+	})
+	if err != nil {
+		t.Fatalf("create client: %v", err)
+	}
+
+	sid, _ := serverSvc.CreateSSOSession(context.Background(), user.ID, "127.0.0.1", "test")
+	noRedirect := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	req, _ := http.NewRequest(http.MethodGet, srv.URL+"/api/v1/oauth/authorize?response_type=code&client_id="+client.ClientID+"&redirect_uri="+url.QueryEscape(callbackURL)+"&scope=openid", nil)
+	req.AddCookie(&http.Cookie{Name: service.SSOSessionCookieName, Value: sid})
+	resp, err := noRedirect.Do(req)
+	if err != nil {
+		t.Fatalf("authorize: %v", err)
+	}
+	resp.Body.Close()
+	loc, _ := url.Parse(resp.Header.Get("Location"))
+
+	tokResp, err := http.PostForm(srv.URL+"/api/v1/oauth/token", url.Values{
+		"grant_type":    {"authorization_code"},
+		"code":          {loc.Query().Get("code")},
+		"redirect_uri":  {callbackURL},
+		"client_id":     {client.ClientID},
+		"client_secret": {plainSecret},
+	})
+	if err != nil {
+		t.Fatalf("token: %v", err)
+	}
+	var tokPayload service.TokenResponse
+	_ = json.NewDecoder(tokResp.Body).Decode(&tokPayload)
+	tokResp.Body.Close()
+
+	logoutURL := srv.URL + "/api/v1/oauth/logout?id_token_hint=" + url.QueryEscape(tokPayload.IDToken) +
+		"&post_logout_redirect_uri=" + url.QueryEscape(postLogoutURL) + "&state=bye123"
+	logoutReq, _ := http.NewRequest(http.MethodGet, logoutURL, nil)
+	logoutReq.AddCookie(&http.Cookie{Name: service.SSOSessionCookieName, Value: sid})
+	logoutResp, err := noRedirect.Do(logoutReq)
+	if err != nil {
+		t.Fatalf("logout: %v", err)
+	}
+	logoutResp.Body.Close()
+	if logoutResp.StatusCode != http.StatusFound {
+		t.Fatalf("expected 302 redirect on logout, got %d", logoutResp.StatusCode)
+	}
+	if !strings.HasPrefix(logoutResp.Header.Get("Location"), postLogoutURL) || !strings.Contains(logoutResp.Header.Get("Location"), "state=bye123") {
+		t.Fatalf("unexpected post_logout redirect: %s", logoutResp.Header.Get("Location"))
+	}
+	if _, err := serverSvc.GetSSOSession(context.Background(), sid); err == nil {
+		t.Fatalf("expected SSO session to be deleted after logout")
+	}
+	if receivedLogoutToken == "" {
+		t.Fatalf("expected backchannel logout_token to be delivered")
+	}
+	ltClaims := &service.LogoutTokenClaims{}
+	_, _, parseErr := jwtlib.NewParser().ParseUnverified(receivedLogoutToken, ltClaims)
+	if parseErr != nil || ltClaims.SID != sid {
+		t.Fatalf("unexpected logout_token claims: sid=%q err=%v", ltClaims.SID, parseErr)
+	}
+	if _, ok := ltClaims.Events["http://schemas.openid.net/event/backchannel-logout"]; !ok {
+		t.Fatalf("missing backchannel-logout event in logout_token")
+	}
+}
+
+func TestOAuthIntrospect(t *testing.T) {
+	r, clientSvc, serverSvc, user := setupOAuthTestEnv(t)
+	srv := httptest.NewServer(r)
+	defer srv.Close()
+
+	callbackURL := "http://127.0.0.1:9999/cb"
+	client, plainSecret, _ := clientSvc.Create(context.Background(), &service.CreateOAuthClientReq{
+		Name:         "Introspect App",
+		RedirectURIs: []string{callbackURL},
+		SkipConsent:  true,
+	})
+	sid, _ := serverSvc.CreateSSOSession(context.Background(), user.ID, "127.0.0.1", "test")
+	noRedirect := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	req, _ := http.NewRequest(http.MethodGet, srv.URL+"/api/v1/oauth/authorize?response_type=code&client_id="+client.ClientID+"&redirect_uri="+url.QueryEscape(callbackURL)+"&scope=openid+profile", nil)
+	req.AddCookie(&http.Cookie{Name: service.SSOSessionCookieName, Value: sid})
+	resp, _ := noRedirect.Do(req)
+	resp.Body.Close()
+	loc, _ := url.Parse(resp.Header.Get("Location"))
+
+	tokResp, _ := http.PostForm(srv.URL+"/api/v1/oauth/token", url.Values{
+		"grant_type":    {"authorization_code"},
+		"code":          {loc.Query().Get("code")},
+		"redirect_uri":  {callbackURL},
+		"client_id":     {client.ClientID},
+		"client_secret": {plainSecret},
+	})
+	var tokPayload service.TokenResponse
+	_ = json.NewDecoder(tokResp.Body).Decode(&tokPayload)
+	tokResp.Body.Close()
+
+	// Active access token
+	iResp, err := http.PostForm(srv.URL+"/api/v1/oauth/introspect", url.Values{
+		"token":         {tokPayload.AccessToken},
+		"client_id":     {client.ClientID},
+		"client_secret": {plainSecret},
+	})
+	if err != nil {
+		t.Fatalf("introspect: %v", err)
+	}
+	var ir service.IntrospectResponse
+	_ = json.NewDecoder(iResp.Body).Decode(&ir)
+	iResp.Body.Close()
+	if !ir.Active || ir.ClientID != client.ClientID {
+		t.Fatalf("expected active=true for valid token, got %+v", ir)
+	}
+
+	// Revoke then introspect -> active=false
+	_, _ = http.PostForm(srv.URL+"/api/v1/oauth/revoke", url.Values{
+		"token":           {tokPayload.AccessToken},
+		"token_type_hint": {"access_token"},
+		"client_id":       {client.ClientID},
+		"client_secret":   {plainSecret},
+	})
+	iResp2, _ := http.PostForm(srv.URL+"/api/v1/oauth/introspect", url.Values{
+		"token":         {tokPayload.AccessToken},
+		"client_id":     {client.ClientID},
+		"client_secret": {plainSecret},
+	})
+	var ir2 service.IntrospectResponse
+	_ = json.NewDecoder(iResp2.Body).Decode(&ir2)
+	iResp2.Body.Close()
+	if ir2.Active {
+		t.Fatalf("expected active=false after revocation")
+	}
+}
+
+func TestOIDCPromptAndMaxAge(t *testing.T) {
+	r, clientSvc, serverSvc, user := setupOAuthTestEnv(t)
+	srv := httptest.NewServer(r)
+	defer srv.Close()
+
+	callbackURL := "http://127.0.0.1:9999/cb"
+	client, _, _ := clientSvc.Create(context.Background(), &service.CreateOAuthClientReq{
+		Name:         "Prompt App",
+		RedirectURIs: []string{callbackURL},
+		SkipConsent:  false,
+	})
+	noRedirect := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+
+	// 1. prompt=none without session -> login_required
+	resp, _ := noRedirect.Get(srv.URL + "/api/v1/oauth/authorize?response_type=code&client_id=" + client.ClientID + "&redirect_uri=" + url.QueryEscape(callbackURL) + "&scope=openid&prompt=none&state=st1")
+	resp.Body.Close()
+	loc, _ := url.Parse(resp.Header.Get("Location"))
+	if loc.Query().Get("error") != "login_required" || loc.Query().Get("state") != "st1" {
+		t.Fatalf("expected login_required, got %s", resp.Header.Get("Location"))
+	}
+
+	// 2. prompt=none with session but SkipConsent=false -> consent_required
+	sid, _ := serverSvc.CreateSSOSession(context.Background(), user.ID, "127.0.0.1", "test")
+	req2, _ := http.NewRequest(http.MethodGet, srv.URL+"/api/v1/oauth/authorize?response_type=code&client_id="+client.ClientID+"&redirect_uri="+url.QueryEscape(callbackURL)+"&scope=openid&prompt=none", nil)
+	req2.AddCookie(&http.Cookie{Name: service.SSOSessionCookieName, Value: sid})
+	resp2, _ := noRedirect.Do(req2)
+	resp2.Body.Close()
+	loc2, _ := url.Parse(resp2.Header.Get("Location"))
+	if loc2.Query().Get("error") != "consent_required" {
+		t.Fatalf("expected consent_required, got %s", resp2.Header.Get("Location"))
+	}
+
+	// 3. prompt=login with login_hint -> redirects to /login with login_hint
+	req3, _ := http.NewRequest(http.MethodGet, srv.URL+"/api/v1/oauth/authorize?response_type=code&client_id="+client.ClientID+"&redirect_uri="+url.QueryEscape(callbackURL)+"&scope=openid&prompt=login&login_hint=alice@bit-labs.cn", nil)
+	req3.AddCookie(&http.Cookie{Name: service.SSOSessionCookieName, Value: sid})
+	resp3, _ := noRedirect.Do(req3)
+	resp3.Body.Close()
+	if resp3.StatusCode != http.StatusFound || !strings.Contains(resp3.Header.Get("Location"), "login_hint=alice%40bit-labs.cn") {
+		t.Fatalf("expected redirect to login with login_hint, got %d %s", resp3.StatusCode, resp3.Header.Get("Location"))
+	}
+
+	// 4. max_age=0 forces re-login after brief wait
+	sid2, _ := serverSvc.CreateSSOSession(context.Background(), user.ID, "127.0.0.1", "test")
+	time.Sleep(1100 * time.Millisecond)
+	req4, _ := http.NewRequest(http.MethodGet, srv.URL+"/api/v1/oauth/authorize?response_type=code&client_id="+client.ClientID+"&redirect_uri="+url.QueryEscape(callbackURL)+"&scope=openid&max_age=0", nil)
+	req4.AddCookie(&http.Cookie{Name: service.SSOSessionCookieName, Value: sid2})
+	resp4, _ := noRedirect.Do(req4)
+	resp4.Body.Close()
+	if resp4.StatusCode != http.StatusFound || !strings.Contains(resp4.Header.Get("Location"), "/login") {
+		t.Fatalf("expected max_age=0 to force re-login, got %d %s", resp4.StatusCode, resp4.Header.Get("Location"))
+	}
+}
+
+func TestRefreshTokenReuseDetection(t *testing.T) {
+	r, clientSvc, serverSvc, user := setupOAuthTestEnv(t)
+	srv := httptest.NewServer(r)
+	defer srv.Close()
+
+	callbackURL := "http://127.0.0.1:9999/cb"
+	client, plainSecret, _ := clientSvc.Create(context.Background(), &service.CreateOAuthClientReq{
+		Name:         "RT Reuse App",
+		RedirectURIs: []string{callbackURL},
+		SkipConsent:  true,
+	})
+	sid, _ := serverSvc.CreateSSOSession(context.Background(), user.ID, "127.0.0.1", "test")
+	noRedirect := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	req, _ := http.NewRequest(http.MethodGet, srv.URL+"/api/v1/oauth/authorize?response_type=code&client_id="+client.ClientID+"&redirect_uri="+url.QueryEscape(callbackURL)+"&scope=openid+offline_access", nil)
+	req.AddCookie(&http.Cookie{Name: service.SSOSessionCookieName, Value: sid})
+	resp, _ := noRedirect.Do(req)
+	resp.Body.Close()
+	loc, _ := url.Parse(resp.Header.Get("Location"))
+
+	tokResp, _ := http.PostForm(srv.URL+"/api/v1/oauth/token", url.Values{
+		"grant_type":    {"authorization_code"},
+		"code":          {loc.Query().Get("code")},
+		"redirect_uri":  {callbackURL},
+		"client_id":     {client.ClientID},
+		"client_secret": {plainSecret},
+	})
+	var tok1 service.TokenResponse
+	_ = json.NewDecoder(tokResp.Body).Decode(&tok1)
+	tokResp.Body.Close()
+
+	// Rotate RT1 -> RT2
+	rtResp2, _ := http.PostForm(srv.URL+"/api/v1/oauth/token", url.Values{
+		"grant_type":    {"refresh_token"},
+		"refresh_token": {tok1.RefreshToken},
+		"client_id":     {client.ClientID},
+		"client_secret": {plainSecret},
+	})
+	var tok2 service.TokenResponse
+	_ = json.NewDecoder(rtResp2.Body).Decode(&tok2)
+	rtResp2.Body.Close()
+	if tok2.RefreshToken == "" || tok2.RefreshToken == tok1.RefreshToken {
+		t.Fatalf("expected rotated refresh_token")
+	}
+
+	// Replay RT1 -> triggers family revocation
+	replayResp, _ := http.PostForm(srv.URL+"/api/v1/oauth/token", url.Values{
+		"grant_type":    {"refresh_token"},
+		"refresh_token": {tok1.RefreshToken},
+		"client_id":     {client.ClientID},
+		"client_secret": {plainSecret},
+	})
+	replayResp.Body.Close()
+	if replayResp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("expected 400 on replayed refresh_token, got %d", replayResp.StatusCode)
+	}
+
+	// RT2 should now also be revoked
+	rt2AfterReplay, _ := http.PostForm(srv.URL+"/api/v1/oauth/token", url.Values{
+		"grant_type":    {"refresh_token"},
+		"refresh_token": {tok2.RefreshToken},
+		"client_id":     {client.ClientID},
+		"client_secret": {plainSecret},
+	})
+	rt2AfterReplay.Body.Close()
+	if rt2AfterReplay.StatusCode != http.StatusBadRequest {
+		t.Fatalf("expected RT2 to be revoked after RT1 replay, got %d", rt2AfterReplay.StatusCode)
 	}
 }

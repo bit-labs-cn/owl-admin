@@ -125,6 +125,26 @@ func (h *OAuthGrantHandle) RevokeSSOSession(c *gin.Context) {
 	router.Success(c, nil)
 }
 
+type revokeAllSSOSessionsReq struct {
+	KeepCurrent bool `json:"keep_current"`
+}
+
+func (h *OAuthGrantHandle) RevokeAllSSOSessions(c *gin.Context) {
+	var req revokeAllSSOSessionsReq
+	_ = c.ShouldBindJSON(&req)
+
+	keepSID := ""
+	if req.KeepCurrent {
+		keepSID, _ = c.Cookie(service.SSOSessionCookieName)
+	}
+	revoked, err := h.grantSvc.RevokeAllSSOSessions(c.Request.Context(), keepSID)
+	if err != nil {
+		router.Fail(c, err)
+		return
+	}
+	router.Success(c, gin.H{"revoked": revoked})
+}
+
 func (h *OAuthGrantHandle) MyAuthorizations(c *gin.Context) {
 	userID, err := currentUserID(c)
 	if err != nil {

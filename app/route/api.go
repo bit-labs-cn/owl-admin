@@ -203,6 +203,7 @@ func InitApi(app foundation.Application, appName string) {
 
 		// 标准 OAuth 2.0 / OIDC 协议端点（直接输出 RFC 标准响应，不经过业务包装中间件）
 		engine.GET("/.well-known/openid-configuration", oauthServerHandle.Discovery)
+		engine.GET("/.well-known/jwks.json", oauthServerHandle.JWKS)
 		oauthGroup := engine.Group("/api/v1/oauth")
 		{
 			oauthGroup.GET("/authorize", oauthServerHandle.Authorize)
@@ -212,6 +213,9 @@ func InitApi(app foundation.Application, appName string) {
 			oauthGroup.GET("/userinfo", oauthServerHandle.UserInfo)
 			oauthGroup.POST("/userinfo", oauthServerHandle.UserInfo)
 			oauthGroup.POST("/revoke", oauthServerHandle.Revoke)
+			oauthGroup.POST("/introspect", oauthServerHandle.Introspect)
+			oauthGroup.GET("/logout", oauthServerHandle.Logout)
+			oauthGroup.POST("/logout", oauthServerHandle.Logout)
 		}
 
 		gv1 := engine.Group("/api/v1", middleware2.PermissionCheck(enforcer, jwtSvc), middleware2.DataScope(dataScopeSvc))
@@ -677,6 +681,7 @@ func InitApi(app foundation.Application, appName string) {
 			})
 			r.Get("/sso-sessions", router.AccessAuthorized, oauthGrantHandle.ListSSOSessions).Name("SSO在线会话列表").WithoutOperateLog().Build()
 			r.Delete("/sso-sessions/:sid", router.AccessAuthorized, oauthGrantHandle.RevokeSSOSession).Name("强制下线SSO会话").Build()
+			r.Post("/sso-sessions/revoke-all", router.AccessAuthorized, oauthGrantHandle.RevokeAllSSOSessions).Name("一键全部下线SSO会话").Build()
 			ssoSessionMenu = r.GetMenu()
 			// 与 OAuth 授权记录共用处理器，模块名相同，菜单标题必须显式区分。
 			ssoSessionMenu.Meta.Title = "SSO在线会话"

@@ -18,6 +18,7 @@ interface SSOSessionItem {
 }
 
 const loading = ref(false);
+const revokingAll = ref(false);
 const list = ref<SSOSessionItem[]>([]);
 
 const fetchList = async () => {
@@ -51,6 +52,28 @@ const handleForceLogout = async (row: SSOSessionItem) => {
   }
 };
 
+const handleForceLogoutAll = async () => {
+  if (list.value.length === 0) return;
+  await ElMessageBox.confirm(
+    `确认一键下线当前全部 ${list.value.length} 个活跃 SSO 会话吗？所有已登录用户需重新认证。`,
+    "一键全部下线确认",
+    { type: "warning" }
+  );
+  revokingAll.value = true;
+  try {
+    const res = await http.request<{
+      success: boolean;
+      data?: { revoked: number };
+    }>("post", "/api/v1/sso-sessions/revoke-all", { data: { keep_current: false } });
+    if (res?.success) {
+      ElMessage.success(`已下线 ${res.data?.revoked ?? 0} 个 SSO 会话`);
+      await fetchList();
+    }
+  } finally {
+    revokingAll.value = false;
+  }
+};
+
 const maskSid = (sid: string) =>
   sid.length > 16 ? `${sid.slice(0, 8)}...${sid.slice(-6)}` : sid;
 
@@ -70,7 +93,18 @@ onMounted(fetchList);
         <div class="text-sm text-gray-500">
           当前统一身份认证中心活跃全局 SSO 会话（共 {{ list.length }} 个）
         </div>
-        <el-button type="primary" @click="fetchList">刷新</el-button>
+        <div class="flex items-center gap-2">
+          <el-button
+            type="danger"
+            plain
+            :loading="revokingAll"
+            :disabled="list.length === 0"
+            @click="handleForceLogoutAll"
+          >
+            一键全部下线
+          </el-button>
+          <el-button type="primary" @click="fetchList">刷新</el-button>
+        </div>
       </div>
 
       <el-table v-loading="loading" :data="list" border stripe>

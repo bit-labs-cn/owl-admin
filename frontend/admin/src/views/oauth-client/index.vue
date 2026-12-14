@@ -13,6 +13,9 @@ interface OAuthClientItem {
   name: string;
   logo?: string;
   redirect_uris: string[];
+  post_logout_redirect_uris?: string[];
+  backchannel_logout_uri?: string;
+  id_token_signed_response_alg?: "RS256" | "HS256";
   allowed_scopes: string;
   grant_types: string;
   skip_consent: boolean;
@@ -34,6 +37,9 @@ const form = reactive({
   logo: "",
   client_type: "confidential" as "confidential" | "public",
   redirect_uris_text: "",
+  post_logout_redirect_uris_text: "",
+  backchannel_logout_uri: "",
+  id_token_signed_response_alg: "RS256" as "RS256" | "HS256",
   allowed_scopes: "openid profile email phone offline_access",
   grant_types: "authorization_code refresh_token",
   skip_consent: false,
@@ -50,10 +56,13 @@ const oidcEndpoints = computed(() => {
   const origin = window.location.origin;
   return [
     { label: "OIDC Discovery", url: `${origin}/.well-known/openid-configuration` },
+    { label: "JWKS Endpoint", url: `${origin}/.well-known/jwks.json` },
     { label: "Authorize Endpoint", url: `${origin}/api/v1/oauth/authorize` },
     { label: "Token Endpoint", url: `${origin}/api/v1/oauth/token` },
     { label: "UserInfo Endpoint", url: `${origin}/api/v1/oauth/userinfo` },
-    { label: "Revocation Endpoint", url: `${origin}/api/v1/oauth/revoke` }
+    { label: "Introspection Endpoint", url: `${origin}/api/v1/oauth/introspect` },
+    { label: "Revocation Endpoint", url: `${origin}/api/v1/oauth/revoke` },
+    { label: "End Session Endpoint (SLO)", url: `${origin}/api/v1/oauth/logout` }
   ];
 });
 
@@ -110,6 +119,9 @@ const openCreate = () => {
     logo: "",
     client_type: "confidential",
     redirect_uris_text: "",
+    post_logout_redirect_uris_text: "",
+    backchannel_logout_uri: "",
+    id_token_signed_response_alg: "RS256",
     allowed_scopes: "openid profile email phone offline_access",
     grant_types: "authorization_code refresh_token",
     skip_consent: false,
@@ -126,6 +138,9 @@ const openEdit = (row: OAuthClientItem) => {
     logo: row.logo ?? "",
     client_type: row.client_type,
     redirect_uris_text: (row.redirect_uris ?? []).join("\n"),
+    post_logout_redirect_uris_text: (row.post_logout_redirect_uris ?? []).join("\n"),
+    backchannel_logout_uri: row.backchannel_logout_uri ?? "",
+    id_token_signed_response_alg: row.id_token_signed_response_alg || "RS256",
     allowed_scopes: row.allowed_scopes,
     grant_types: row.grant_types,
     skip_consent: row.skip_consent,
@@ -136,6 +151,10 @@ const openEdit = (row: OAuthClientItem) => {
 
 const handleSubmit = async () => {
   const uris = form.redirect_uris_text
+    .split(/\r?\n/)
+    .map(s => s.trim())
+    .filter(Boolean);
+  const postLogoutUris = form.post_logout_redirect_uris_text
     .split(/\r?\n/)
     .map(s => s.trim())
     .filter(Boolean);
@@ -150,6 +169,9 @@ const handleSubmit = async () => {
       logo: form.logo.trim(),
       client_type: form.client_type,
       redirect_uris: uris,
+      post_logout_redirect_uris: postLogoutUris,
+      backchannel_logout_uri: form.backchannel_logout_uri.trim(),
+      id_token_signed_response_alg: form.id_token_signed_response_alg,
       allowed_scopes: form.allowed_scopes.trim(),
       grant_types: form.grant_types.trim(),
       skip_consent: form.skip_consent,
@@ -337,6 +359,26 @@ onMounted(fetchList);
             placeholder="每行一个精确回调 URI，例如：https://forum.bit-labs.cn/oauth2/owl/callback"
           />
         </el-form-item>
+        <el-form-item label="登出回调地址">
+          <el-input
+            v-model="form.post_logout_redirect_uris_text"
+            type="textarea"
+            :rows="2"
+            placeholder="每行一个精确 post_logout_redirect_uri（可选）"
+          />
+        </el-form-item>
+        <el-form-item label="后端登出通知">
+          <el-input
+            v-model="form.backchannel_logout_uri"
+            placeholder="Back-Channel Logout URI（可选，接收 logout_token）"
+          />
+        </el-form-item>
+        <el-form-item label="签名算法">
+          <el-radio-group v-model="form.id_token_signed_response_alg">
+            <el-radio value="RS256">RS256（推荐，支持 JWKS 公钥验签）</el-radio>
+            <el-radio value="HS256">HS256（共享密钥兼容）</el-radio>
+          </el-radio-group>
+        </el-form-item>
         <el-form-item label="允许 Scope">
           <el-input v-model="form.allowed_scopes" />
         </el-form-item>
@@ -396,6 +438,9 @@ onMounted(fetchList);
             </div>
           </el-descriptions-item>
           <el-descriptions-item label="客户端类型">{{ detailClient.client_type }}</el-descriptions-item>
+          <el-descriptions-item label="签名算法">
+            {{ detailClient.id_token_signed_response_alg || "RS256" }}
+          </el-descriptions-item>
           <el-descriptions-item label="允许 Scope">{{ detailClient.allowed_scopes }}</el-descriptions-item>
           <el-descriptions-item label="授权模式">{{ detailClient.grant_types }}</el-descriptions-item>
           <el-descriptions-item label="当前有效授权">

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"sync"
@@ -25,12 +26,14 @@ type OAuthAuthCodeData struct {
 	Nonce               string    `json:"nonce,omitempty"`
 	CodeChallenge       string    `json:"code_challenge,omitempty"`
 	CodeChallengeMethod string    `json:"code_challenge_method,omitempty"`
+	AuthTime            time.Time `json:"auth_time,omitempty"`
 	Used                bool      `json:"used"`
 	ExpiresAt           time.Time `json:"expires_at"`
 }
 
 type OAuthRefreshTokenData struct {
 	TokenHash string    `json:"token_hash"`
+	FamilyID  string    `json:"family_id,omitempty"`
 	GrantID   uint      `json:"grant_id,omitempty"`
 	ClientID  string    `json:"client_id"`
 	UserID    uint      `json:"user_id"`
@@ -39,11 +42,19 @@ type OAuthRefreshTokenData struct {
 }
 
 type SSOSessionData struct {
-	SessionID string    `json:"session_id"`
-	UserID    uint      `json:"user_id"`
-	IP        string    `json:"ip"`
-	UserAgent string    `json:"user_agent"`
-	CreatedAt time.Time `json:"created_at"`
+	SessionID         string    `json:"session_id"`
+	UserID            uint      `json:"user_id"`
+	IP                string    `json:"ip"`
+	UserAgent         string    `json:"user_agent"`
+	AuthTime          time.Time `json:"auth_time"`
+	AuthorizedClients []string  `json:"authorized_clients,omitempty"`
+	CreatedAt         time.Time `json:"created_at"`
+	ExpiresAt         time.Time `json:"expires_at"`
+}
+
+type usedRefreshTokenRecord struct {
+	FamilyID  string    `json:"family_id"`
+	GrantID   uint      `json:"grant_id"`
 	ExpiresAt time.Time `json:"expires_at"`
 }
 
@@ -68,11 +79,15 @@ type OAuthStore interface {
 	ConsumeAuthCode(ctx context.Context, code string) (*OAuthAuthCodeData, error)
 
 	SaveRefreshToken(ctx context.Context, data *OAuthRefreshTokenData, ttl time.Duration) error
+	GetRefreshToken(ctx context.Context, tokenHash string) (*OAuthRefreshTokenData, error)
 	ConsumeRefreshToken(ctx context.Context, tokenHash string) (*OAuthRefreshTokenData, error)
 	DeleteRefreshToken(ctx context.Context, tokenHash string) error
+	MarkRefreshTokenUsed(ctx context.Context, tokenHash, familyID string, grantID uint, ttl time.Duration) error
+	GetUsedRefreshTokenInfo(ctx context.Context, tokenHash string) (familyID string, grantID uint, ok bool, err error)
 
 	SaveSSOSession(ctx context.Context, data *SSOSessionData, ttl time.Duration) error
 	GetSSOSession(ctx context.Context, sid string) (*SSOSessionData, error)
+	TouchSSOSessionClient(ctx context.Context, sid, clientID string) error
 	DeleteSSOSession(ctx context.Context, sid string) error
 	ListActiveSSOSessions(ctx context.Context) ([]*SSOSessionData, error)
 	DeleteSSOSessionsByUserID(ctx context.Context, userID uint) error
@@ -139,6 +154,24 @@ func (s *RedisOAuthStore) SaveRefreshToken(ctx context.Context, data *OAuthRefre
 	return s.rdb.Set(ctx, "sso:rt:"+data.TokenHash, raw, ttl).Err()
 }
 
+func (s *RedisOAuthStore) GetRefreshToken(ctx context.Context, tokenHash string) (*OAuthRefreshTokenData, error) {
+	raw, err := s.rdb.Get(ctx, "sso:rt:"+tokenHash).Bytes()
+	if errors.Is(err, redis.Nil) {
+		return nil, ErrOAuthNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	var data OAuthRefreshTokenData
+	if err := json.Unmarshal(raw, &data); err != nil {
+		return nil, err
+	}
+	if time.Now().After(data.ExpiresAt) {
+		return nil, ErrOAuthNotFound
+	}
+	return &data, nil
+}
+
 func (s *RedisOAuthStore) ConsumeRefreshToken(ctx context.Context, tokenHash string) (*OAuthRefreshTokenData, error) {
 	raw, err := s.rdb.GetDel(ctx, "sso:rt:"+tokenHash).Bytes()
 	if errors.Is(err, redis.Nil) {
@@ -159,6 +192,39 @@ func (s *RedisOAuthStore) ConsumeRefreshToken(ctx context.Context, tokenHash str
 
 func (s *RedisOAuthStore) DeleteRefreshToken(ctx context.Context, tokenHash string) error {
 	return s.rdb.Del(ctx, "sso:rt:"+tokenHash).Err()
+}
+
+func (s *RedisOAuthStore) MarkRefreshTokenUsed(ctx context.Context, tokenHash, familyID string, grantID uint, ttl time.Duration) error {
+	if tokenHash == "" || ttl <= 0 {
+		return nil
+	}
+	raw, err := json.Marshal(usedRefreshTokenRecord{
+		FamilyID:  familyID,
+		GrantID:   grantID,
+		ExpiresAt: time.Now().Add(ttl),
+	})
+	if err != nil {
+		return err
+	}
+	return s.rdb.Set(ctx, "sso:rt_used:"+tokenHash, raw, ttl).Err()
+}
+
+func (s *RedisOAuthStore) GetUsedRefreshTokenInfo(ctx context.Context, tokenHash string) (string, uint, bool, error) {
+	if tokenHash == "" {
+		return "", 0, false, nil
+	}
+	raw, err := s.rdb.Get(ctx, "sso:rt_used:"+tokenHash).Bytes()
+	if errors.Is(err, redis.Nil) {
+		return "", 0, false, nil
+	}
+	if err != nil {
+		return "", 0, false, err
+	}
+	var rec usedRefreshTokenRecord
+	if err := json.Unmarshal(raw, &rec); err != nil {
+		return "", 0, false, err
+	}
+	return rec.FamilyID, rec.GrantID, true, nil
 }
 
 func (s *RedisOAuthStore) SaveSSOSession(ctx context.Context, data *SSOSessionData, ttl time.Duration) error {
@@ -192,6 +258,25 @@ func (s *RedisOAuthStore) GetSSOSession(ctx context.Context, sid string) (*SSOSe
 		return nil, ErrOAuthNotFound
 	}
 	return &data, nil
+}
+
+func (s *RedisOAuthStore) TouchSSOSessionClient(ctx context.Context, sid, clientID string) error {
+	if sid == "" || clientID == "" {
+		return nil
+	}
+	data, err := s.GetSSOSession(ctx, sid)
+	if err != nil || data == nil {
+		return err
+	}
+	if slices.Contains(data.AuthorizedClients, clientID) {
+		return nil
+	}
+	data.AuthorizedClients = append(data.AuthorizedClients, clientID)
+	ttl := time.Until(data.ExpiresAt)
+	if ttl <= 0 {
+		return nil
+	}
+	return s.SaveSSOSession(ctx, data, ttl)
 }
 
 func (s *RedisOAuthStore) DeleteSSOSession(ctx context.Context, sid string) error {
@@ -403,6 +488,7 @@ type MemoryOAuthStore struct {
 		exp  time.Time
 	}
 	revoked   map[string]time.Time
+	usedRTs   map[string]usedRefreshTokenRecord
 	grantRTs  map[uint]map[string]struct{}
 	grantJTIs map[uint]map[string]time.Time
 }
@@ -418,6 +504,7 @@ func NewMemoryOAuthStore() *MemoryOAuthStore {
 			exp  time.Time
 		}),
 		revoked:   make(map[string]time.Time),
+		usedRTs:   make(map[string]usedRefreshTokenRecord),
 		grantRTs:  make(map[uint]map[string]struct{}),
 		grantJTIs: make(map[uint]map[string]time.Time),
 	}
@@ -453,6 +540,17 @@ func (m *MemoryOAuthStore) SaveRefreshToken(_ context.Context, data *OAuthRefres
 	return nil
 }
 
+func (m *MemoryOAuthStore) GetRefreshToken(_ context.Context, tokenHash string) (*OAuthRefreshTokenData, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	data, ok := m.refresh[tokenHash]
+	if !ok || time.Now().After(data.ExpiresAt) {
+		return nil, ErrOAuthNotFound
+	}
+	cp := *data
+	return &cp, nil
+}
+
 func (m *MemoryOAuthStore) ConsumeRefreshToken(_ context.Context, tokenHash string) (*OAuthRefreshTokenData, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -474,6 +572,34 @@ func (m *MemoryOAuthStore) DeleteRefreshToken(_ context.Context, tokenHash strin
 	return nil
 }
 
+func (m *MemoryOAuthStore) MarkRefreshTokenUsed(_ context.Context, tokenHash, familyID string, grantID uint, ttl time.Duration) error {
+	if tokenHash == "" || ttl <= 0 {
+		return nil
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.usedRTs[tokenHash] = usedRefreshTokenRecord{
+		FamilyID:  familyID,
+		GrantID:   grantID,
+		ExpiresAt: time.Now().Add(ttl),
+	}
+	return nil
+}
+
+func (m *MemoryOAuthStore) GetUsedRefreshTokenInfo(_ context.Context, tokenHash string) (string, uint, bool, error) {
+	if tokenHash == "" {
+		return "", 0, false, nil
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	rec, ok := m.usedRTs[tokenHash]
+	if !ok || time.Now().After(rec.ExpiresAt) {
+		delete(m.usedRTs, tokenHash)
+		return "", 0, false, nil
+	}
+	return rec.FamilyID, rec.GrantID, true, nil
+}
+
 func (m *MemoryOAuthStore) SaveSSOSession(_ context.Context, data *SSOSessionData, _ time.Duration) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -492,6 +618,23 @@ func (m *MemoryOAuthStore) GetSSOSession(_ context.Context, sid string) (*SSOSes
 	}
 	cp := *data
 	return &cp, nil
+}
+
+func (m *MemoryOAuthStore) TouchSSOSessionClient(_ context.Context, sid, clientID string) error {
+	if sid == "" || clientID == "" {
+		return nil
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	data, ok := m.sessions[sid]
+	if !ok || time.Now().After(data.ExpiresAt) {
+		delete(m.sessions, sid)
+		return ErrOAuthNotFound
+	}
+	if !slices.Contains(data.AuthorizedClients, clientID) {
+		data.AuthorizedClients = append(data.AuthorizedClients, clientID)
+	}
+	return nil
 }
 
 func (m *MemoryOAuthStore) DeleteSSOSession(_ context.Context, sid string) error {
