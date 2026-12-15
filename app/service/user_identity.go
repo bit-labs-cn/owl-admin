@@ -44,7 +44,7 @@ func (s *UserIdentityService) FindExistingBinding(ctx context.Context, provider,
 	}
 
 	if existing, err := s.userRepo.WithContext(ctx).GetByNameAndThirdProvider("", provider, providerUserID); err == nil && existing.ID > 0 {
-		_ = s.BindIdentity(ctx, existing.ID, provider, providerUserID, existing.Email, existing.Nickname, existing.Avatar, "")
+		_ = s.BindIdentity(ctx, existing.ID, provider, providerUserID, existing.Email, existing.Nickname, existing.Avatar, existing.SourceRaw)
 		return &existing, nil
 	}
 	return nil, gorm.ErrRecordNotFound

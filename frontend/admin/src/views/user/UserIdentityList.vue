@@ -1,7 +1,10 @@
 <script setup lang="ts">
-import { onMounted, ref } from "vue";
+import { h, onMounted, ref } from "vue";
 import dayjs from "dayjs";
+import { deviceDetection } from "@pureadmin/utils";
+import { dialogService } from "@bit-labs.cn/owl-ui/components/ReDialog";
 import { userManageAPI } from "@bit-labs.cn/owl-admin-ui/api/user";
+import UserIdentityRawJson from "./UserIdentityRawJson.vue";
 import type { UserIdentityItem } from "./types";
 
 const props = defineProps<{
@@ -29,10 +32,30 @@ function formatProvider(provider: string) {
 }
 
 function formatTime(row: UserIdentityItem) {
-  const val = row.createTime || row.created_at;
+  const val = row.createdAt || row.createTime || row.created_at;
   if (!val) return "—";
   const d = dayjs(val);
   return d.isValid() ? d.format("YYYY-MM-DD HH:mm:ss") : val;
+}
+
+function openRawJsonDialog(row: UserIdentityItem) {
+  const providerName = formatProvider(row.provider);
+  dialogService.open({
+    title: `${providerName} 原始数据`,
+    width: "680px",
+    draggable: true,
+    alignCenter: true,
+    hideFooter: true,
+    closeOnClickModal: true,
+    fullscreen: deviceDetection(),
+    fullscreenIcon: true,
+    contentRenderer: () =>
+      h(UserIdentityRawJson, {
+        provider: providerName,
+        nickname: row.nickname,
+        rawJson: row.raw_json
+      })
+  });
 }
 
 async function loadIdentities() {
@@ -71,12 +94,12 @@ onMounted(() => {
       stripe
       empty-text="该用户暂未绑定第三方账号"
     >
-      <el-table-column label="平台" prop="provider" width="110" align="center">
+      <el-table-column label="平台" prop="provider" width="100" align="center">
         <template #default="{ row }">
           <el-tag effect="plain">{{ formatProvider(row.provider) }}</el-tag>
         </template>
       </el-table-column>
-      <el-table-column label="第三方昵称" min-width="150">
+      <el-table-column label="第三方昵称" min-width="130">
         <template #default="{ row }">
           <div class="flex items-center gap-2">
             <el-avatar v-if="row.avatar" :src="row.avatar" :size="24" />
@@ -87,7 +110,7 @@ onMounted(() => {
       <el-table-column
         label="第三方 ID"
         prop="provider_user_id"
-        min-width="150"
+        min-width="120"
         show-overflow-tooltip
       >
         <template #default="{ row }">
@@ -97,7 +120,7 @@ onMounted(() => {
       <el-table-column
         label="邮箱"
         prop="email"
-        min-width="160"
+        min-width="150"
         show-overflow-tooltip
       >
         <template #default="{ row }">
@@ -107,6 +130,13 @@ onMounted(() => {
       <el-table-column label="绑定时间" width="170" align="center">
         <template #default="{ row }">
           {{ formatTime(row) }}
+        </template>
+      </el-table-column>
+      <el-table-column label="操作" width="100" align="center" fixed="right">
+        <template #default="{ row }">
+          <el-button link type="primary" @click="openRawJsonDialog(row)">
+            原始数据
+          </el-button>
         </template>
       </el-table-column>
     </el-table>

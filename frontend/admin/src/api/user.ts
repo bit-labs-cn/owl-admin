@@ -14,13 +14,15 @@ export interface ImportUserResult {
 }
 
 export interface UserIdentityItem {
-  id: number;
+  id: number | string;
   user_id: number;
   provider: string;
   provider_user_id: string;
   email?: string;
   nickname?: string;
   avatar?: string;
+  raw_json?: string;
+  createdAt?: string;
   createTime?: string;
   created_at?: string;
 }

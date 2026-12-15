@@ -505,7 +505,7 @@ export function useUserList(tableRef: Ref, treeRef: Ref) {
   function handleIdentities(row) {
     dialogService.open({
       title: `查看 ${row.username} 绑定的第三方`,
-      width: "760px",
+      width: "880px",
       draggable: true,
       alignCenter: true,
       hideFooter: true,

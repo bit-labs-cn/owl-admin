@@ -255,6 +255,11 @@ func (i *UserHandle) GetRoleIdsByUserId(ctx *gin.Context) {
 	router.Success(ctx, ids)
 }
 
+type userIdentityResp struct {
+	model.UserIdentity
+	RawJSON string `json:"raw_json"`
+}
+
 // @Summary		获取用户绑定的第三方身份
 // @Description	查询指定用户已绑定的第三方账号列表
 // @Tags			用户管理
@@ -270,7 +275,14 @@ func (i *UserHandle) GetIdentitiesByUserID(ctx *gin.Context) {
 		router.Fail(ctx, err)
 		return
 	}
-	router.Success(ctx, list)
+	resp := make([]userIdentityResp, 0, len(list))
+	for _, item := range list {
+		resp = append(resp, userIdentityResp{
+			UserIdentity: item,
+			RawJSON:      item.RawJSON,
+		})
+	}
+	router.Success(ctx, resp)
 }
 
 // @Summary		分配菜单/权限给用户
