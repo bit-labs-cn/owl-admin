@@ -26,6 +26,16 @@ export function createMessageColumns(): TableColumnList {
       }
     },
     {
+      label: "接收人",
+      prop: "recipientNames",
+      minWidth: 160,
+      cellRenderer: ({ row }) => {
+        const names = (row as MessageRow).recipientNames ?? [];
+        if (names.length === 0) return <span class="muted">—</span>;
+        return names.join("、");
+      }
+    },
+    {
       label: "接收 / 已读",
       prop: "readCount",
       width: 150,

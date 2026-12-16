@@ -165,4 +165,8 @@ async function reopen(row: InboxRow) {
   margin-right: 12px;
   color: var(--el-text-color-secondary);
 }
+
+.muted {
+  color: var(--el-text-color-secondary);
+}
 </style>

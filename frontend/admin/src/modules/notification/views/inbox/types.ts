@@ -8,6 +8,7 @@ export interface InboxRow {
   content: string;
   link?: string;
   bizKey?: string;
+  recipientNames: string[];
   dueAt?: string;
   readStatus: number;
   readAt?: string;

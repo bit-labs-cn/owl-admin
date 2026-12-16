@@ -6,6 +6,7 @@ export interface MessageRow {
   title: string;
   senderId: string;
   senderName: string;
+  recipientNames: string[];
   recipientCount: number;
   readCount: number;
   unreadCount: number;

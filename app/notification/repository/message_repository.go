@@ -12,21 +12,22 @@ import (
 
 // UserMessageDTO 是给终端用户展示的一条消息/待办视图
 type UserMessageDTO struct {
-	ID         uint       `json:"id,string"`        // 流水记录 ID
-	MessageID  uint       `json:"messageId,string"` // 消息本体 ID
-	Kind       int        `json:"kind"`             // 1通知 2待办
-	TypeCode   string     `json:"typeCode"`         // 消息类型编码
-	TypeName   string     `json:"typeName"`         // 消息类型名称
-	Title      string     `json:"title"`            // 标题
-	Content    string     `json:"content"`          // 正文
-	Link       string     `json:"link"`             // 跳转深链
-	BizKey     string     `json:"bizKey"`           // 业务主键
-	DueAt      *time.Time `json:"dueAt,omitempty"`  // 待办截止时间
-	ReadStatus int        `json:"readStatus"`       // 0未读 1已读
-	ReadAt     *time.Time `json:"readAt,omitempty"` // 阅读时间
-	TodoStatus int        `json:"todoStatus"`       // 0无 1待处理 2已完成 3已过期
-	DoneAt     *time.Time `json:"doneAt,omitempty"` // 完成时间
-	CreatedAt  time.Time  `json:"createdAt"`        // 接收时间
+	ID             uint       `json:"id,string"`               // 流水记录 ID
+	MessageID      uint       `json:"messageId,string"`        // 消息本体 ID
+	Kind           int        `json:"kind"`                    // 1通知 2待办
+	TypeCode       string     `json:"typeCode"`                // 消息类型编码
+	TypeName       string     `json:"typeName"`                // 消息类型名称
+	Title          string     `json:"title"`                   // 标题
+	Content        string     `json:"content"`                 // 正文
+	Link           string     `json:"link"`                    // 跳转深链
+	BizKey         string     `json:"bizKey"`                  // 业务主键
+	RecipientNames []string   `gorm:"-" json:"recipientNames"` // 接收人显示名
+	DueAt          *time.Time `json:"dueAt,omitempty"`         // 待办截止时间
+	ReadStatus     int        `json:"readStatus"`              // 0未读 1已读
+	ReadAt         *time.Time `json:"readAt,omitempty"`        // 阅读时间
+	TodoStatus     int        `json:"todoStatus"`              // 0无 1待处理 2已完成 3已过期
+	DoneAt         *time.Time `json:"doneAt,omitempty"`        // 完成时间
+	CreatedAt      time.Time  `json:"createdAt"`               // 接收时间
 }
 
 type MessageRepositoryInterface interface {
@@ -143,8 +144,26 @@ func (r *MessageRepository) RetrieveUserMessages(ctx context.Context, userID uin
 		Offset((page - 1) * pageSize).
 		Limit(pageSize).
 		Scan(&list).Error
+	if err != nil {
+		return 0, nil, err
+	}
 
-	return total, list, err
+	ids := make([]uint, 0, len(list))
+	for i := range list {
+		ids = append(ids, list[i].MessageID)
+	}
+	names, err := messageRecipientNames(ctx, r.db, ids)
+	if err != nil {
+		return 0, nil, err
+	}
+	for i := range list {
+		list[i].RecipientNames = names[list[i].MessageID]
+		if list[i].RecipientNames == nil {
+			list[i].RecipientNames = []string{}
+		}
+	}
+
+	return total, list, nil
 }
 
 func (r *MessageRepository) UnreadCounts(ctx context.Context, userID uint) (unreadNotice int64, pendingTodo int64, err error) {

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"bit-labs.cn/owl-admin/app/notification/model"
+	"gorm.io/gorm"
 )
 
 // MessageQuery 是管理端消息记录的筛选条件。
@@ -27,6 +28,7 @@ type MessageSummaryDTO struct {
 	Title          string    `json:"title"`
 	SenderID       uint      `json:"senderId,string"`
 	SenderName     string    `json:"senderName"`
+	RecipientNames []string  `gorm:"-" json:"recipientNames"`
 	RecipientCount int64     `json:"recipientCount"`
 	ReadCount      int64     `json:"readCount"`
 	UnreadCount    int64     `json:"unreadCount"`
@@ -103,7 +105,64 @@ func (r *CatalogRepository) ListMessages(ctx context.Context, q MessageQuery) (i
 		Offset((q.Page - 1) * q.PageSize).
 		Limit(q.PageSize).
 		Scan(&list).Error
-	return total, list, err
+	if err != nil {
+		return 0, nil, err
+	}
+	ids := make([]uint, 0, len(list))
+	for i := range list {
+		ids = append(ids, list[i].ID)
+	}
+	names, err := messageRecipientNames(ctx, r.db, ids)
+	if err != nil {
+		return 0, nil, err
+	}
+	for i := range list {
+		list[i].RecipientNames = names[list[i].ID]
+		if list[i].RecipientNames == nil {
+			list[i].RecipientNames = []string{}
+		}
+	}
+	return total, list, nil
+}
+
+// messageRecipientNames 按消息批量查询接收人显示名，保持接收记录顺序并去重。
+// 单独查 notification_recipient 让数据范围插件同样作用于接收人。
+func messageRecipientNames(ctx context.Context, db *gorm.DB, ids []uint) (map[uint][]string, error) {
+	if len(ids) == 0 {
+		return map[uint][]string{}, nil
+	}
+	var rows []struct {
+		MessageID uint   `gorm:"column:message_id"`
+		UserID    uint   `gorm:"column:user_id"`
+		UserName  string `gorm:"column:user_name"`
+	}
+	err := db.WithContext(ctx).Table("notification_recipient r").
+		Joins("LEFT JOIN admin_user u ON u.id = r.user_id AND u.deleted_at IS NULL").
+		Where("r.message_id IN ? AND r.deleted_at IS NULL", ids).
+		Select("r.message_id, r.user_id, COALESCE(NULLIF(u.nickname, ''), u.username, '') as user_name").
+		Order("r.id asc").
+		Scan(&rows).Error
+	if err != nil {
+		return nil, err
+	}
+
+	names := make(map[uint][]string, len(ids))
+	seen := make(map[uint]map[uint]struct{}, len(ids))
+	for _, row := range rows {
+		if seen[row.MessageID] == nil {
+			seen[row.MessageID] = make(map[uint]struct{}, 1)
+		}
+		if _, ok := seen[row.MessageID][row.UserID]; ok {
+			continue
+		}
+		seen[row.MessageID][row.UserID] = struct{}{}
+		name := row.UserName
+		if name == "" {
+			name = fmt.Sprintf("未知用户(%d)", row.UserID)
+		}
+		names[row.MessageID] = append(names[row.MessageID], name)
+	}
+	return names, nil
 }
 
 // FindMessageSummary 查询单条消息的概要。数据范围由插件在 notification_message 上过滤。
@@ -120,6 +179,14 @@ func (r *CatalogRepository) FindMessageSummary(ctx context.Context, id uint) (*M
 	}
 	if row.ID == 0 {
 		return nil, nil
+	}
+	names, err := messageRecipientNames(ctx, r.db, []uint{row.ID})
+	if err != nil {
+		return nil, err
+	}
+	row.RecipientNames = names[row.ID]
+	if row.RecipientNames == nil {
+		row.RecipientNames = []string{}
 	}
 	return &row, nil
 }

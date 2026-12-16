@@ -25,6 +25,16 @@ export function createInboxColumns(): TableColumnList {
       )
     },
     {
+      label: "接收人",
+      prop: "recipientNames",
+      minWidth: 160,
+      cellRenderer: ({ row }) => {
+        const names = (row as InboxRow).recipientNames ?? [];
+        if (names.length === 0) return <span class="muted">—</span>;
+        return names.join("、");
+      }
+    },
+    {
       label: "阅读状态",
       prop: "readStatus",
       width: 100,
