@@ -85,6 +85,7 @@ func InitAPI(app foundation.Application, appName string) {
 			r := router.NewRouteInfoBuilder(appName, send, gv1, router.MenuOption{ComponentName: "NotifySend", Path: "/system/notify/send/index", Icon: "ep:position"})
 			r.Get("/notify/recipient-options", router.AccessAuthenticated, send.Recipients).Name("收件人选项").Build()
 			r.Get("/notify/audience-options", router.AccessAuthenticated, send.Audience).Name("受众选项").Build()
+			r.Get("/notify/channel-capabilities", router.AccessAuthenticated, send.ChannelCapabilities).Name("通知渠道状态").Build()
 			r.Post("/notify/audience-estimate", router.AccessAuthenticated, send.EstimateAudience).Name("接收人预估").Build()
 			r.Post("/notify/messages", router.AccessAuthorized, send.Send).Name("发送通知").Build()
 			r.Get("/notify/type-options", router.AccessAuthenticated, notifyType.Options).Name("消息类型选项").Build()

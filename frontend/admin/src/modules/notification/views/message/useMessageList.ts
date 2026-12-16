@@ -1,7 +1,7 @@
 import { onMounted, reactive, ref } from "vue";
 import type { PaginationProps } from "@pureadmin/table";
 import { messageAPI, typeAPI } from "../../api/notify";
-import { applyPage } from "../../format";
+import { applyPageResult, useLatestRequest, usePaginationHandlers } from "../../../../views/latestRequest";
 import type { MessageDetail, MessageRow } from "./types";
 
 export function useMessageList() {
@@ -24,20 +24,20 @@ export function useMessageList() {
     }
   }
 
+  const runSearch = useLatestRequest(loading);
   async function onSearch() {
-    loading.value = true;
-    try {
-      const res = await messageAPI.getList({
-        page: pagination.currentPage,
-        pageSize: pagination.pageSize,
-        title: form.title || undefined,
-        typeCode: form.typeCode || undefined
-      });
-      dataList.value = (res?.data?.list ?? []) as MessageRow[];
-      applyPage(pagination, res);
-    } finally {
-      loading.value = false;
-    }
+    await runSearch(
+      () =>
+        messageAPI.getList({
+          page: pagination.currentPage,
+          pageSize: pagination.pageSize,
+          title: form.title || undefined,
+          typeCode: form.typeCode || undefined
+        }),
+      res => {
+        applyPageResult(pagination, res as any, dataList);
+      }
+    );
   }
 
   async function loadDetail(row: MessageRow) {
@@ -53,16 +53,7 @@ export function useMessageList() {
     onSearch();
   }
 
-  function handleSizeChange(val: number) {
-    pagination.pageSize = val;
-    pagination.currentPage = 1;
-    onSearch();
-  }
-
-  function handleCurrentChange(val: number) {
-    pagination.currentPage = val;
-    onSearch();
-  }
+  const { handleSizeChange, handleCurrentChange } = usePaginationHandlers(pagination, onSearch);
 
   onMounted(() => {
     loadTypes();

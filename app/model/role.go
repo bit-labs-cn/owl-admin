@@ -1,6 +1,7 @@
 package model
 
 import (
+	"bit-labs.cn/owl-admin/app/tenant"
 	"bit-labs.cn/owl/provider/db"
 	"gorm.io/gorm/schema"
 )
@@ -44,6 +45,7 @@ func DataScopeLabel(scope int) string {
 
 type Role struct {
 	db.BaseModel
+	tenant.Owned
 	Status    int    `gorm:"comment:角色状态" json:"status"`
 	Name      string `gorm:"comment:角色名称;type:string;size:128" json:"name"`
 	Code      string `gorm:"comment:角色编码;type:string;size:64" json:"code"`
@@ -71,6 +73,7 @@ func (i *Role) Disable() {
 
 // RoleMenu 用户和角色的菜单
 type RoleMenu struct {
+	tenant.Owned
 	RoleID uint   `json:"roleID" gorm:"comment:角色id;index"`
 	MenuID string `json:"menuID" gorm:"comment:菜单id;index"`
 }
@@ -81,6 +84,7 @@ func (i *RoleMenu) TableName() string {
 
 // RoleDept 角色自定义数据范围勾选的部门。只记录勾选的部门，不自动包含下级。
 type RoleDept struct {
+	tenant.Owned
 	RoleID uint `json:"roleID,string" gorm:"comment:角色id;uniqueIndex:uk_role_dept"`
 	DeptID uint `json:"deptID,string" gorm:"comment:部门id;uniqueIndex:uk_role_dept"`
 }

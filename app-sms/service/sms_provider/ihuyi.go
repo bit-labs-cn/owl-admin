@@ -68,8 +68,8 @@ func (p *IhuyiProvider) Send(ctx context.Context, req *SendRequest) (*SendResult
 
 	body, _ := io.ReadAll(resp.Body)
 	var result struct {
-		Code int    `json:"code"`
-		Msg  string `json:"msg"`
+		Code  int    `json:"code"`
+		Msg   string `json:"msg"`
 		SMSID string `json:"smsid"`
 	}
 	if err := json.Unmarshal(body, &result); err != nil {

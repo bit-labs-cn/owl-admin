@@ -130,7 +130,7 @@ func (r *AnnouncementRepository) Dismiss(ctx context.Context, announcementID, us
 		ReadAt:         &now,
 	}
 	return r.db.WithContext(ctx).Clauses(clause.OnConflict{
-		Columns:   []clause.Column{{Name: "announcement_id"}, {Name: "user_id"}},
+		Columns:   []clause.Column{{Name: "tenant_id"}, {Name: "announcement_id"}, {Name: "user_id"}},
 		DoUpdates: clause.Assignments(map[string]any{"is_dismissed": 1, "read_at": &now}),
 	}).Create(&state).Error
 }

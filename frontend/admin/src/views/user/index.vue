@@ -115,7 +115,8 @@ const columns = computed(() =>
             class="!w-[180px]"
           >
             <el-option label="已开启" value="1" />
-            <el-option label="已关闭" value="0" />
+            <el-option label="已关闭" value="2" />
+            <el-option label="待审核" value="3" />
           </el-select>
         </el-form-item>
         <el-form-item label="来源：" prop="source">
@@ -192,7 +193,7 @@ const columns = computed(() =>
               <el-button type="success" text @click="onBatchChangeStatus(1)">
                 批量启用
               </el-button>
-              <el-button type="warning" text @click="onBatchChangeStatus(0)">
+              <el-button type="warning" text @click="onBatchChangeStatus(2)">
                 批量停用
               </el-button>
             </Perms>

@@ -18,21 +18,24 @@ type StatusItem struct {
 
 // DashboardData 看板数据
 type DashboardData struct {
-	TotalToday       int64                     `json:"totalToday"`
-	SentToday        int64                     `json:"sentToday"`
-	FailedToday      int64                     `json:"failedToday"`
-	DeliveredToday   int64                     `json:"deliveredToday"`
-	SuccessToday     int64                     `json:"successToday"`
-	CostToday        float64                   `json:"costToday"`
-	SuccessRateToday float64                   `json:"successRateToday"`
-	MonthTotal       int64                     `json:"monthTotal"`
-	MonthSuccess     int64                     `json:"monthSuccess"`
-	MonthFailed      int64                     `json:"monthFailed"`
-	MonthCost        float64                   `json:"monthCost"`
-	Providers        []string                  `json:"providers"`
-	DailyStats       []repository.DailyStat    `json:"dailyStats"`
-	ProviderStats    []repository.ProviderStat `json:"providerStats"`
-	StatusToday      []StatusItem              `json:"statusToday"`
+	TotalToday               int64                     `json:"totalToday"`
+	SentToday                int64                     `json:"sentToday"`
+	FailedToday              int64                     `json:"failedToday"`
+	DeliveredToday           int64                     `json:"deliveredToday"`
+	SuccessToday             int64                     `json:"successToday"`
+	CostToday                float64                   `json:"costToday"`
+	SuccessRateToday         float64                   `json:"successRateToday"`
+	MonthTotal               int64                     `json:"monthTotal"`
+	MonthSuccess             int64                     `json:"monthSuccess"`
+	MonthFailed              int64                     `json:"monthFailed"`
+	MonthCost                float64                   `json:"monthCost"`
+	Providers                []string                  `json:"providers"`
+	DailyStats               []repository.DailyStat    `json:"dailyStats"`
+	ProviderStats            []repository.ProviderStat `json:"providerStats"`
+	StatusToday              []StatusItem              `json:"statusToday"`
+	DailyStatsUnavailable    bool                      `json:"dailyStatsUnavailable,omitempty"`
+	ProviderStatsUnavailable bool                      `json:"providerStatsUnavailable,omitempty"`
+	Warnings                 []string                  `json:"warnings,omitempty"`
 }
 
 type DashboardService struct {
@@ -54,39 +57,55 @@ func (s *DashboardService) Get(ctx context.Context) (*DashboardData, error) {
 	monthStart := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, now.Location())
 
 	repo := s.messageRepo.WithContext(ctx)
-	data := &DashboardData{}
+	todayAgg, err := repo.AggregateByDateRange(today, tomorrow)
+	if err != nil {
+		return nil, err
+	}
+	monthAgg, err := repo.AggregateByDateRange(monthStart, tomorrow)
+	if err != nil {
+		return nil, err
+	}
 
-	data.TotalToday, _ = repo.CountByDateRange(today, tomorrow)
-	data.SentToday, _ = repo.CountByStatusAndDateRange(model.MessageStatusSent, today, tomorrow)
-	data.FailedToday, _ = repo.CountByStatusAndDateRange(model.MessageStatusFailed, today, tomorrow)
-	data.DeliveredToday, _ = repo.CountByStatusAndDateRange(model.MessageStatusDelivered, today, tomorrow)
-	data.SuccessToday = data.SentToday + data.DeliveredToday
-	data.CostToday, _ = repo.SumCostByDateRange(today, tomorrow)
+	data := &DashboardData{
+		TotalToday:     todayAgg.Total,
+		SentToday:      todayAgg.Sent,
+		FailedToday:    todayAgg.Failed,
+		DeliveredToday: todayAgg.Delivered,
+		SuccessToday:   todayAgg.Sent + todayAgg.Delivered,
+		CostToday:      todayAgg.Cost,
+		MonthTotal:     monthAgg.Total,
+		MonthSuccess:   monthAgg.Sent + monthAgg.Delivered,
+		MonthFailed:    monthAgg.Failed,
+		MonthCost:      monthAgg.Cost,
+		Providers:      sms_provider.All(),
+		StatusToday: []StatusItem{
+			{Status: model.MessageStatusDelivered, Label: "已送达", Count: todayAgg.Delivered},
+			{Status: model.MessageStatusSent, Label: "已发送", Count: todayAgg.Sent},
+			{Status: model.MessageStatusFailed, Label: "失败", Count: todayAgg.Failed},
+			{Status: model.MessageStatusSending, Label: "发送中", Count: todayAgg.Sending},
+			{Status: model.MessageStatusPending, Label: "待发送", Count: todayAgg.Pending},
+		},
+	}
 	if data.TotalToday > 0 {
 		data.SuccessRateToday = float64(data.SuccessToday) / float64(data.TotalToday) * 100
 	}
 
-	pendingToday, _ := repo.CountByStatusAndDateRange(model.MessageStatusPending, today, tomorrow)
-	sendingToday, _ := repo.CountByStatusAndDateRange(model.MessageStatusSending, today, tomorrow)
-	data.StatusToday = []StatusItem{
-		{Status: model.MessageStatusDelivered, Label: "已送达", Count: data.DeliveredToday},
-		{Status: model.MessageStatusSent, Label: "已发送", Count: data.SentToday},
-		{Status: model.MessageStatusFailed, Label: "失败", Count: data.FailedToday},
-		{Status: model.MessageStatusSending, Label: "发送中", Count: sendingToday},
-		{Status: model.MessageStatusPending, Label: "待发送", Count: pendingToday},
+	dailyStats, err := repo.DailyStats(14)
+	if err != nil {
+		data.DailyStatsUnavailable = true
+		data.Warnings = append(data.Warnings, "近 14 天趋势数据暂不可用")
+	} else {
+		data.DailyStats = dailyStats
 	}
 
-	data.MonthTotal, _ = repo.CountByDateRange(monthStart, tomorrow)
-	monthSent, _ := repo.CountByStatusAndDateRange(model.MessageStatusSent, monthStart, tomorrow)
-	monthDelivered, _ := repo.CountByStatusAndDateRange(model.MessageStatusDelivered, monthStart, tomorrow)
-	data.MonthSuccess = monthSent + monthDelivered
-	data.MonthFailed, _ = repo.CountByStatusAndDateRange(model.MessageStatusFailed, monthStart, tomorrow)
-	data.MonthCost, _ = repo.SumCostByDateRange(monthStart, tomorrow)
-
-	data.Providers = sms_provider.All()
-	data.DailyStats, _ = repo.DailyStats(14)
 	thirtyDaysAgo := now.AddDate(0, 0, -30)
-	data.ProviderStats, _ = repo.ProviderStats(thirtyDaysAgo, now)
+	providerStats, err := repo.ProviderStats(thirtyDaysAgo, now)
+	if err != nil {
+		data.ProviderStatsUnavailable = true
+		data.Warnings = append(data.Warnings, "近 30 天服务商分布暂不可用")
+	} else {
+		data.ProviderStats = providerStats
+	}
 
 	return data, nil
 }

@@ -50,7 +50,7 @@ func setupUserImportDB(t *testing.T) *gorm.DB {
 	if err != nil {
 		t.Fatalf("open sqlite: %v", err)
 	}
-	if err := gdb.AutoMigrate(&model.User{}, &model.UserIdentity{}, &model.Role{}, &model.Dept{}, &model.UserGroup{}, &model.Menu{}, &eventProvider.OutboxEvent{}); err != nil {
+	if err := gdb.AutoMigrate(&model.User{}, &model.UserIdentity{}, &model.Role{}, &model.Dept{}, &model.UserGroup{}, &model.Menu{}, &model.UserRole{}, &model.UserDept{}, &model.UserGroupUser{}, &eventProvider.OutboxEvent{}); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
 	return gdb
@@ -153,8 +153,12 @@ func TestParseUserImportRowsAndEnums(t *testing.T) {
 		t.Fatalf("sex default => %d", sex)
 	}
 	status, ok := parseImportStatus("停用")
-	if !ok || status != 0 {
+	if !ok || status != 2 {
 		t.Fatalf("status disable => %d", status)
+	}
+	status, ok = parseImportStatus("待审核")
+	if !ok || status != model.UserStatusPending {
+		t.Fatalf("status pending => %d", status)
 	}
 	status, ok = parseImportStatus("")
 	if !ok || status != 1 {

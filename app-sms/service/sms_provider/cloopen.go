@@ -47,10 +47,10 @@ func (p *CloopenProvider) Send(ctx context.Context, req *SendRequest) (*SendResu
 	tplParamsJSON, _ := json.Marshal(tplParams)
 
 	payload := map[string]interface{}{
-		"to":            req.Phone,
-		"templateId":    req.TemplateCode,
-		"appId":         cfg.AppID,
-		"datas":         string(tplParamsJSON),
+		"to":         req.Phone,
+		"templateId": req.TemplateCode,
+		"appId":      cfg.AppID,
+		"datas":      string(tplParamsJSON),
 	}
 	payloadBytes, _ := json.Marshal(payload)
 
@@ -71,8 +71,8 @@ func (p *CloopenProvider) Send(ctx context.Context, req *SendRequest) (*SendResu
 
 	body, _ := io.ReadAll(resp.Body)
 	var result struct {
-		StatusCode string `json:"statusCode"`
-		StatusMsg  string `json:"statusMsg"`
+		StatusCode    string `json:"statusCode"`
+		StatusMsg     string `json:"statusMsg"`
 		SMSMessageSid string `json:"SMSMessageSid"`
 	}
 	if err := json.Unmarshal(body, &result); err != nil {

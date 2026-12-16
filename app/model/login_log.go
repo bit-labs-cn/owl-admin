@@ -1,8 +1,13 @@
 package model
 
-import "time"
+import (
+	"time"
+
+	"bit-labs.cn/owl-admin/app/tenant"
+)
 
 type LoginLog struct {
+	tenant.Owned
 	Id        int        `json:"id,string" gorm:"primaryKey"`
 	Ip        string     `json:"ip" gorm:"column:ip"`
 	LoginTime string     `json:"loginTime" gorm:"column:login_time;type:string;size:19"`

@@ -6,6 +6,7 @@ import (
 
 	"bit-labs.cn/owl-admin/app/model"
 	"bit-labs.cn/owl-admin/app/service"
+	"bit-labs.cn/owl-admin/app/tenant"
 	errContract "bit-labs.cn/owl/contract/errors"
 	"bit-labs.cn/owl/provider/db"
 	"bit-labs.cn/owl/provider/router"
@@ -319,12 +320,18 @@ func (i *UserHandle) AssignMenuToUser(ctx *gin.Context) {
 // @Router			/api/v1/users/me/menus [GET]
 func (i *UserHandle) GetMyMenus(ctx *gin.Context) {
 	app := strings.Join(ctx.QueryArray("app"), ",")
-	user, _ := ctx.Get("user")
+	value, _ := ctx.Get("user")
+	current := value.(*model.User)
 	var menus []*router.Menu
-	if user.(*model.User).IsSuperAdmin {
+	switch {
+	case current.IsSuperAdmin && current.TenantID == "":
+		menus = tenant.FilterMenusForPlatformMode(i.menuRepo.GetMenuWithoutBtn())
+	case current.IsSuperAdmin:
 		menus = i.menuRepo.GetMenuWithoutBtn()
-	} else {
-		menus = i.userSvc.GetUserMenus(ctx.Request.Context(), user.(*model.User).ID)
+	case current.IsTenantAdmin:
+		menus = tenant.FilterMenusForTenant(i.menuRepo.GetMenuWithoutBtn(), false)
+	default:
+		menus = i.userSvc.GetUserMenus(ctx.Request.Context(), current.ID, false)
 	}
 	router.Success(ctx, router.FilterMenusBySubApp(menus, app))
 }
@@ -339,7 +346,7 @@ func (i *UserHandle) GetMyPermissions(ctx *gin.Context) {
 	user, _ := ctx.Get("user")
 	u := user.(*model.User)
 
-	permissions, err := i.userSvc.GetMyPermissions(ctx.Request.Context(), u.ID, u.IsSuperAdmin)
+	permissions, err := i.userSvc.GetMyPermissions(ctx.Request.Context(), u.ID, u.IsSuperAdmin, u.IsTenantAdmin)
 	if err != nil {
 		router.Fail(ctx, err)
 		return
@@ -366,7 +373,11 @@ func (i *UserHandle) ChangePassword(ctx *gin.Context) {
 	uVal, _ := ctx.Get("user")
 	user := uVal.(*model.User)
 	req.UserID = user.ID
-	if err := i.userSvc.ChangeUserPassword(ctx.Request.Context(), &req); err != nil {
+	reqCtx := ctx.Request.Context()
+	if user.IsSuperAdmin || user.IsDelegatedAdmin {
+		reqCtx = tenant.WithGlobalUser(reqCtx)
+	}
+	if err := i.userSvc.ChangeUserPassword(reqCtx, &req); err != nil {
 		router.Fail(ctx, err)
 		return
 	}
@@ -587,6 +598,62 @@ func (i *UserHandle) VerifyMFA(ctx *gin.Context) {
 	router.Success(ctx, login)
 }
 
+func (i *UserHandle) SelectTenant(ctx *gin.Context) {
+	var req service.SelectTenantReq
+	if err := ctx.ShouldBindJSON(&req); err != nil {
+		router.Fail(ctx, err)
+		return
+	}
+	login, err := i.userSvc.SelectLoginTenant(ctx.Request.Context(), &req)
+	if err != nil {
+		router.Fail(ctx, err)
+		return
+	}
+	i.attachSSOSession(ctx, login)
+	router.Success(ctx, login)
+}
+
+func (i *UserHandle) GetMyTenants(ctx *gin.Context) {
+	value, _ := ctx.Get("user")
+	current := value.(*model.User)
+	resp, err := i.userSvc.GetMyTenants(ctx.Request.Context(), current.ID)
+	if err != nil {
+		router.Fail(ctx, err)
+		return
+	}
+	router.Success(ctx, resp)
+}
+
+func (i *UserHandle) SwitchTenant(ctx *gin.Context) {
+	value, _ := ctx.Get("user")
+	current := value.(*model.User)
+	var req service.SwitchTenantReq
+	if err := ctx.ShouldBindJSON(&req); err != nil {
+		router.Fail(ctx, err)
+		return
+	}
+	login, err := i.userSvc.SwitchTenant(ctx.Request.Context(), current.ID, &req)
+	if err != nil {
+		router.Fail(ctx, err)
+		return
+	}
+	i.attachSSOSession(ctx, login)
+	router.Success(ctx, login)
+}
+
+func (i *UserHandle) AddMember(ctx *gin.Context) {
+	var req service.AddTenantMemberReq
+	if err := ctx.ShouldBindJSON(&req); err != nil {
+		router.Fail(ctx, err)
+		return
+	}
+	if err := i.userSvc.AddMemberToCurrentTenant(ctx.Request.Context(), &req); err != nil {
+		router.Fail(ctx, err)
+		return
+	}
+	router.Success(ctx, nil)
+}
+
 func (i *UserHandle) BeginMFA(ctx *gin.Context) {
 	value, _ := ctx.Get("user")
 	current := value.(*model.User)
@@ -655,11 +722,18 @@ func (i *UserHandle) attachSSOSession(ctx *gin.Context, login *service.LoginResp
 func (i *UserHandle) Me(ctx *gin.Context) {
 	value, _ := ctx.Get("user")
 	current := value.(*model.User)
-	user, err := i.userSvc.GetMe(ctx.Request.Context(), current.ID)
+	reqCtx := ctx.Request.Context()
+	if current.IsSuperAdmin || current.IsDelegatedAdmin {
+		reqCtx = tenant.WithGlobalUser(reqCtx)
+	}
+	user, err := i.userSvc.GetMe(reqCtx, current.ID)
 	if err != nil {
 		router.Fail(ctx, err)
 		return
 	}
+	user.TenantID = current.TenantID
+	user.IsTenantAdmin = current.IsTenantAdmin
+	user.IsDelegatedAdmin = current.IsDelegatedAdmin
 	router.Success(ctx, user)
 }
 
@@ -675,7 +749,7 @@ func (i *UserHandle) UpdateMe(ctx *gin.Context) {
 	value, _ := ctx.Get("user")
 	current := value.(*model.User)
 	if current.IsSuperAdmin || current.ID == 0 {
-		router.Fail(ctx, errContract.NewBizError("SUPER_ADMIN_IMMUTABLE", "内置超管不支持修改个人资料"))
+		router.Fail(ctx, errContract.NewBizError("SUPER_ADMIN_IMMUTABLE", "内置平台管理员不支持修改个人资料"))
 		return
 	}
 	var req service.UpdateMyProfileReq
@@ -684,7 +758,11 @@ func (i *UserHandle) UpdateMe(ctx *gin.Context) {
 		return
 	}
 	req.UserID = current.ID
-	user, err := i.userSvc.UpdateMyProfile(ctx.Request.Context(), &req)
+	reqCtx := ctx.Request.Context()
+	if current.IsDelegatedAdmin {
+		reqCtx = tenant.WithGlobalUser(reqCtx)
+	}
+	user, err := i.userSvc.UpdateMyProfile(reqCtx, &req)
 	if err != nil {
 		router.Fail(ctx, err)
 		return
@@ -704,7 +782,7 @@ func (i *UserHandle) ChangeMyAvatar(ctx *gin.Context) {
 	value, _ := ctx.Get("user")
 	current := value.(*model.User)
 	if current.IsSuperAdmin || current.ID == 0 {
-		router.Fail(ctx, errContract.NewBizError("SUPER_ADMIN_IMMUTABLE", "内置超管不支持修改头像"))
+		router.Fail(ctx, errContract.NewBizError("SUPER_ADMIN_IMMUTABLE", "内置平台管理员不支持修改头像"))
 		return
 	}
 	var req service.ChangeAvatarReq
@@ -713,7 +791,11 @@ func (i *UserHandle) ChangeMyAvatar(ctx *gin.Context) {
 		return
 	}
 	req.UserID = current.ID
-	if err := i.userSvc.ChangeUserAvatar(ctx.Request.Context(), &req); err != nil {
+	reqCtx := ctx.Request.Context()
+	if current.IsDelegatedAdmin {
+		reqCtx = tenant.WithGlobalUser(reqCtx)
+	}
+	if err := i.userSvc.ChangeUserAvatar(reqCtx, &req); err != nil {
 		router.Fail(ctx, err)
 		return
 	}

@@ -8,7 +8,9 @@ import (
 	"time"
 )
 
-type WebhookHandle struct{ msgRepo repository.MessageRepositoryInterface }
+type WebhookHandle struct {
+	msgRepo repository.MessageRepositoryInterface
+}
 
 var _ router.Handler = (*WebhookHandle)(nil)
 

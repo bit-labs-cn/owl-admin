@@ -1,6 +1,7 @@
 import { reactive, ref, onMounted, toRaw } from "vue";
 import type { PaginationProps } from "@pureadmin/table";
 import { legalAPI } from "@bit-labs.cn/owl-admin-ui/api/legal";
+import { applyPageResult, useLatestRequest, usePaginationHandlers } from "../latestRequest";
 import type { LegalEventRow, LegalOption } from "./types";
 
 export function useEventList() {
@@ -26,21 +27,14 @@ export function useEventList() {
     scenes.value = Array.isArray(sceneRes.data) ? sceneRes.data : [];
   }
 
+  const runSearch = useLatestRequest(loading);
   async function onSearch() {
-    loading.value = true;
     const payload: Record<string, unknown> = { ...toRaw(form) };
     payload.page = pagination.currentPage;
     payload.pageSize = pagination.pageSize;
-    try {
-      const res = await legalAPI.getEvents(payload);
-      dataList.value = res.data?.list ?? [];
-      // 分页字段在响应根上（router.PageSuccess），不在 data 里
-      pagination.total = res.total ?? 0;
-      pagination.pageSize = res.pageSize ?? pagination.pageSize;
-      pagination.currentPage = res.currentPage ?? pagination.currentPage;
-    } finally {
-      loading.value = false;
-    }
+    await runSearch(() => legalAPI.getEvents(payload), res => {
+      applyPageResult(pagination, res as any, dataList);
+    });
   }
 
   function resetForm(formEl) {
@@ -50,16 +44,7 @@ export function useEventList() {
     onSearch();
   }
 
-  function handleSizeChange(val: number) {
-    pagination.pageSize = val;
-    pagination.currentPage = 1;
-    onSearch();
-  }
-
-  function handleCurrentChange(val: number) {
-    pagination.currentPage = val;
-    onSearch();
-  }
+  const { handleSizeChange, handleCurrentChange } = usePaginationHandlers(pagination, onSearch);
 
   onMounted(() => {
     loadOptions();

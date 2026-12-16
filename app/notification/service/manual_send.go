@@ -67,27 +67,62 @@ func (s *NotificationService) resolveKind(ctx context.Context, kind int, typeCod
 	return model.KindNotice, nil
 }
 
+// toScheduleInput 将人工发送参数转为定时发送任务参数，避免字段复制漂移。
+func (in ManualSendInput) toScheduleInput() ScheduleInput {
+	return ScheduleInput{
+		Kind:               in.Kind,
+		TypeCode:           in.TypeCode,
+		Title:              in.Title,
+		Content:            in.Content,
+		Link:               in.Link,
+		Channels:           in.Channels,
+		UserIDs:            in.UserIDs,
+		RoleIDs:            in.RoleIDs,
+		DeptIDs:            in.DeptIDs,
+		GroupIDs:           in.GroupIDs,
+		IncludeDeptChild:   in.IncludeDeptChild,
+		ExternalRecipients: in.ExternalRecipients,
+		DueAt:              in.DueAt,
+		PlanAt:             *in.PlanAt,
+		SenderID:           in.SenderID,
+	}
+}
+
+// validateComposeSpec 统一校验人工发送和定时发送共享的正文与渠道字段。
+func (s *NotificationService) validateComposeSpec(
+	ctx context.Context,
+	kind int,
+	typeCode string,
+	title string,
+	channels []string,
+	dueAt *time.Time,
+) (resolvedKind int, cleanTypeCode string, cleanTitle string, cleanChannels []string, err error) {
+	cleanTypeCode = strings.TrimSpace(typeCode)
+	resolvedKind, err = s.resolveKind(ctx, kind, cleanTypeCode)
+	if err != nil {
+		return 0, "", "", nil, err
+	}
+	cleanTitle = strings.TrimSpace(title)
+	if cleanTitle == "" {
+		return 0, "", "", nil, Invalid("请填写标题")
+	}
+	cleanChannels = normalizeChannels(channels)
+	for _, channel := range cleanChannels {
+		if !knownChannel(channel) {
+			return 0, "", "", nil, Invalid("渠道无效")
+		}
+	}
+	if resolvedKind == model.KindTodo && dueAt == nil {
+		return 0, "", "", nil, Invalid("待办需要填写截止时间")
+	}
+	return resolvedKind, cleanTypeCode, cleanTitle, cleanChannels, nil
+}
+
 // ManualSend 校验并发送一条人工消息，复用业务通道的同一条发送管线。
 // 传了 PlanAt 时不立即发送，而是登记一条定时任务并返回它。
 func (s *NotificationService) ManualSend(ctx context.Context, in ManualSendInput) (*model.NotifySchedule, error) {
 	if in.PlanAt != nil {
-		return s.CreateSchedule(ctx, ScheduleInput{
-			Kind:               in.Kind,
-			TypeCode:           in.TypeCode,
-			Title:              in.Title,
-			Content:            in.Content,
-			Link:               in.Link,
-			Channels:           in.Channels,
-			UserIDs:            in.UserIDs,
-			RoleIDs:            in.RoleIDs,
-			DeptIDs:            in.DeptIDs,
-			GroupIDs:           in.GroupIDs,
-			IncludeDeptChild:   in.IncludeDeptChild,
-			ExternalRecipients: in.ExternalRecipients,
-			DueAt:              in.DueAt,
-			PlanAt:             *in.PlanAt,
-			SenderID:           in.SenderID,
-		})
+		return s.CreateSchedule(ctx, in.toScheduleInput())
 	}
 
 	userIDs, err := s.catalog.ResolveAudience(ctx, repository.AudienceSelection{
@@ -111,29 +146,15 @@ func (s *NotificationService) ManualSend(ctx context.Context, in ManualSendInput
 		return nil, err
 	}
 
-	typeCode := strings.TrimSpace(in.TypeCode)
-	kind, err := s.resolveKind(ctx, in.Kind, typeCode)
+	kind, typeCode, title, channels, err := s.validateComposeSpec(ctx, in.Kind, in.TypeCode, in.Title, in.Channels, in.DueAt)
 	if err != nil {
 		return nil, err
-	}
-	if strings.TrimSpace(in.Title) == "" {
-		return nil, Invalid("请填写标题")
-	}
-
-	channels := normalizeChannels(in.Channels)
-	for _, channel := range channels {
-		if !knownChannel(channel) {
-			return nil, Invalid("渠道无效")
-		}
-	}
-	if kind == model.KindTodo && in.DueAt == nil {
-		return nil, Invalid("待办需要填写截止时间")
 	}
 
 	return nil, s.SendDirect(ctx, &contract.DirectMessage{
 		Kind:               kind,
 		TypeCode:           typeCode,
-		Title:              strings.TrimSpace(in.Title),
+		Title:              title,
 		Content:            in.Content,
 		Link:               strings.TrimSpace(in.Link),
 		DueAt:              in.DueAt,

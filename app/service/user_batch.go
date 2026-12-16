@@ -4,10 +4,9 @@ import (
 	"context"
 
 	"bit-labs.cn/owl-admin/app/event"
-	"bit-labs.cn/owl-admin/app/model"
+	"bit-labs.cn/owl-admin/app/repository"
 	errContract "bit-labs.cn/owl/contract/errors"
 	contractEvent "bit-labs.cn/owl/contract/event"
-	"bit-labs.cn/owl/provider/db"
 	"github.com/spf13/cast"
 	"gorm.io/gorm"
 )
@@ -35,7 +34,7 @@ type BatchUserIDsReq struct {
 // BatchChangeUserStatusReq 批量修改用户状态
 type BatchChangeUserStatusReq struct {
 	BatchUserIDsReq
-	Status int `json:"status" validate:"oneof=0 1" label:"状态"`
+	Status int `json:"status" validate:"oneof=1 2" label:"状态"`
 }
 
 // BatchAssignUserRolesReq 批量分配角色（覆盖原有角色）
@@ -91,6 +90,9 @@ func (i *UserService) BatchDeleteUsers(ctx context.Context, req *BatchUserIDsReq
 	if err := i.ensureUsersNotSuperAdmin(ctx, ids...); err != nil {
 		return err
 	}
+	if err := i.ensureUsersNotTenantAdmin(ctx, ids...); err != nil {
+		return err
+	}
 
 	l := i.locker.New()
 	if err := l.Lock("user:batch-delete"); err != nil {
@@ -116,6 +118,9 @@ func (i *UserService) BatchChangeUserStatus(ctx context.Context, req *BatchChang
 		return err
 	}
 	if err := i.ensureUsersNotSuperAdmin(ctx, ids...); err != nil {
+		return err
+	}
+	if err := i.ensureUsersNotTenantAdmin(ctx, ids...); err != nil {
 		return err
 	}
 
@@ -144,48 +149,57 @@ func (i *UserService) BatchAssignUserRoles(ctx context.Context, req *BatchAssign
 	}
 	defer l.Unlock()
 
-	roles := db.GetModelsByIDs[model.Role](req.RoleIDs)
-	roleIDs := make([]string, 0, len(roles))
-	for _, role := range roles {
-		roleIDs = append(roleIDs, cast.ToString(role.ID))
-	}
+	roleUintIDs, roleStrIDs := normalizeBatchRoleIDs(req.RoleIDs)
 
-	// 目标用户由插件过滤，查不到就是不可见。
-	users := make([]*model.User, 0, len(ids))
-	for _, id := range ids {
-		user, err := i.userRepo.WithContext(ctx).FindById(id)
-		if err != nil {
-			return visibleUserError(err)
-		}
-		user.SetRoles(roles)
-		users = append(users, user)
-	}
-
-	if err := i.userRepo.WithContext(ctx).SaveBatch(users); err != nil {
-		return err
-	}
-
-	events := make([]*contractEvent.Event, 0, len(users))
-	for _, user := range users {
-		assignEvt, err := contractEvent.NewEvent(event.AssignRoleToUser, &AssignRoleToUser{
-			UserID:  user.ID,
-			RoleIDs: roleIDs,
-		}, contractEvent.WithPriority(contractEvent.PriorityHigh))
+	return i.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		repo := repository.NewUserRepository(tx).WithContext(ctx)
+		visibleIDs, err := repo.FindVisibleIDs(ids)
 		if err != nil {
 			return err
 		}
-		events = append(events, assignEvt)
-	}
-
-	// 批量角色已保存，事件统一在一个事务里落发件箱：要么全部登记待投递，要么整体报错。
-	return i.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		for _, assignEvt := range events {
-			if err := i.eventBus.PublishTx(ctx, tx, assignEvt); err != nil {
+		if len(visibleIDs) != len(ids) {
+			return UserNotFound()
+		}
+		if err := repo.ReplaceRoles(ids, roleUintIDs); err != nil {
+			return err
+		}
+		for _, uid := range ids {
+			if err := i.publishAssignedRoles(ctx, tx, uid, roleStrIDs); err != nil {
 				return err
 			}
 		}
 		return nil
 	})
+}
+
+func normalizeBatchRoleIDs(raw []string) ([]uint, []string) {
+	if len(raw) == 0 {
+		return nil, []string{}
+	}
+	uintIDs := make([]uint, 0, len(raw))
+	strIDs := make([]string, 0, len(raw))
+	seen := make(map[uint]struct{}, len(raw))
+	for _, s := range raw {
+		id := cast.ToUint(s)
+		if id == 0 {
+			continue
+		}
+		if _, ok := seen[id]; ok {
+			continue
+		}
+		seen[id] = struct{}{}
+		uintIDs = append(uintIDs, id)
+		strIDs = append(strIDs, cast.ToString(id))
+	}
+	return uintIDs, strIDs
+}
+
+func (i *UserService) publishAssignedRoles(ctx context.Context, tx *gorm.DB, userID uint, roleIDs []string) error {
+	evt, err := contractEvent.NewEvent(event.AssignRoleToUser, &AssignRoleToUser{UserID: userID, RoleIDs: roleIDs}, contractEvent.WithPriority(contractEvent.PriorityHigh))
+	if err != nil {
+		return err
+	}
+	return i.eventBus.PublishTx(ctx, tx, evt)
 }
 
 // BatchAssignUserDept 批量设置归属部门
@@ -204,28 +218,27 @@ func (i *UserService) BatchAssignUserDept(ctx context.Context, req *BatchAssignU
 	}
 	defer l.Unlock()
 
-	var depts []model.Dept
+	var deptID uint
 	if req.DeptID != "" {
-		depts = db.GetModelsByIDs[model.Dept]([]string{req.DeptID})
-		if len(depts) == 0 || depts[0].ID == 0 {
+		deptID = cast.ToUint(req.DeptID)
+		if deptID == 0 {
 			return DeptNotFound()
 		}
-		// 校验部门真实存在
-		if _, err := i.deptRepo.WithContext(ctx).Detail(depts[0].ID); err != nil {
+		// 校验部门真实存在且对当前用户可见
+		if _, err := i.deptRepo.WithContext(ctx).Detail(deptID); err != nil {
 			return DeptNotFound()
 		}
 	}
 
-	// 目标用户由插件过滤，查不到就是不可见。
-	users := make([]*model.User, 0, len(ids))
-	for _, id := range ids {
-		user, err := i.userRepo.WithContext(ctx).FindById(id)
+	return i.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		repo := repository.NewUserRepository(tx).WithContext(ctx)
+		visibleIDs, err := repo.FindVisibleIDs(ids)
 		if err != nil {
-			return visibleUserError(err)
+			return err
 		}
-		user.Depts = depts
-		users = append(users, user)
-	}
-
-	return i.userRepo.WithContext(ctx).SaveBatch(users)
+		if len(visibleIDs) != len(ids) {
+			return UserNotFound()
+		}
+		return repo.ReplaceDept(ids, deptID)
+	})
 }

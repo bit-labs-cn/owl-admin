@@ -62,8 +62,8 @@ func (p *UcpaasProvider) Send(ctx context.Context, req *SendRequest) (*SendResul
 
 	body, _ := io.ReadAll(resp.Body)
 	var result struct {
-		Code string `json:"code"`
-		MsgID string `json:"msgId"`
+		Code     string `json:"code"`
+		MsgID    string `json:"msgId"`
 		ErrorMsg string `json:"errorMsg"`
 	}
 	if err := json.Unmarshal(body, &result); err != nil {

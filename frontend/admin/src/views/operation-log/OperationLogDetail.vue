@@ -1,15 +1,17 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { formatOperateTime, statusTagType } from "./columns";
+import { formatOperateTime, statusTagType, userTypeMeta } from "./columns";
 
 const props = defineProps<{
   log: Record<string, any>;
 }>();
 
-const userTypeLabel = computed(() => {
-  if (props.log.userType === "super_admin") return "超级管理员";
-  if (props.log.userType === "user") return "用户";
-  return props.log.userType || "—";
+const userTypeInfo = computed(() => userTypeMeta(props.log.userType));
+const tenantLabel = computed(() => {
+  if (!props.log.tenantId) return props.log.tenantName || "平台全局";
+  return props.log.tenantName
+    ? `${props.log.tenantName} (${props.log.tenantId})`
+    : props.log.tenantId;
 });
 
 const bodyText = computed(() => {
@@ -25,11 +27,14 @@ const bodyText = computed(() => {
 
 <template>
   <el-descriptions :column="2" border>
+    <el-descriptions-item label="所属租户" :span="2">
+      {{ tenantLabel }}
+    </el-descriptions-item>
     <el-descriptions-item label="操作人">
       {{ log.userName || "—" }}
     </el-descriptions-item>
-    <el-descriptions-item label="用户类型">
-      {{ userTypeLabel }}
+    <el-descriptions-item label="操作身份">
+      <el-tag size="small" :type="userTypeInfo.type">{{ userTypeInfo.label }}</el-tag>
     </el-descriptions-item>
     <el-descriptions-item label="请求方式">
       {{ log.method || "—" }}

@@ -98,7 +98,8 @@ func (i *PositionService) DeletePosition(ctx context.Context, id uint) error {
 	}
 	defer l.Unlock()
 
-	return i.BaseRepository.Delete(id)
+	repo := i.BaseRepository
+	return repo.WithContext(ctx).Delete(id)
 }
 
 func (i *PositionService) ChangeStatus(ctx context.Context, req *db.ChangeStatus) error {
@@ -112,7 +113,8 @@ func (i *PositionService) ChangeStatus(ctx context.Context, req *db.ChangeStatus
 	}
 	defer l.Unlock()
 
-	return i.BaseRepository.ChangeStatus(req)
+	repo := i.BaseRepository
+	return repo.WithContext(ctx).ChangeStatus(req)
 }
 
 func (i *PositionService) RetrievePositions(ctx context.Context, req *RetrievePositionReq) (count int64, list []model.Position, err error) {

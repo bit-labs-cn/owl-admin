@@ -45,24 +45,9 @@ const scheduleSummaryNameLimit = 3
 
 // CreateSchedule 校验并保存一条定时发送任务。
 func (s *NotificationService) CreateSchedule(ctx context.Context, in ScheduleInput) (*model.NotifySchedule, error) {
-	typeCode := strings.TrimSpace(in.TypeCode)
-	kind, err := s.resolveKind(ctx, in.Kind, typeCode)
+	kind, typeCode, title, channels, err := s.validateComposeSpec(ctx, in.Kind, in.TypeCode, in.Title, in.Channels, in.DueAt)
 	if err != nil {
 		return nil, err
-	}
-	title := strings.TrimSpace(in.Title)
-	if title == "" {
-		return nil, Invalid("请填写标题")
-	}
-
-	channels := normalizeChannels(in.Channels)
-	for _, channel := range channels {
-		if !knownChannel(channel) {
-			return nil, Invalid("渠道无效")
-		}
-	}
-	if kind == model.KindTodo && in.DueAt == nil {
-		return nil, Invalid("待办需要填写截止时间")
 	}
 	if in.PlanAt.IsZero() {
 		return nil, Invalid("请填写定时发送时间")
@@ -195,10 +180,11 @@ func (s *NotificationService) CancelSchedule(ctx context.Context, id uint) error
 		return Invalid("任务正在发送，无法取消")
 	}
 
+	previousStatus := row.Status
 	row.Status = model.ScheduleStatusCanceled
 	row.LastError = ""
 
-	return s.catalog.SaveSchedule(ctx, row)
+	return s.catalog.SaveSchedule(ctx, row, previousStatus)
 }
 
 // SendScheduleNow 跳过计划时间，立刻发送一条待发送或失败的定时任务。
@@ -251,20 +237,13 @@ func (s *NotificationService) RetrySchedule(ctx context.Context, id uint) error 
 	row.MessageID = 0
 	row.SentAt = nil
 
-	if err := s.catalog.SaveSchedule(ctx, row); err != nil {
-		return err
-	}
 	now := time.Now()
-	claimed, err := s.catalog.ClaimSchedule(ctx, row.ID, &now)
-	if err != nil {
-		return err
-	}
-	if !claimed {
-		return Invalid("任务状态已变化，请刷新后重试")
-	}
 	row.Status = model.ScheduleStatusSending
 	row.Attempts = 1
 	row.PlanAt = now
+	if err := s.catalog.SaveSchedule(ctx, row, model.ScheduleStatusFailed); err != nil {
+		return err
+	}
 	return s.dispatchSchedule(ctx, row)
 }
 
@@ -327,7 +306,7 @@ func (s *NotificationService) dispatchSchedule(ctx context.Context, row *model.N
 		row.MessageID = msg.ID
 	}
 
-	return s.catalog.SaveSchedule(ctx, row)
+	return s.catalog.SaveSchedule(ctx, row, model.ScheduleStatusSending)
 }
 
 // markScheduleFailure 记录失败原因。未超过上限时按尝试次数退避，避免连续几秒内把额度烧光。
@@ -341,7 +320,7 @@ func (s *NotificationService) markScheduleFailure(ctx context.Context, row *mode
 		row.PlanAt = time.Now().Add(time.Duration(row.Attempts) * time.Minute)
 	}
 
-	if err := s.catalog.SaveSchedule(ctx, row); err != nil {
+	if err := s.catalog.SaveSchedule(ctx, row, model.ScheduleStatusSending); err != nil {
 		return err
 	}
 	return cause

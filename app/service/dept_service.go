@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 
 	"bit-labs.cn/owl-admin/app/datascope"
 	"bit-labs.cn/owl-admin/app/model"
@@ -45,6 +46,30 @@ func NewDeptService(
 		locker:   locker,
 		validate: validate,
 	}
+}
+
+// validateParentChain 校验目标父部门存在且可见，并沿着祖先链检测环路。
+func (i DeptService) validateParentChain(ctx context.Context, deptID, parentID uint) error {
+	seen := map[uint]bool{deptID: true}
+	repo := i.deptRepo.WithContext(ctx)
+	for parent := parentID; parent != 0; {
+		if seen[parent] {
+			return errContract.NewBizError("DEPT_CYCLE", "父部门关系形成循环")
+		}
+		seen[parent] = true
+		dept, err := repo.Detail(parent)
+		if err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return DeptNotFound()
+			}
+			return err
+		}
+		if dept.ParentId <= 0 {
+			break
+		}
+		parent = uint(dept.ParentId)
+	}
+	return nil
 }
 
 // requireDeptVisible 用一次普通查询确认部门存在且对当前用户可见。
@@ -130,7 +155,7 @@ func (i DeptService) UpdateDept(ctx context.Context, req *UpdateDeptReq) error {
 	}
 
 	l := i.locker.New()
-	if err := l.Lock("dept:update:" + cast.ToString(req.ID)); err != nil {
+	if err := l.Lock("dept:update-parent"); err != nil {
 		return err
 	}
 	defer l.Unlock()
@@ -140,7 +165,7 @@ func (i DeptService) UpdateDept(ctx context.Context, req *UpdateDeptReq) error {
 		return err
 	}
 	if req.ParentId > 0 {
-		if err := i.requireDeptVisible(ctx, uint(req.ParentId)); err != nil {
+		if err := i.validateParentChain(ctx, req.ID, uint(req.ParentId)); err != nil {
 			return err
 		}
 	} else if err := i.requireRootAllowed(ctx); err != nil {

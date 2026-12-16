@@ -227,6 +227,17 @@ func (i *UserService) issueMFATicket(ctx context.Context, user *model.User, reme
 }
 
 func (i *UserService) issueSession(ctx context.Context, user *model.User, remember bool, loginCtx *LoginContext, deviceID string) (*LoginResp, error) {
+	if i.jwtSvc != nil {
+		nextCtx, resp, done, err := i.resolveLoginTenant(ctx, user, remember, loginCtx, deviceID)
+		if err != nil {
+			return nil, err
+		}
+		if done {
+			return resp, nil
+		}
+		ctx = nextCtx
+	}
+
 	var token string
 	var err error
 	if remember {
@@ -251,7 +262,7 @@ func (i *UserService) issueSession(ctx context.Context, user *model.User, rememb
 		Ctx:          ctx,
 		UserID:       user.ID,
 		Username:     user.Username,
-		IsSuperAdmin: user.IsSuperAdmin,
+		IsSuperAdmin: user.IsSuperAdmin || user.IsTenantAdmin,
 		IP:           ip,
 		UserAgent:    ua,
 		LoginTime:    carbon.Now().ToDateTimeString(),
@@ -291,7 +302,7 @@ func (i *UserService) consumeMFACode(ctx context.Context, user *model.User, code
 			return err
 		}
 		user.MFARecoveryCodes = string(encoded)
-		return i.userRepo.WithContext(ctx).Save(user)
+		return i.userRepo.WithContext(ctx).UpdateAuthColumn(user.ID, "mfa_recovery_codes", user.MFARecoveryCodes)
 	}
 	return errContract.NewBizError("MFA_CODE_INVALID", "动态码或恢复码错误")
 }

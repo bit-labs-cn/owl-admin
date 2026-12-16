@@ -1,5 +1,5 @@
 import { computed, onMounted, ref, watch } from "vue";
-import { ElMessage } from "element-plus";
+import { ElMessage, ElMessageBox } from "element-plus";
 import { userGroupAPI, type UserGroupOption } from "../../api/admin/userGroup";
 import { smsSendAPI } from "../../api/sms/send";
 import { smsTemplateAPI, type SmsTemplateRow } from "../../api/sms/template";
@@ -7,12 +7,48 @@ import { pickData, pickPageList } from "../../utils/page";
 import {
   buildGroupPhonePreview,
   chunkArray,
-  fetchAllUsersByGroupId,
+  fetchAllUsersWithMeta,
   type GroupPhonePreview
 } from "../../utils/userGroupPhones";
 import { defaultSendForm, type SendMode, type SmsSendForm } from "./types";
 
 const BATCH_SIZE = 100;
+
+export interface BatchItemResultView {
+  index: number;
+  phone: string;
+  created: boolean;
+  messageId?: string;
+  status: string;
+  errorCode?: string;
+  errorMsg?: string;
+}
+
+export interface BatchSummaryView {
+  total: number;
+  created: number;
+  accepted: number;
+  failed: number;
+  pendingCheck: number;
+  abnormalItems: BatchItemResultView[];
+}
+
+export interface SendResultView {
+  success?: boolean;
+  alertType?: "success" | "warning" | "error";
+  msg?: string;
+  data?: Record<string, unknown>;
+  batchSummary?: BatchSummaryView;
+}
+
+interface BackendBatchResult {
+  total?: number;
+  created?: number;
+  accepted?: number;
+  failed?: number;
+  pendingCheck?: number;
+  items?: BatchItemResultView[];
+}
 
 export function useSmsSend() {
   const sendMode = ref<SendMode>("single");
@@ -22,7 +58,7 @@ export function useSmsSend() {
   const groupOptions = ref<UserGroupOption[]>([]);
   const groupLoading = ref(false);
   const groupPreview = ref<GroupPhonePreview | null>(null);
-  const lastResult = ref<{ success?: boolean; msg?: string; data?: Record<string, unknown> } | null>(null);
+  const lastResult = ref<SendResultView | null>(null);
   const form = ref<SmsSendForm>(defaultSendForm());
 
   const selectedTemplate = computed(() => templates.value.find(t => t.code === form.value.templateCode));
@@ -54,21 +90,35 @@ export function useSmsSend() {
     }
   }
 
+  let previewSequence = 0;
+  let previewGroup = "";
   async function refreshGroupPreview() {
-    const groupId = form.value.groupId?.trim();
+    const sequence = ++previewSequence;
+    previewGroup = "";
+    groupPreview.value = null;
+    const groupId = form.value.groupId?.trim() ?? "";
     if (!groupId) {
-      groupPreview.value = null;
+      groupLoading.value = false;
       return;
     }
     groupLoading.value = true;
     try {
-      const users = await fetchAllUsersByGroupId(groupId);
-      groupPreview.value = buildGroupPhonePreview(users);
+      const res = await fetchAllUsersWithMeta(groupId, {
+        shouldContinue: () => sequence === previewSequence && (form.value.groupId?.trim() ?? "") === groupId
+      });
+      if (sequence !== previewSequence || groupId !== (form.value.groupId?.trim() ?? "")) return;
+      previewGroup = groupId;
+      groupPreview.value = buildGroupPhonePreview(res.users, {
+        expectedTotal: res.expectedTotal,
+        isComplete: res.isComplete,
+        truncatedReason: res.truncatedReason
+      });
     } catch {
+      if (sequence !== previewSequence) return;
       groupPreview.value = null;
       ElMessage.error("加载用户组成员失败");
     } finally {
-      groupLoading.value = false;
+      if (sequence === previewSequence) groupLoading.value = false;
     }
   }
 
@@ -76,24 +126,75 @@ export function useSmsSend() {
     form.value.variables = {};
   }
 
-  async function sendByPhones(phones: string[]) {
-    const chunks = chunkArray(phones, BATCH_SIZE);
-    let sentCount = 0;
+  async function sendByPhones(phones: string[], templateCode: string, variables: Record<string, string>) {
+    const phoneSnapshot = [...phones];
+    const chunks = chunkArray(phoneSnapshot, BATCH_SIZE);
+    const summary: BatchSummaryView = {
+      total: phoneSnapshot.length,
+      created: 0,
+      accepted: 0,
+      failed: 0,
+      pendingCheck: 0,
+      abnormalItems: []
+    };
+
+    let offset = 0;
     for (const chunk of chunks) {
       const res = await smsSendAPI.batchSend({
-        templateCode: form.value.templateCode,
+        templateCode,
         phones: chunk,
-        variables: form.value.variables
+        variables
       });
-      sentCount += chunk.length;
-      if (chunks.length === 1) {
-        lastResult.value = res as typeof lastResult.value;
-        return;
+      const payload = pickData<BackendBatchResult>(res);
+      if (payload && Array.isArray(payload.items)) {
+        summary.created += payload.created ?? 0;
+        summary.accepted += payload.accepted ?? 0;
+        summary.failed += payload.failed ?? 0;
+        summary.pendingCheck += payload.pendingCheck ?? 0;
+        for (const item of payload.items) {
+          if (item.status !== "sent" && item.status !== "delivered") {
+            summary.abnormalItems.push({
+              ...item,
+              index: offset + item.index
+            });
+          }
+        }
+      } else {
+        const rows = pickData<Array<{ id?: string; phone?: string; status: string; errorMsg?: string }>>(res) ?? [];
+        summary.created += rows.length;
+        for (let i = 0; i < chunk.length; i++) {
+          const row = rows[i];
+          if (!row) {
+            summary.failed++;
+            summary.abnormalItems.push({ index: offset + i, phone: chunk[i], created: false, status: "failed", errorMsg: "未返回建单记录" });
+            continue;
+          }
+          if (row.status === "sent" || row.status === "delivered") {
+            summary.accepted++;
+          } else if (row.status === "unknown") {
+            summary.pendingCheck++;
+            summary.abnormalItems.push({ index: offset + i, phone: row.phone ?? chunk[i], created: true, messageId: row.id, status: row.status, errorMsg: row.errorMsg });
+          } else {
+            summary.failed++;
+            summary.abnormalItems.push({ index: offset + i, phone: row.phone ?? chunk[i], created: true, messageId: row.id, status: row.status, errorMsg: row.errorMsg });
+          }
+        }
       }
+      offset += chunk.length;
     }
+
+    const allOk = summary.accepted === summary.total && summary.failed === 0 && summary.pendingCheck === 0;
+    const alertType: SendResultView["alertType"] = allOk
+      ? "success"
+      : summary.accepted > 0 || summary.pendingCheck > 0
+        ? "warning"
+        : "error";
+
     lastResult.value = {
-      success: true,
-      msg: `已向 ${sentCount} 个号码发起发送${chunks.length > 1 ? `（分 ${chunks.length} 批）` : ""}`
+      success: allOk,
+      alertType,
+      msg: `请求 ${summary.total} 个，建单 ${summary.created} 个，已受理 ${summary.accepted} 个，待核对 ${summary.pendingCheck} 个，失败 ${summary.failed} 个`,
+      batchSummary: summary
     };
   }
 
@@ -102,6 +203,9 @@ export function useSmsSend() {
       ElMessage.warning("请选择模板");
       return;
     }
+    const templateCode = form.value.templateCode;
+    const variables = { ...form.value.variables };
+
     sending.value = true;
     try {
       if (sendMode.value === "single") {
@@ -109,11 +213,17 @@ export function useSmsSend() {
           ElMessage.warning("请输入手机号");
           return;
         }
-        lastResult.value = await smsSendAPI.send({
-          templateCode: form.value.templateCode,
+        const res = await smsSendAPI.send({
+          templateCode,
           phone: form.value.phone,
-          variables: form.value.variables
+          variables
         });
+        const msgData = pickData<Record<string, unknown>>(res);
+        const unknown = msgData?.status === "unknown";
+        lastResult.value = {
+          ...(res as SendResultView),
+          alertType: unknown ? "warning" : (res as SendResultView)?.success ? "success" : "error"
+        };
       } else if (sendMode.value === "batch") {
         const phones = phonesText.value
           .split("\n")
@@ -127,31 +237,48 @@ export function useSmsSend() {
           ElMessage.warning(`单次最多 ${BATCH_SIZE} 个手机号，当前 ${phones.length} 个`);
           return;
         }
-        await sendByPhones(phones);
+        await sendByPhones(phones, templateCode, variables);
       } else {
-        if (!form.value.groupId) {
+        const currentGroupId = form.value.groupId?.trim() ?? "";
+        if (!currentGroupId) {
           ElMessage.warning("请选择用户组");
           return;
         }
-        if (!groupPreview.value) {
-          await refreshGroupPreview();
+        if (groupLoading.value || previewGroup !== currentGroupId || !groupPreview.value) {
+          ElMessage.warning("请等待所选用户组预览完成");
+          return;
         }
-        const phones = groupPreview.value?.validPhones ?? [];
+        const previewSnapshot = groupPreview.value;
+        if (!previewSnapshot.isComplete) {
+          try {
+            await ElMessageBox.confirm(
+              `${previewSnapshot.truncatedReason || "成员列表未取全"}，确认仅向已加载的 ${previewSnapshot.validPhones.length} 个号码发送吗？`,
+              "成员列表不完整",
+              { type: "warning", confirmButtonText: "继续发送", cancelButtonText: "取消" }
+            );
+          } catch {
+            return;
+          }
+        }
+        const phones = [...(previewSnapshot.validPhones ?? [])];
         if (!phones.length) {
           ElMessage.warning("该用户组内没有有效手机号的用户");
           return;
         }
-        await sendByPhones(phones);
+        await sendByPhones(phones, templateCode, variables);
       }
     } catch (e: unknown) {
       const err = e as { message?: string };
-      lastResult.value = { success: false, msg: err?.message ?? "发送失败" };
+      lastResult.value = { success: false, alertType: "error", msg: err?.message ?? "发送失败" };
     } finally {
       sending.value = false;
     }
   }
 
   function onClear() {
+    previewSequence++;
+    previewGroup = "";
+    groupLoading.value = false;
     form.value = defaultSendForm();
     phonesText.value = "";
     groupPreview.value = null;

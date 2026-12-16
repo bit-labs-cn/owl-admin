@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
+	"bit-labs.cn/owl-admin/app/tenant"
 	"github.com/google/uuid"
 	"github.com/redis/go-redis/v9"
 )
@@ -18,6 +20,7 @@ const (
 
 // PushEvent 是推给浏览器的一条实时事件。
 type PushEvent struct {
+	TenantID      string `json:"tenantId,omitempty"`
 	PrincipalType int    `json:"principalType"`
 	PrincipalID   uint   `json:"principalId"`
 	Event         string `json:"event"`
@@ -26,18 +29,21 @@ type PushEvent struct {
 
 // Principal 是票据还原出的主体。
 type Principal struct {
-	Type int  `json:"type"`
-	ID   uint `json:"id"`
+	Type     int    `json:"type"`
+	ID       uint   `json:"id"`
+	TenantID string `json:"tenantId,omitempty"`
 }
 
 // Hub 把实时事件推到本机连接，并用 Redis 扇出到其它实例。
 type Hub struct {
-	redis  redis.UniversalClient
-	mu     sync.RWMutex
-	conns  map[string]map[uint64]chan []byte
-	nextID uint64
-	once   sync.Once
-	cancel context.CancelFunc
+	redis   redis.UniversalClient
+	mu      sync.RWMutex
+	conns   map[string]map[uint64]chan []byte
+	nextID  uint64
+	stateMu sync.Mutex
+	running bool
+	cancel  context.CancelFunc
+	wg      sync.WaitGroup
 }
 
 func NewHub(client redis.UniversalClient) *Hub {
@@ -47,19 +53,55 @@ func NewHub(client redis.UniversalClient) *Hub {
 	}
 }
 
-// Start 订阅 Redis。重复调用只生效一次。
+// Start 订阅 Redis。重复调用只生效一次；Stop 后可重新启动。
 func (h *Hub) Start() {
-	h.once.Do(func() {
-		ctx, cancel := context.WithCancel(context.Background())
-		h.cancel = cancel
-		go h.subscribe(ctx)
-	})
+	h.stateMu.Lock()
+	if h.running || h.redis == nil {
+		h.stateMu.Unlock()
+		return
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	h.cancel = cancel
+	h.running = true
+	h.wg.Add(1)
+	h.stateMu.Unlock()
+
+	go func() {
+		defer h.wg.Done()
+		h.subscribe(ctx)
+	}()
 }
 
-// Stop 结束订阅。
+// Stop 结束订阅并等待订阅协程退出。
 func (h *Hub) Stop() {
-	if h.cancel != nil {
-		h.cancel()
+	_ = h.StopWithContext(context.Background())
+}
+
+// StopWithContext 结束订阅并在 ctx 超时前等待退出。
+func (h *Hub) StopWithContext(ctx context.Context) error {
+	h.stateMu.Lock()
+	if !h.running {
+		h.stateMu.Unlock()
+		return nil
+	}
+	cancel := h.cancel
+	h.cancel = nil
+	h.running = false
+	h.stateMu.Unlock()
+
+	if cancel != nil {
+		cancel()
+	}
+	done := make(chan struct{})
+	go func() {
+		h.wg.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
 	}
 }
 
@@ -87,8 +129,13 @@ func (h *Hub) subscribe(ctx context.Context) {
 
 // Publish 发布一条实时事件。Redis 不可用时退回本机连接。
 func (h *Hub) Publish(ctx context.Context, ev PushEvent) {
+	ev.TenantID, _ = tenant.ID(ctx)
 	raw, err := json.Marshal(ev)
 	if err != nil {
+		return
+	}
+	if h.redis == nil {
+		h.deliverLocal(ev)
 		return
 	}
 	if err := h.redis.Publish(ctx, pushChannel, raw).Err(); err != nil {
@@ -101,8 +148,14 @@ func (h *Hub) deliverLocal(ev PushEvent) {
 	if err != nil {
 		return
 	}
+	h.mu.RLock()
+	defer h.mu.RUnlock()
 	if ev.PrincipalID == 0 {
-		for _, group := range h.conns {
+		prefix := ev.TenantID + ":"
+		for key, group := range h.conns {
+			if !strings.HasPrefix(key, prefix) {
+				continue
+			}
 			for _, ch := range group {
 				select {
 				case ch <- raw:
@@ -112,9 +165,7 @@ func (h *Hub) deliverLocal(ev PushEvent) {
 		}
 		return
 	}
-	key := connKey(ev.PrincipalType, ev.PrincipalID)
-	h.mu.RLock()
-	defer h.mu.RUnlock()
+	key := connKey(ev.TenantID, ev.PrincipalType, ev.PrincipalID)
 
 	for _, ch := range h.conns[key] {
 		select {
@@ -125,13 +176,13 @@ func (h *Hub) deliverLocal(ev PushEvent) {
 }
 
 // Subscribe 登记一条本机连接。返回的函数用于断开。
-func (h *Hub) Subscribe(principalType int, principalID uint) (<-chan []byte, func()) {
+func (h *Hub) Subscribe(p Principal) (<-chan []byte, func()) {
 	ch := make(chan []byte, 16)
 
 	h.mu.Lock()
 	h.nextID++
 	id := h.nextID
-	key := connKey(principalType, principalID)
+	key := connKey(p.TenantID, p.Type, p.ID)
 	if h.conns[key] == nil {
 		h.conns[key] = map[uint64]chan []byte{}
 	}
@@ -147,12 +198,13 @@ func (h *Hub) Subscribe(principalType int, principalID uint) (<-chan []byte, fun
 	}
 }
 
-func connKey(principalType int, principalID uint) string {
-	return strconv.Itoa(principalType) + ":" + strconv.FormatUint(uint64(principalID), 10)
+func connKey(tenantID string, principalType int, principalID uint) string {
+	return tenantID + ":" + strconv.Itoa(principalType) + ":" + strconv.FormatUint(uint64(principalID), 10)
 }
 
 // IssueTicket 签发一次性实时连接票据。
 func (h *Hub) IssueTicket(ctx context.Context, p Principal) (string, error) {
+	p.TenantID, _ = tenant.ID(ctx)
 	token := uuid.NewString()
 	raw, err := json.Marshal(p)
 	if err != nil {

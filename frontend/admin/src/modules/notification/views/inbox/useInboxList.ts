@@ -1,7 +1,7 @@
 import { onMounted, reactive, ref } from "vue";
 import type { PaginationProps } from "@pureadmin/table";
 import { inboxAPI, typeAPI } from "../../api/notify";
-import { applyPage } from "../../format";
+import { applyPageResult, useLatestRequest, usePaginationHandlers } from "../../../../views/latestRequest";
 import type { InboxCounts, InboxRow } from "./types";
 
 export function useInboxList() {
@@ -28,23 +28,23 @@ export function useInboxList() {
     counts.value = (res?.data ?? counts.value) as InboxCounts;
   }
 
+  const runSearch = useLatestRequest(loading);
   async function onSearch() {
-    loading.value = true;
-    try {
-      const res = await inboxAPI.getList({
-        page: pagination.currentPage,
-        pageSize: pagination.pageSize,
-        title: form.title || undefined,
-        // 未读取值是 0，不能用 || 判断，否则会被当成「未选」
-        readStatus: form.readStatus ?? undefined,
-        typeCode: form.typeCode || undefined
-      });
-      dataList.value = (res?.data?.list ?? []) as InboxRow[];
-      applyPage(pagination, res);
-      await loadCounts();
-    } finally {
-      loading.value = false;
-    }
+    await runSearch(
+      () =>
+        inboxAPI.getList({
+          page: pagination.currentPage,
+          pageSize: pagination.pageSize,
+          title: form.title || undefined,
+          // 未读取值是 0，不能用 || 判断，否则会被当成「未选」
+          readStatus: form.readStatus ?? undefined,
+          typeCode: form.typeCode || undefined
+        }),
+      async res => {
+        applyPageResult(pagination, res as any, dataList);
+        await loadCounts();
+      }
+    );
   }
 
   function resetForm(formEl?: any) {
@@ -55,16 +55,7 @@ export function useInboxList() {
     onSearch();
   }
 
-  function handleSizeChange(val: number) {
-    pagination.pageSize = val;
-    pagination.currentPage = 1;
-    onSearch();
-  }
-
-  function handleCurrentChange(val: number) {
-    pagination.currentPage = val;
-    onSearch();
-  }
+  const { handleSizeChange, handleCurrentChange } = usePaginationHandlers(pagination, onSearch);
 
   onMounted(async () => {
     try {

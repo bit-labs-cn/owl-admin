@@ -82,9 +82,18 @@ const sendButtonLabel = computed(() => {
           <el-form-item v-if="groupPreview" label="发送预览">
             <div class="w-full text-sm space-y-2">
               <div class="text-gray-600">
-                组内共 <b>{{ groupPreview.totalUsers }}</b> 人，有效手机号
+                组内共 <b>{{ groupPreview.totalUsers }}</b> 人
+                <template v-if="!groupPreview.isComplete">（预期 {{ groupPreview.expectedTotal }} 人，未取全）</template>
+                ，有效手机号
                 <b class="text-primary">{{ groupPreview.validPhones.length }}</b> 个
               </div>
+              <el-alert
+                v-if="!groupPreview.isComplete"
+                type="error"
+                :closable="false"
+                show-icon
+                :title="groupPreview.truncatedReason || '用户组成员列表未取全，发送前请确认'"
+              />
               <el-alert
                 v-if="groupPreview.noPhoneUsers.length"
                 type="warning"
@@ -121,7 +130,13 @@ const sendButtonLabel = computed(() => {
           </div>
         </el-form-item>
         <el-form-item>
-          <el-button type="primary" :loading="sending" :icon="useRenderIcon('ep:promotion')" @click="onSend">
+          <el-button
+            type="primary"
+            :loading="sending"
+            :disabled="sendMode === 'group' && groupLoading"
+            :icon="useRenderIcon('ep:promotion')"
+            @click="onSend"
+          >
             {{ sendButtonLabel }}
           </el-button>
           <el-button @click="onClear">清空</el-button>
@@ -133,8 +148,8 @@ const sendButtonLabel = computed(() => {
       <template #header>
         <span class="font-bold">发送结果</span>
       </template>
-      <div v-if="lastResult" class="p-2">
-        <el-alert :type="lastResult.success ? 'success' : 'error'" :closable="false" show-icon>
+      <div v-if="lastResult" class="p-2 space-y-3">
+        <el-alert :type="lastResult.alertType ?? (lastResult.success ? 'success' : 'error')" :closable="false" show-icon>
           <template #title>{{ lastResult.msg }}</template>
           <template v-if="lastResult.data" #default>
             <div class="text-sm mt-1">
@@ -144,6 +159,15 @@ const sendButtonLabel = computed(() => {
             </div>
           </template>
         </el-alert>
+        <div v-if="lastResult.batchSummary?.abnormalItems?.length" class="text-xs border rounded p-2 space-y-1 bg-gray-50">
+          <div class="font-medium text-gray-700">异常 / 待核对明细：</div>
+          <div v-for="item in lastResult.batchSummary.abnormalItems" :key="`${item.index}-${item.phone}`" class="flex gap-2 text-gray-600">
+            <span>#{{ item.index + 1 }}</span>
+            <span class="font-mono">{{ item.phone }}</span>
+            <span>[{{ item.status }}]</span>
+            <span class="text-red-600">{{ item.errorMsg || '发送未受理' }}</span>
+          </div>
+        </div>
       </div>
       <el-empty v-else description="暂无发送记录" />
     </el-card>

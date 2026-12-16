@@ -44,24 +44,25 @@ func Bindings() []any {
 }
 
 // Bootstrap 在依赖就绪后注册渠道插件、启动实时推送、登记 Notifier 单例并订阅事件。
-func Bootstrap(app foundation.Application) {
-	_ = app.Invoke(func(
+func Bootstrap(app foundation.Application) error {
+	return app.Invoke(func(
 		notifSvc *service.NotificationService,
 		hub *service.Hub,
 		mail *mailer.MailerManager,
-		logger log.Logger,
-	) {
+	) error {
 		// 1. 注册默认渠道插件（如邮件）
 		if mail != nil {
 			notifSvc.RegisterChannel(plugins.NewEmailPlugin(mail))
 		}
 		notifSvc.RegisterChannel(plugins.NewWeComPlugin(""))
-		// 2. 启动 Redis SSE 实时推送 Hub
-		hub.Start()
+		// 2. 启动 Redis SSE 实时推送 Hub（命令行模式不启动常驻订阅）
+		if !app.IsRunningInConsole() {
+			hub.Start()
+		}
 		// 3. 注册全局 contract.Notifier 单例供各业务域直接使用
 		contract.Register(notifSvc)
 		// 4. 初始化事件总线监听
-		subscribe.Init(app)
+		return subscribe.Init(app)
 	})
 }
 
@@ -85,16 +86,41 @@ func SettingCatalog() setting.Catalog {
 	return service.NotifySettingCatalog()
 }
 
-// AfterMigrate 补齐内置消息类型并启动后台任务。
+// AfterMigrate 补齐内置消息类型并在常驻模式下启动后台任务。
 func AfterMigrate(app foundation.Application) error {
 	return app.Invoke(func(
 		notifSvc *service.NotificationService,
 		worker *service.Worker,
 		logger log.Logger,
-	) {
+	) error {
 		if err := notifSvc.EnsureBuiltinTypes(context.Background()); err != nil {
 			logger.Error("notify: seed builtin types failed: ", err)
+			return err
 		}
-		worker.Start()
+		if !app.IsRunningInConsole() {
+			worker.Start()
+		}
+		return nil
+	})
+}
+
+// Shutdown 按顺序优雅停止后台调度与实时推送连接。
+func Shutdown(app foundation.Application, ctx context.Context) error {
+	if app == nil {
+		return nil
+	}
+	return app.Invoke(func(worker *service.Worker, hub *service.Hub) error {
+		var firstErr error
+		if worker != nil {
+			if err := worker.StopWithContext(ctx); err != nil {
+				firstErr = err
+			}
+		}
+		if hub != nil {
+			if err := hub.StopWithContext(ctx); err != nil && firstErr == nil {
+				firstErr = err
+			}
+		}
+		return firstErr
 	})
 }

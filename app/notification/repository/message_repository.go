@@ -283,5 +283,8 @@ func (r *MessageRepository) DeleteBefore(ctx context.Context, t time.Time) error
 	}
 	_ = r.db.WithContext(ctx).Where("message_id IN ?", oldIDs).Delete(&model.NotifyRecipient{}).Error
 	_ = r.db.WithContext(ctx).Where("message_id IN ?", oldIDs).Delete(&model.NotifyDelivery{}).Error
+	if err := r.db.WithContext(ctx).Model(&model.NotifyMessage{}).Where("id IN ?", oldIDs).Update("dedup_key", nil).Error; err != nil {
+		return err
+	}
 	return r.db.WithContext(ctx).Where("id IN ?", oldIDs).Delete(&model.NotifyMessage{}).Error
 }

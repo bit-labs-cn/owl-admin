@@ -5,6 +5,8 @@ defineOptions({ name: "SmsDashboard" });
 
 const {
   loading,
+  loadError,
+  warnings,
   statCards,
   trendChartRef,
   statusChartRef,
@@ -17,6 +19,22 @@ const {
 
 <template>
   <div class="main sms-dashboard" v-loading="loading">
+    <el-alert
+      v-if="loadError"
+      type="error"
+      :closable="false"
+      show-icon
+      class="mb-4"
+      :title="loadError"
+    />
+    <el-alert
+      v-else-if="warnings.length"
+      type="warning"
+      :closable="false"
+      show-icon
+      class="mb-4"
+      :title="warnings.join('；')"
+    />
     <el-row :gutter="16" class="mb-4">
       <el-col v-for="card in statCards" :key="card.key" :xs="24" :sm="12" :md="8" :xl="4">
         <div class="kpi-card" :style="{ '--accent': card.accent }">

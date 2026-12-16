@@ -2,6 +2,7 @@ import { reactive, ref, onMounted } from "vue";
 import { menuApi } from "@bit-labs.cn/owl-admin-ui/api/menu";
 import { transformI18n } from "@bit-labs.cn/owl-ui/plugins/i18n";
 import { isAllEmpty } from "@pureadmin/utils";
+import { useLatestRequest } from "../latestRequest";
 
 export function useMenuList() {
   const form = reactive({ title: "" });
@@ -14,19 +15,17 @@ export function useMenuList() {
     onSearch();
   }
 
+  const runSearch = useLatestRequest(loading);
   async function onSearch() {
-    loading.value = true;
-    const { data } = await menuApi.getMenus();
-    let newData = data;
-    if (!isAllEmpty(form.title)) {
-      newData = newData.filter(item =>
-        transformI18n(item.title).includes(form.title)
-      );
-    }
-    dataList.value = newData;
-    setTimeout(() => {
-      loading.value = false;
-    }, 500);
+    await runSearch(() => menuApi.getMenus(), ({ data }) => {
+      let newData = data;
+      if (!isAllEmpty(form.title)) {
+        newData = newData.filter(item =>
+          transformI18n(item.title).includes(form.title)
+        );
+      }
+      dataList.value = newData;
+    });
   }
 
   function formatHigherMenuOptions(treeList) {

@@ -37,7 +37,7 @@ const (
 )
 
 // InitLegalData 写入三条初始条款，以及注册、快速创建和网站阅读场景。已有的不覆盖。
-func InitLegalData(gdb *gorm.DB) {
+func InitLegalData(gdb *gorm.DB) error {
 	err := gdb.Transaction(func(tx *gorm.DB) error {
 		terms, err := ensureLegalDocument(tx, "terms", "使用条款", model.LegalKindContract, legalTermsContent)
 		if err != nil {
@@ -70,7 +70,9 @@ func InitLegalData(gdb *gorm.DB) {
 	})
 	if err != nil {
 		log.Printf("条款数据初始化失败: %v", err)
+		return err
 	}
+	return nil
 }
 
 func ensureLegalDocument(tx *gorm.DB, key, name, kind, content string) (*model.LegalDocument, error) {

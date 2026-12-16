@@ -2,13 +2,13 @@ package model
 
 // 服务商编码常量
 const (
-	ProviderCodeAliyun  = "aliyun"
-	ProviderCodeTencent = "tencent"
-	ProviderCodeHuawei  = "huawei"
-	ProviderCodeTwilio  = "twilio"
-	ProviderCodeIhuyi   = "ihuyi"
-	ProviderCodeUcpaas  = "ucpaas"
-	ProviderCodeCloopen = "cloopen"
+	ProviderCodeAliyun   = "aliyun"
+	ProviderCodeTencent  = "tencent"
+	ProviderCodeHuawei   = "huawei"
+	ProviderCodeTwilio   = "twilio"
+	ProviderCodeIhuyi    = "ihuyi"
+	ProviderCodeUcpaas   = "ucpaas"
+	ProviderCodeCloopen  = "cloopen"
 	ProviderCodeMontnets = "montnets"
 )
 

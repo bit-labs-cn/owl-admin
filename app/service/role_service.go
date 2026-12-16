@@ -74,7 +74,6 @@ type RetrieveRoleReq struct {
 // RoleService 角色服务
 type RoleService struct {
 	db.BaseRepository[model.Role]
-	ctx      context.Context
 	log      log.Logger
 	validate *validatorv10.Validate
 
@@ -102,10 +101,6 @@ func NewRoleService(
 		BaseRepository: db.NewBaseRepository[model.Role](gdb),
 		gormDB:         gdb,
 	}
-}
-func (i *RoleService) WithContext(ctx context.Context) *RoleService {
-	i.ctx = ctx
-	return i
 }
 func (i *RoleService) CreateRole(ctx context.Context, req *CreateRoleReq) error {
 	if err := i.validate.Struct(req); err != nil {
@@ -214,7 +209,8 @@ func (i *RoleService) ChangeStatus(ctx context.Context, req *db.ChangeStatus) er
 	}
 	defer l.Unlock()
 
-	return i.BaseRepository.ChangeStatus(req)
+	repo := i.BaseRepository
+	return repo.WithContext(ctx).ChangeStatus(req)
 }
 
 func (i *RoleService) Options(ctx context.Context) (list []repository.RoleItem, err error) {
@@ -230,7 +226,8 @@ func (i *RoleService) DeleteRole(ctx context.Context, id uint) error {
 	}
 	defer l.Unlock()
 
-	return i.BaseRepository.Delete(id)
+	repo := i.BaseRepository
+	return repo.WithContext(ctx).Delete(id)
 }
 
 func (i *RoleService) RetrieveRoles(ctx context.Context, req *RetrieveRoleReq) (count int64, list []model.Role, err error) {

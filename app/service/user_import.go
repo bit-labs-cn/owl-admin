@@ -13,10 +13,10 @@ import (
 	"unicode/utf8"
 
 	"bit-labs.cn/owl-admin/app/datascope"
-	"bit-labs.cn/owl-admin/app/event"
 	"bit-labs.cn/owl-admin/app/model"
+	"bit-labs.cn/owl-admin/app/repository"
 	errContract "bit-labs.cn/owl/contract/errors"
-	contractEvent "bit-labs.cn/owl/contract/event"
+
 	"github.com/spf13/cast"
 	"github.com/xuri/excelize/v2"
 	"gorm.io/gorm"
@@ -270,8 +270,7 @@ func (i *UserService) fillImportReferenceSheets(ctx context.Context, f *excelize
 	return nil
 }
 
-// ImportUsers 从 Excel 批量导入用户（有效行入库，错误行返回明细）
-func (i *UserService) ImportUsers(ctx context.Context, filename string, data []byte) (*ImportUserResult, error) {
+func parseUserImportFile(filename string, data []byte) ([]userImportDraft, error) {
 	if len(data) == 0 {
 		return nil, ImportEmpty()
 	}
@@ -296,6 +295,15 @@ func (i *UserService) ImportUsers(ctx context.Context, filename string, data []b
 	}
 	if len(drafts) > UserImportMaxRows {
 		return nil, ImportTooMany()
+	}
+	return drafts, nil
+}
+
+// ImportUsers 从 Excel 批量导入用户（有效行入库，错误行返回明细）
+func (i *UserService) ImportUsers(ctx context.Context, filename string, data []byte) (*ImportUserResult, error) {
+	drafts, err := parseUserImportFile(filename, data)
+	if err != nil {
+		return nil, err
 	}
 
 	l := i.locker.New()
@@ -350,44 +358,24 @@ func (i *UserService) ImportUsers(ctx context.Context, filename string, data []b
 		return out, nil
 	}
 
-	users := make([]*model.User, len(prepared))
-	for idx := range prepared {
-		users[idx] = &prepared[idx].user
-	}
-
-	if err := i.userRepo.WithContext(ctx).SaveBatch(users); err != nil {
-		return nil, err
-	}
-
-	out.Created = len(prepared)
-	out.Failed = out.Total - out.Created
-	events := make([]*contractEvent.Event, 0, len(prepared))
-	for _, p := range prepared {
-		if len(p.roleIDs) == 0 {
-			continue
-		}
-		assignEvt, err := contractEvent.NewEvent(event.AssignRoleToUser, &AssignRoleToUser{
-			UserID:  p.user.ID,
-			RoleIDs: p.roleIDs,
-		}, contractEvent.WithPriority(contractEvent.PriorityHigh))
-		if err != nil {
-			return nil, err
-		}
-		events = append(events, assignEvt)
-	}
-
-	// 导入的用户已落库，事件统一在一个事务里登记，避免部分用户角色同步、部分没同步。
 	if err := i.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		for _, assignEvt := range events {
-			if err := i.eventBus.PublishTx(ctx, tx, assignEvt); err != nil {
+		repo := repository.NewUserRepository(tx).WithContext(ctx)
+		for _, item := range prepared {
+			if err := repo.Save(&item.user); err != nil {
 				return err
+			}
+			if len(item.roleIDs) > 0 {
+				if err := i.publishAssignedRoles(ctx, tx, item.user.ID, item.roleIDs); err != nil {
+					return err
+				}
 			}
 		}
 		return nil
 	}); err != nil {
 		return nil, err
 	}
-
+	out.Created = len(prepared)
+	out.Failed = out.Total - out.Created
 	return out, nil
 }
 
@@ -633,10 +621,13 @@ func parseImportSex(raw string) (int, bool) {
 func parseImportStatus(raw string) (int, bool) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" || raw == "启用" || raw == "1" {
-		return 1, true
+		return model.UserStatusEnabled, true
 	}
-	if raw == "停用" || raw == "禁用" || raw == "0" {
-		return 0, true
+	if raw == "停用" || raw == "禁用" || raw == "0" || raw == "2" {
+		return model.UserStatusDisabled, true
+	}
+	if raw == "待审核" || raw == "3" {
+		return model.UserStatusPending, true
 	}
 	return 0, false
 }
@@ -709,14 +700,14 @@ func buildDeptPathMaps(depts []model.Dept) (map[string]model.Dept, map[string]st
 		}
 		name := strings.TrimSpace(d.Name)
 		parentID := uint(d.ParentId)
-		if parentID == 0 || parentID == id {
+		if parentID == 0 {
 			pathOf[id] = name
 			return name
 		}
+		pathOf[id] = "" // Mark this node before following its parent so cyclic paths remain invalid.
 		parentPath := resolve(parentID)
 		if parentPath == "" {
-			pathOf[id] = name
-			return name
+			return ""
 		}
 		path := parentPath + "/" + name
 		pathOf[id] = path

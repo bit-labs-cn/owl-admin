@@ -20,6 +20,95 @@ import (
 	"gorm.io/gorm"
 )
 
+// SendVerificationCode 由短信模块内部挑选可用验证码模板、映射验证码/有效期变量并发送。
+func (s *SendService) SendVerificationCode(ctx context.Context, phone, code string) error {
+	tplCode := "verify_code"
+	vars := map[string]string{"code": code}
+	if s.templateRepo != nil {
+		_, list, err := s.templateRepo.WithContext(ctx).Retrieve(1, 10, func(tx *gorm.DB) {
+			tx.Where("status = ?", model.TemplateStatusActive).
+				Order("CASE WHEN code IN ('verify_code','bind_code','login_code') THEN 0 WHEN category = 'verification' THEN 1 ELSE 2 END, id ASC")
+		})
+		if err == nil && len(list) > 0 {
+			tplCode = list[0].Code
+			if rawVars := strings.TrimSpace(list[0].Variables); rawVars != "" {
+				var keys []string
+				if json.Unmarshal([]byte(rawVars), &keys) == nil {
+					codeAssigned := false
+					for _, k := range keys {
+						if k == "code" {
+							codeAssigned = true
+						}
+					}
+					for _, k := range keys {
+						kl := strings.ToLower(k)
+						switch {
+						case kl == "min" || kl == "minutes" || kl == "time" || kl == "expire":
+							vars[k] = "10"
+						case !codeAssigned:
+							vars[k] = code
+							codeAssigned = true
+						}
+					}
+				}
+			}
+		}
+	}
+	_, err := s.Send(ctx, &SendReq{
+		TemplateCode: tplCode,
+		Phone:        phone,
+		Variables:    vars,
+	})
+	return err
+}
+
+var (
+	// ErrWritebackPendingConfirm 表示外部短信服务商已受理，但本地写回失败，需人工或任务核对状态，禁止直接重发。
+	ErrWritebackPendingConfirm = errors.New("sms writeback pending confirm")
+)
+
+// WritebackPendingError 描述服务商已受理但本地写回失败的异常。
+type WritebackPendingError struct {
+	MessageID     uint
+	ProviderCode  string
+	ProviderMsgID string
+	Cause         error
+}
+
+func (e *WritebackPendingError) Error() string {
+	return fmt.Sprintf("消息 %d 已由服务商 %s 受理（外部单号 %s），但本地写回失败，请先核对状态后再决定是否处理: %v",
+		e.MessageID, e.ProviderCode, e.ProviderMsgID, e.Cause)
+}
+
+func (e *WritebackPendingError) Unwrap() error {
+	return ErrWritebackPendingConfirm
+}
+
+// BatchSendItem 记录批量发送中单个号码的结果，索引与请求 Phones 一一对应。
+type BatchSendItem struct {
+	Index         int            `json:"index"`
+	Phone         string         `json:"phone"`
+	Created       bool           `json:"created"`
+	MessageID     uint           `json:"messageId,string,omitempty"`
+	Status        string         `json:"status"`
+	ProviderCode  string         `json:"providerCode,omitempty"`
+	ProviderMsgID string         `json:"providerMsgId,omitempty"`
+	ErrorCode     string         `json:"errorCode,omitempty"`
+	ErrorMsg      string         `json:"errorMsg,omitempty"`
+	Message       *model.Message `json:"message,omitempty"`
+}
+
+// BatchSendResult 汇总一次批量发送的请求数、建单数、受理数、待核对数、失败数及逐项明细。
+type BatchSendResult struct {
+	BatchNo      string          `json:"batchNo"`
+	Total        int             `json:"total"`
+	Created      int             `json:"created"`
+	Accepted     int             `json:"accepted"`
+	Failed       int             `json:"failed"`
+	PendingCheck int             `json:"pendingCheck"`
+	Items        []BatchSendItem `json:"items"`
+}
+
 type SendReq struct {
 	TemplateCode string            `json:"templateCode" validate:"required" label:"模板编码"`
 	Phone        string            `json:"phone" validate:"required" label:"手机号"`
@@ -100,7 +189,9 @@ func (s *SendService) Send(ctx context.Context, req *SendReq) (*model.Message, e
 	}
 
 	// 执行发送
-	s.doSend(ctx, msg, tpl, content, req.Variables)
+	if err := s.doSend(ctx, msg, tpl, content, req.Variables); err != nil {
+		return msg, err
+	}
 
 	return s.finalizeSendResult(ctx, msg.ID)
 }
@@ -115,7 +206,7 @@ func (s *SendService) Resend(ctx context.Context, messageID uint) (*model.Messag
 		return nil, err
 	}
 	switch msg.Status {
-	case model.MessageStatusSent, model.MessageStatusDelivered:
+	case model.MessageStatusSent, model.MessageStatusDelivered, model.MessageStatusSending, model.MessageStatusUnknown:
 		return nil, MessageResendNotAllowed()
 	}
 
@@ -149,7 +240,9 @@ func (s *SendService) Resend(ctx context.Context, messageID uint) (*model.Messag
 		return nil, err
 	}
 
-	s.doSend(ctx, msg, tpl, content, variables)
+	if err := s.doSend(ctx, msg, tpl, content, variables); err != nil {
+		return msg, err
+	}
 	return s.finalizeSendResult(ctx, msg.ID)
 }
 
@@ -161,6 +254,13 @@ func (s *SendService) finalizeSendResult(ctx context.Context, messageID uint) (*
 	}
 	if updated == nil {
 		return nil, fmt.Errorf("短信记录不存在")
+	}
+	if updated.Status == model.MessageStatusUnknown {
+		return updated, &WritebackPendingError{
+			MessageID:     updated.ID,
+			ProviderCode:  updated.ProviderCode,
+			ProviderMsgID: updated.ProviderMsgID,
+		}
 	}
 	if updated.Status == model.MessageStatusPending || updated.Status == model.MessageStatusSending {
 		errMsg := "发送未完成，请检查短信通道与服务商配置"
@@ -179,7 +279,7 @@ func (s *SendService) finalizeSendResult(ctx context.Context, messageID uint) (*
 	return updated, nil
 }
 
-func (s *SendService) BatchSend(ctx context.Context, req *BatchSendReq) ([]*model.Message, error) {
+func (s *SendService) BatchSend(ctx context.Context, req *BatchSendReq) (*BatchSendResult, error) {
 	if err := s.validate.Struct(req); err != nil {
 		return nil, err
 	}
@@ -198,8 +298,13 @@ func (s *SendService) BatchSend(ctx context.Context, req *BatchSendReq) ([]*mode
 	content := renderTemplate(tpl.Content, req.Variables)
 	batchNo := uuid.New().String()
 
-	messages := make([]*model.Message, 0, len(req.Phones))
-	for _, phone := range req.Phones {
+	var createErr error
+	res := &BatchSendResult{
+		BatchNo: batchNo,
+		Total:   len(req.Phones),
+		Items:   make([]BatchSendItem, 0, len(req.Phones)),
+	}
+	for idx, phone := range req.Phones {
 		msg := &model.Message{
 			BatchNo:         batchNo,
 			Phone:           phone,
@@ -213,38 +318,74 @@ func (s *SendService) BatchSend(ctx context.Context, req *BatchSendReq) ([]*mode
 			IP:              req.IP,
 		}
 		if err := s.messageRepo.WithContext(ctx).Create(msg); err != nil {
+			createErr = err
+			res.Failed++
+			res.Items = append(res.Items, BatchSendItem{
+				Index:    idx,
+				Phone:    phone,
+				Created:  false,
+				Status:   model.MessageStatusFailed,
+				ErrorMsg: truncateString(err.Error(), maxErrorMsgLen),
+			})
 			continue
 		}
-		s.doSend(ctx, msg, tpl, content, req.Variables)
-		messages = append(messages, msg)
+		res.Created++
+		sendErr := s.doSend(ctx, msg, tpl, content, req.Variables)
+		if sendErr != nil && strings.TrimSpace(msg.ErrorMsg) == "" {
+			msg.ErrorMsg = truncateString(sendErr.Error(), maxErrorMsgLen)
+		}
+		item := BatchSendItem{
+			Index:         idx,
+			Phone:         phone,
+			Created:       true,
+			MessageID:     msg.ID,
+			Status:        msg.Status,
+			ProviderCode:  msg.ProviderCode,
+			ProviderMsgID: msg.ProviderMsgID,
+			ErrorCode:     msg.ErrorCode,
+			ErrorMsg:      msg.ErrorMsg,
+			Message:       msg,
+		}
+		switch {
+		case msg.Status == model.MessageStatusSent || msg.Status == model.MessageStatusDelivered:
+			res.Accepted++
+		case msg.Status == model.MessageStatusUnknown || errors.Is(sendErr, ErrWritebackPendingConfirm):
+			item.Status = model.MessageStatusUnknown
+			res.PendingCheck++
+		default:
+			res.Failed++
+		}
+		res.Items = append(res.Items, item)
 	}
-	return messages, nil
+	if res.Created == 0 && createErr != nil {
+		return res, fmt.Errorf("批量创建短信失败: %w", createErr)
+	}
+	return res, nil
 }
 
 // doSend 核心发送逻辑：通道选择 + 重试 + 轮转
-func (s *SendService) doSend(ctx context.Context, msg *model.Message, tpl *model.Template, content string, variables map[string]string) {
+func (s *SendService) doSend(ctx context.Context, msg *model.Message, tpl *model.Template, content string, variables map[string]string) error {
 	pctx := persistCtx(ctx)
-	_ = s.updateMsgStatus(pctx, msg, model.MessageStatusSending, "", "")
+	if err := s.updateMsgStatus(pctx, msg, model.MessageStatusSending, "", ""); err != nil {
+		return err
+	}
 
 	// 获取通道
 	channel, err := s.getChannel(pctx, tpl)
 	if err != nil {
-		_ = s.updateMsgStatus(pctx, msg, model.MessageStatusFailed, "", fmt.Sprintf("获取通道失败: %v", err))
-		return
+		return s.updateMsgStatus(pctx, msg, model.MessageStatusFailed, "", fmt.Sprintf("获取通道失败: %v", err))
 	}
 
 	// 解析通道中的服务商 ID 列表
 	providerIDs := parseProviderIDs(channel.ProviderIDs)
 	if len(providerIDs) == 0 {
-		_ = s.updateMsgStatus(pctx, msg, model.MessageStatusFailed, "", "通道中未配置服务商")
-		return
+		return s.updateMsgStatus(pctx, msg, model.MessageStatusFailed, "", "通道中未配置服务商")
 	}
 
 	// 获取服务商列表
 	providers, err := s.providerRepo.WithContext(pctx).FindEnabledByIDs(providerIDs)
 	if err != nil || len(providers) == 0 {
-		_ = s.updateMsgStatus(pctx, msg, model.MessageStatusFailed, "", "无可用服务商")
-		return
+		return s.updateMsgStatus(pctx, msg, model.MessageStatusFailed, "", "无可用服务商")
 	}
 
 	// 根据策略排序服务商
@@ -255,31 +396,30 @@ func (s *SendService) doSend(ctx context.Context, msg *model.Message, tpl *model
 
 	// 逐服务商尝试发送（含重试）
 	for _, provider := range orderedProviders {
-		maxAttempts := channel.RetryCount
-		// 号码认证有平台级频控，同一手机号短时间多次调用会返回 biz.FREQUENCY
-		if provider.Code == "aliyun_pnvs" {
-			maxAttempts = 0
+		p, err := sms_provider.Get(provider.Code)
+		if err != nil {
+			msg.ErrorCode, msg.ErrorMsg = normalizeSendError(err)
+			continue
 		}
+		if err := p.Init(provider.ConfigJSON); err != nil {
+			msg.ErrorCode, msg.ErrorMsg = normalizeSendError(err)
+			continue
+		}
+
+		maxAttempts := sms_provider.ResolveMaxAttempts(p, channel.RetryCount)
+		// 确定服务商侧模板编码
+		tplCode := tpl.Code
+		if v, ok := tplMap[provider.Code]; ok {
+			tplCode = v
+		}
+
 		for attempt := 0; attempt <= maxAttempts; attempt++ {
 			if attempt > 0 {
-				time.Sleep(time.Duration(channel.RetryInterval) * time.Second)
-			}
-
-			// 获取服务商实例
-			p, err := sms_provider.Get(provider.Code)
-			if err != nil {
-				continue
-			}
-			if err := p.Init(provider.ConfigJSON); err != nil {
-				continue
-			}
-
-			// 确定服务商侧模板编码
-			tplCode := ""
-			if v, ok := tplMap[provider.Code]; ok {
-				tplCode = v
-			} else {
-				tplCode = tpl.Code
+				select {
+				case <-ctx.Done():
+					return s.updateMsgStatus(pctx, msg, model.MessageStatusFailed, "", ctx.Err().Error())
+				case <-time.After(time.Duration(channel.RetryInterval) * time.Second):
+				}
 			}
 
 			sendReq := &sms_provider.SendRequest{
@@ -294,7 +434,7 @@ func (s *SendService) doSend(ctx context.Context, msg *model.Message, tpl *model
 			if err != nil {
 				msg.RetryCount = attempt
 				msg.ErrorCode, msg.ErrorMsg = normalizeSendError(err)
-				if sms_provider.IsFrequencyError(err) {
+				if !sms_provider.ShouldRetrySend(p, err) {
 					break
 				}
 				continue // 重试或切换服务商
@@ -312,8 +452,16 @@ func (s *SendService) doSend(ctx context.Context, msg *model.Message, tpl *model
 			msg.ErrorMsg = ""
 			msg.ErrorCode = ""
 			msg.ChannelID = &channel.ID
-			_ = s.messageRepo.WithContext(pctx).Save(msg)
-			return
+			if err := s.messageRepo.WithContext(pctx).Save(msg); err != nil {
+				msg.Status = model.MessageStatusUnknown
+				return &WritebackPendingError{
+					MessageID:     msg.ID,
+					ProviderCode:  provider.Code,
+					ProviderMsgID: result.ProviderMsgID,
+					Cause:         err,
+				}
+			}
+			return nil
 		}
 	}
 
@@ -321,7 +469,7 @@ func (s *SendService) doSend(ctx context.Context, msg *model.Message, tpl *model
 	if strings.TrimSpace(msg.ErrorMsg) == "" {
 		msg.ErrorMsg = "所有服务商发送失败"
 	}
-	_ = s.updateMsgStatus(pctx, msg, model.MessageStatusFailed, msg.ErrorCode, msg.ErrorMsg)
+	return s.updateMsgStatus(pctx, msg, model.MessageStatusFailed, msg.ErrorCode, msg.ErrorMsg)
 }
 
 func (s *SendService) getChannel(ctx context.Context, tpl *model.Template) (*model.Channel, error) {

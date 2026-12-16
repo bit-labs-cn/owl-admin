@@ -121,7 +121,7 @@ type CatalogRepositoryInterface interface {
 
 	CreateSchedule(ctx context.Context, row *model.NotifySchedule) error
 	FindSchedule(ctx context.Context, id uint) (*model.NotifySchedule, error)
-	SaveSchedule(ctx context.Context, row *model.NotifySchedule) error
+	SaveSchedule(ctx context.Context, row *model.NotifySchedule, expectedStatus int) error
 	ListSchedules(ctx context.Context, q ScheduleQuery) (int64, []ScheduleDTO, error)
 	ClaimDueSchedules(ctx context.Context, now time.Time, limit int) ([]model.NotifySchedule, error)
 	ClaimSchedule(ctx context.Context, id uint, planAt *time.Time) (bool, error)

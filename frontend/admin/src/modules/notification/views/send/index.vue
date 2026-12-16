@@ -2,18 +2,8 @@
 import { computed, h, ref } from "vue";
 import { message } from "@bit-labs.cn/owl-ui/utils/message";
 import { useRenderIcon } from "@bit-labs.cn/owl-ui/components/ReIcon/src/hooks";
-import {
-  channelOptions,
-  labelOf
-} from "../../labels";
-import {
-  ChannelDingTalk,
-  ChannelEmail,
-  ChannelInApp,
-  ChannelSMS,
-  ChannelWeCom,
-  KindTodo
-} from "../../constants";
+import { labelOf } from "../../labels";
+import { KindTodo } from "../../constants";
 import { NOTIFY_PERMS } from "../../../../permissions";
 import { dialogService } from "@bit-labs.cn/owl-ui/components/ReDialog";
 import RichTextEditor from "../../components/RichTextEditor.vue";
@@ -37,6 +27,7 @@ const {
   sending,
   recipients,
   typeOptions,
+  channelCapabilities,
   audience,
   audienceMode,
   recipientLabel,
@@ -72,43 +63,7 @@ const audienceModes: { value: AudienceMode; label: string }[] = [
   { value: "group", label: "按用户组" }
 ];
 
-const channelRows = [
-  {
-    value: ChannelInApp,
-    label: "站内信",
-    desc: "写入收件箱，并实时推送到在线浏览器",
-    tag: "已接入",
-    connected: true
-  },
-  {
-    value: ChannelEmail,
-    label: "邮件",
-    desc: "站内用户用账号邮箱，外部人员用填写邮箱",
-    tag: "已接入",
-    connected: true
-  },
-  {
-    value: ChannelWeCom,
-    label: "企业微信",
-    desc: "群机器人推送，整群共用一条消息",
-    tag: "已接入",
-    connected: true
-  },
-  {
-    value: ChannelSMS,
-    label: "短信",
-    desc: "暂未接入发送器，选中后会记为跳过",
-    tag: "未接入",
-    connected: false
-  },
-  {
-    value: ChannelDingTalk,
-    label: "钉钉",
-    desc: "暂未接入发送器，选中后会记为跳过",
-    tag: "未接入",
-    connected: false
-  }
-];
+const channelRows = computed(() => channelCapabilities.value);
 
 const totalText = computed(() => estimate.value.total.toLocaleString("zh-CN"));
 

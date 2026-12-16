@@ -84,7 +84,7 @@ owl-admin/
 ### 环境要求
 
 - Go：`1.24.x`（见 [go.mod](file:///d:/project/bit-labs/owl-admin/go.mod#L1-L6)）
-- 数据库：PostgreSQL / MySQL / SQLite（三选一，取决于 `conf/database.yaml`）
+- 数据库：PostgreSQL / MySQL / SQLite（三选一，取决于 `conf/database.yaml`）。[多租户插件兼容范围与测试](app/tenant/README.md)
 - Redis：用于分布式锁与缓存（`conf/redis.yaml`）
 
 > 重要：本项目 `go.mod` 中对 `bit-labs.cn/owl` 使用了本地 `replace ../owl`，需确保同级目录存在 `owl/`（例如：`d:/project/bit-labs/owl`），或自行调整 `replace` 指向。

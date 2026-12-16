@@ -9,6 +9,24 @@ export function statusTagType(status: number) {
   return "info";
 }
 
+export function userTypeMeta(userType?: string): {
+  label: string;
+  type: "danger" | "primary" | "success" | "info";
+} {
+  switch (userType) {
+    case "super_admin":
+      return { label: "平台管理员", type: "danger" };
+    case "delegated_admin":
+      return { label: "授权组织超管", type: "primary" };
+    case "tenant_admin":
+      return { label: "租户超管", type: "success" };
+    case "user":
+      return { label: "普通用户", type: "info" };
+    default:
+      return { label: userType || "—", type: "info" };
+  }
+}
+
 export function formatOperateTime(value: unknown) {
   const n = typeof value === "number" ? value : Number(value);
   if (!Number.isFinite(n) || n <= 0) return "—";
@@ -21,7 +39,39 @@ export function createColumns(pagination?: TablePaginationInput): TableColumnLis
   return [
     tableIndexColumn(pagination),
     { label: "ID", prop: "id", width: 90 },
+    {
+      label: "所属租户",
+      prop: "tenantName",
+      minWidth: 140,
+      cellRenderer: ({ row }) => {
+        if (!row.tenantId) {
+          return (
+            <el-tag size="small" type="warning" effect="light">
+              {row.tenantName || "平台全局"}
+            </el-tag>
+          );
+        }
+        return (
+          <span>
+            {row.tenantName ? `${row.tenantName} (${row.tenantId})` : row.tenantId}
+          </span>
+        );
+      }
+    },
     { label: "操作人", prop: "userName", minWidth: 120 },
+    {
+      label: "操作身份",
+      prop: "userType",
+      minWidth: 120,
+      cellRenderer: ({ row }) => {
+        const meta = userTypeMeta(row.userType);
+        return (
+          <el-tag size="small" type={meta.type} effect="light">
+            {meta.label}
+          </el-tag>
+        );
+      }
+    },
     { label: "请求方式", prop: "method", minWidth: 100 },
     { label: "接口地址", prop: "path", minWidth: 160, align: "left" },
     { label: "接口名称", prop: "apiName", minWidth: 160, align: "left" },

@@ -33,6 +33,11 @@ func toIDs(values []any) []uint {
 	return out
 }
 
+// ChannelCapabilities 返回各通知渠道的接入与开启状态。
+func (h *SendHandle) ChannelCapabilities(ctx *gin.Context) {
+	router.Success(ctx, h.svc.ChannelCapabilities(ctx.Request.Context()))
+}
+
 // Audience 返回角色、部门树和用户组选项。
 func (h *SendHandle) Audience(ctx *gin.Context) {
 	options, err := h.svc.AudienceOptions(ctx.Request.Context())

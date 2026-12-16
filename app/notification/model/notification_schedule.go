@@ -3,6 +3,7 @@ package model
 import (
 	"time"
 
+	"bit-labs.cn/owl-admin/app/tenant"
 	"bit-labs.cn/owl/provider/db"
 )
 
@@ -11,6 +12,7 @@ import (
 // 这样计划期间入职、调岗的人也能按发送当时的组织关系收到。
 type NotifySchedule struct {
 	db.BaseModel
+	tenant.Owned
 	Kind     int        `gorm:"not null;default:1;comment:1通知 2待办" json:"kind"`
 	TypeCode string     `gorm:"size:64;not null;default:'';comment:消息类型编码" json:"typeCode"`
 	Title    string     `gorm:"size:255;not null;default:'';comment:标题" json:"title"`

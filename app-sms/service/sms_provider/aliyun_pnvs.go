@@ -30,6 +30,12 @@ func init() { Register("aliyun_pnvs", func() SmsProvider { return &AliyunPnvsPro
 func (p *AliyunPnvsProvider) Name() string { return "阿里云号码认证" }
 func (p *AliyunPnvsProvider) Code() string { return "aliyun_pnvs" }
 
+// MaxRetriesOverride 禁用平台级频控接口的自动重试，避免触发 biz.FREQUENCY。
+func (p *AliyunPnvsProvider) MaxRetriesOverride() (int, bool) { return 0, true }
+
+// IsRetryable 频率限制错误不允许在同服务商上立即重试。
+func (p *AliyunPnvsProvider) IsRetryable(err error) bool { return !IsFrequencyError(err) }
+
 func (p *AliyunPnvsProvider) Init(configJSON string) error {
 	p.configJSON = configJSON
 	var cfg aliyunPnvsConfig

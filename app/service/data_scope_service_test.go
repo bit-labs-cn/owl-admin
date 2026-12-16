@@ -174,7 +174,7 @@ func TestLogServiceScopeFilter(t *testing.T) {
 		}
 	}
 
-	svc := NewLogService(repository.NewLogRepository(f.db), validatorv10.New())
+	svc := NewLogService(f.db, repository.NewLogRepository(f.db), validatorv10.New())
 	_, list, err := svc.RetrieveLoginLogs(f.ctx(t, &f.dev1), &RetrieveLoginLogsReq{})
 	if err != nil {
 		t.Fatal(err)

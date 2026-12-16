@@ -6,6 +6,7 @@ import OperationLogDetail from "./OperationLogDetail.vue";
 import { PureTableBar } from "@bit-labs.cn/owl-ui/components/RePureTableBar";
 import { dialogService } from "@bit-labs.cn/owl-ui/components/ReDialog";
 import { useRenderIcon } from "@bit-labs.cn/owl-ui/components/ReIcon/src/hooks";
+import { useUserStoreHook } from "@bit-labs.cn/owl-ui/store/modules/user";
 import { ADMIN_PERMS } from "../../permissions";
 
 import Refresh from "@iconify-icons/ep/refresh";
@@ -17,6 +18,10 @@ defineOptions({
 
 const formRef = ref();
 const tableRef = ref();
+const userStore = useUserStoreHook();
+const isPlatformMode = computed(
+  () => userStore.isSuperAdmin && !userStore.currentTenantId
+);
 const {
   form,
   loading,
@@ -51,6 +56,36 @@ function openDetail(row) {
       :model="form"
       class="search-form bg-bg_color w-[99/100] pl-8 pt-[12px] overflow-auto"
     >
+      <el-form-item v-if="isPlatformMode" label="所属租户：" prop="tenantId">
+        <el-select
+          v-model="form.tenantId"
+          placeholder="全部租户"
+          clearable
+          filterable
+          class="!w-[170px]"
+        >
+          <el-option label="平台全局" value="__platform__" />
+          <el-option
+            v-for="item in userStore.tenants"
+            :key="item.code"
+            :label="`${item.name} (${item.code})`"
+            :value="item.code"
+          />
+        </el-select>
+      </el-form-item>
+      <el-form-item label="操作身份：" prop="userType">
+        <el-select
+          v-model="form.userType"
+          placeholder="全部身份"
+          clearable
+          class="!w-[140px]"
+        >
+          <el-option label="平台管理员" value="super_admin" />
+          <el-option label="授权组织超管" value="delegated_admin" />
+          <el-option label="租户超管" value="tenant_admin" />
+          <el-option label="普通用户" value="user" />
+        </el-select>
+      </el-form-item>
       <el-form-item label="操作人：" prop="userName">
         <el-input
           v-model="form.userName"

@@ -10,7 +10,7 @@ import (
 )
 
 type TwilioProvider struct {
-	client   *twilio.RestClient
+	client     *twilio.RestClient
 	configJSON string
 }
 

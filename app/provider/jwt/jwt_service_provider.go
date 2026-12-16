@@ -5,6 +5,7 @@ import (
 
 	"bit-labs.cn/owl/contract/foundation"
 	"bit-labs.cn/owl/provider/conf"
+	"gorm.io/gorm"
 )
 
 type JwtServiceProvider struct {
@@ -16,15 +17,17 @@ func (s *JwtServiceProvider) Description() string {
 }
 
 func (s *JwtServiceProvider) Register() {
-	s.app.Register(func(c *conf.Configure) *JWTService {
+	s.app.Register(func(c *conf.Configure, db *gorm.DB) *JWTService {
 		var opt JWTOptions
 		_ = c.GetConfig("jwt", &opt)
 
-		return NewJWTService(JWTOptions{
+		service := NewJWTService(JWTOptions{
 			SigningKey: opt.SigningKey,
 			Expire:     opt.Expire,
 			Issuer:     opt.Issuer,
 		})
+		service.db = db
+		return service
 	})
 }
 func (s *JwtServiceProvider) Boot() {

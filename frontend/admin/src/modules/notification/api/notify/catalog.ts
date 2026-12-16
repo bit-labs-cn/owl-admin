@@ -5,7 +5,7 @@ class TypeAPI {
     return http.request<ResultTable>("get", "/api/v1/notify/types", { params }, { silentMessage: true });
   };
   options = () => {
-    return http.request<Result>("get", "/api/v1/notify/type-options", {}, { silentMessage: true });
+    return http.request<Result>("get", "/api/v1/notify/type-options", {}, { silentMessage: true, silentError: true });
   };
   create = (data?: object) => {
     return http.request<Result>("post", "/api/v1/notify/types", { data });
@@ -78,6 +78,9 @@ class SendAPI {
   };
   audience = () => {
     return http.request<Result>("get", "/api/v1/notify/audience-options", {}, { silentMessage: true });
+  };
+  channelCapabilities = () => {
+    return http.request<Result>("get", "/api/v1/notify/channel-capabilities", {}, { silentMessage: true });
   };
   estimate = (data?: object) => {
     return http.request<Result>("post", "/api/v1/notify/audience-estimate", { data }, { silentMessage: true });

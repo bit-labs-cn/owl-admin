@@ -67,6 +67,18 @@ func TestClaimDueSchedulesOnlyClaimsDuePendingOnce(t *testing.T) {
 		t.Fatalf("second claim = %+v", again)
 	}
 
+	due.Status = model.ScheduleStatusCanceled
+	if err := repo.SaveSchedule(ctx, &due, model.ScheduleStatusPending); err == nil {
+		t.Fatal("stale cancellation accepted")
+	}
+	recovered, err := repo.ClaimDueSchedules(ctx, now.Add(31*time.Minute), 10)
+	if err != nil || len(recovered) != 1 || recovered[0].Attempts != 2 {
+		t.Fatalf("recovery = %v, %v", recovered, err)
+	}
+	claimed[0].Status = model.ScheduleStatusSent
+	if err := repo.SaveSchedule(ctx, &claimed[0], model.ScheduleStatusSending); err == nil {
+		t.Fatal("expired claim accepted")
+	}
 	// 未到点的任务仍然是待发送
 	stored, err := repo.FindSchedule(ctx, future.ID)
 	if err != nil || stored == nil {

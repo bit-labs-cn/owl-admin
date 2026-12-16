@@ -30,3 +30,11 @@ type SmsProvider interface {
 	// QueryStatus 查询消息状态（可选，部分服务商支持）
 	QueryStatus(ctx context.Context, providerMsgID string) (status string, err error)
 }
+
+// RetryPolicy 描述短信服务商的重试策略；未实现时沿用通道默认配置。
+type RetryPolicy interface {
+	// MaxRetriesOverride 返回允许的最大重试次数；第二个返回值为 false 时沿用通道配置。
+	MaxRetriesOverride() (int, bool)
+	// IsRetryable 判断发送错误是否允许继续重试；返回 false 时立即停止当前服务商重试。
+	IsRetryable(err error) bool
+}

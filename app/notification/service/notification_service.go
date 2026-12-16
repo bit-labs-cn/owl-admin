@@ -1,7 +1,9 @@
 package service
 
 import (
+	"bit-labs.cn/owl-admin/app/tenant"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -77,14 +79,50 @@ func (s *NotificationService) getChannel(code string) contract.ChannelSender {
 // SendDirect 发送定向消息（通知或待办，写扩散双表落地）。
 // 外部渠道写入发送记录，并在同一事务里发布事件，由消费者实际投递。
 func (s *NotificationService) SendDirect(ctx context.Context, msg *contract.DirectMessage) error {
+	prepared, err := s.prepareDirectMessage(ctx, msg)
+	if err != nil {
+		return err
+	}
+	if prepared == nil {
+		return nil
+	}
+
+	duplicated, err := s.persistDirectMessage(ctx, prepared)
+	if err != nil || duplicated {
+		return err
+	}
+
+	for _, uid := range prepared.inAppUsers {
+		s.hub.Publish(ctx, PushEvent{
+			PrincipalType: 1,
+			PrincipalID:   uid,
+			Event:         "inbox",
+			Payload: map[string]any{
+				"id":    prepared.row.ID,
+				"title": prepared.row.Title,
+				"kind":  prepared.row.Kind,
+			},
+		})
+	}
+	return nil
+}
+
+type preparedDirectMessage struct {
+	row        *model.NotifyMessage
+	inAppUsers []uint
+	deliveries []model.NotifyDelivery
+	bizKey     string
+}
+
+func (s *NotificationService) prepareDirectMessage(ctx context.Context, msg *contract.DirectMessage) (*preparedDirectMessage, error) {
 	if msg == nil {
-		return Invalid("消息不能为空")
+		return nil, Invalid("消息不能为空")
 	}
 	title := strings.TrimSpace(msg.Title)
 	userIDs := dedupeUsers(msg.UserIDs)
 	externals := normalizeExternals(msg.ExternalRecipients)
 	if len(userIDs) == 0 && len(externals) == 0 {
-		return Invalid("接收人不能为空")
+		return nil, Invalid("接收人不能为空")
 	}
 
 	kind := msg.Kind
@@ -94,26 +132,9 @@ func (s *NotificationService) SendDirect(ctx context.Context, msg *contract.Dire
 	typeCode := strings.TrimSpace(msg.TypeCode)
 	bizKey := strings.TrimSpace(msg.BizKey)
 
-	var defaults []string
-	var tpl *model.NotifyTemplate
-	if typeCode != "" {
-		typ, err := s.catalog.FindTypeByCode(ctx, typeCode)
-		if err != nil {
-			return err
-		}
-		if typ == nil || typ.Status != model.TypeStatusEnabled {
-			return NotFound("消息类型不存在或已停用")
-		}
-		defaults, err = decodeChannels(typ.DefaultChannels)
-		if err != nil {
-			return Invalid("消息类型的默认渠道无法读取")
-		}
-		if !msg.SkipTemplate {
-			tpl, err = s.catalog.FindTemplate(ctx, typeCode)
-			if err != nil {
-				return err
-			}
-		}
+	defaults, tpl, err := s.resolveTypeAndTemplate(ctx, typeCode, msg.SkipTemplate)
+	if err != nil {
+		return nil, err
 	}
 
 	emailOn, wecomOn, _ := s.channelGates(ctx)
@@ -122,36 +143,106 @@ func (s *NotificationService) SendDirect(ctx context.Context, msg *contract.Dire
 	})
 
 	// 正文统一成 HTML 再分发：站内信和邮件直接用它，纯文本渠道由 forChannel 转回文字
-	content := ContentHTML(msg.Content)
-	rendered, err := renderTemplate(tpl, msg.Vars, title, content, msg.Link)
+	rendered, err := renderTemplate(tpl, msg.Vars, title, ContentHTML(msg.Content), msg.Link)
 	if err != nil {
-		return Invalid(err.Error())
+		return nil, Invalid(err.Error())
 	}
 	inAppCopy := rendered.forChannel(model.ChannelInApp)
 	if strings.TrimSpace(inAppCopy.Title) == "" {
-		return Invalid("消息标题不能为空；用消息类型时请给类型模板或标题")
+		return nil, Invalid("消息标题不能为空；用消息类型时请给类型模板或标题")
 	}
 
 	contacts, err := s.catalog.ListContacts(ctx, userIDs)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	contactByID := make(map[uint]repository.UserContact, len(contacts))
 	for _, contact := range contacts {
 		contactByID[contact.ID] = contact
 	}
-	sentAt := time.Now()
 
+	inAppUsers, deliveries := buildDirectDeliveries(plan, rendered, contactByID, externals, effectiveChannels(msg.Channels, defaults, typeCode != ""), emailOn, time.Now())
+	if len(inAppUsers) == 0 && len(deliveries) == 0 {
+		return nil, nil
+	}
+	payloadJSON := toJSON(msg.Payload)
+	for i := range deliveries {
+		deliveries[i].Payload = payloadJSON
+	}
+
+	row := &model.NotifyMessage{
+		Kind:     kind,
+		TypeCode: typeCode,
+		BizKey:   bizKey,
+		Title:    inAppCopy.Title,
+		Content:  inAppCopy.Content,
+		Link:     inAppCopy.Link,
+		DueAt:    msg.DueAt,
+		SenderID: msg.SenderID,
+	}
+	if bizKey != "" {
+		tenantID, _ := tenant.ID(ctx)
+		digest := fmt.Sprintf("%x", sha256.Sum256([]byte(tenantID+"\x00"+bizKey)))
+		row.DedupKey = &digest
+	}
+
+	return &preparedDirectMessage{
+		row:        row,
+		inAppUsers: inAppUsers,
+		deliveries: deliveries,
+		bizKey:     bizKey,
+	}, nil
+}
+
+func (s *NotificationService) resolveTypeAndTemplate(ctx context.Context, typeCode string, skipTemplate bool) ([]string, *model.NotifyTemplate, error) {
+	if typeCode == "" {
+		return nil, nil, nil
+	}
+	typ, err := s.catalog.FindTypeByCode(ctx, typeCode)
+	if err != nil {
+		return nil, nil, err
+	}
+	if typ == nil || typ.Status != model.TypeStatusEnabled {
+		return nil, nil, NotFound("消息类型不存在或已停用")
+	}
+	defaults, err := decodeChannels(typ.DefaultChannels)
+	if err != nil {
+		return nil, nil, Invalid("消息类型的默认渠道无法读取")
+	}
+	if skipTemplate {
+		return defaults, nil, nil
+	}
+	tpl, err := s.catalog.FindTemplate(ctx, typeCode)
+	if err != nil {
+		return nil, nil, err
+	}
+	return defaults, tpl, nil
+}
+
+func buildDirectDeliveries(
+	plan sendPlan,
+	rendered renderedSet,
+	contactByID map[uint]repository.UserContact,
+	externals []contract.ExternalRecipient,
+	effective []string,
+	emailOn bool,
+	sentAt time.Time,
+) ([]uint, []model.NotifyDelivery) {
 	inAppUsers := make([]uint, 0, len(plan.Users))
 	emailUsers := make([]uint, 0, len(plan.Users))
+	extraByChannel := make(map[string][]uint)
 	var deliveries []model.NotifyDelivery
+
 	for _, user := range plan.Users {
 		if user.InApp {
 			inAppUsers = append(inAppUsers, user.UserID)
-			deliveries = append(deliveries, inAppDelivery(user.UserID, inAppCopy, contactByID[user.UserID], sentAt))
+			deliveries = append(deliveries, inAppDelivery(user.UserID, rendered.forChannel(model.ChannelInApp), contactByID[user.UserID], sentAt))
 		}
 		if user.Email {
 			emailUsers = append(emailUsers, user.UserID)
+		}
+		for _, ch := range user.External {
+			extraByChannel[ch] = append(extraByChannel[ch], user.UserID)
 		}
 		for _, skip := range user.Skips {
 			copy := rendered.forChannel(skip.Channel)
@@ -174,6 +265,17 @@ func (s *NotificationService) SendDirect(ctx context.Context, msg *contract.Dire
 			deliveries = append(deliveries, delivery)
 		}
 	}
+	for channel, uids := range extraByChannel {
+		copy := rendered.forChannel(channel)
+		for _, uid := range uids {
+			delivery := pendingDelivery(0, uid, channel, copy)
+			if contact, ok := contactByID[uid]; ok {
+				delivery.RecipientName = contactName(contact)
+				delivery.RecipientEmail = strings.TrimSpace(contact.Email)
+			}
+			deliveries = append(deliveries, delivery)
+		}
+	}
 	if plan.WeCom {
 		copy := rendered.forChannel(model.ChannelWeCom)
 		delivery := pendingDelivery(0, 0, model.ChannelWeCom, copy)
@@ -181,30 +283,15 @@ func (s *NotificationService) SendDirect(ctx context.Context, msg *contract.Dire
 		delivery.RecipientName = "群机器人"
 		deliveries = append(deliveries, delivery)
 	}
-	deliveries = append(deliveries, externalDeliveries(externals, rendered, effectiveChannels(msg.Channels, defaults, typeCode != ""), emailOn)...)
-	if len(inAppUsers) == 0 && len(deliveries) == 0 {
-		return nil
-	}
-	payloadJSON := toJSON(msg.Payload)
-	for i := range deliveries {
-		deliveries[i].Payload = payloadJSON
-	}
+	deliveries = append(deliveries, externalDeliveries(externals, rendered, effective, emailOn)...)
+	return inAppUsers, deliveries
+}
 
-	row := &model.NotifyMessage{
-		Kind:     kind,
-		TypeCode: typeCode,
-		BizKey:   bizKey,
-		Title:    inAppCopy.Title,
-		Content:  inAppCopy.Content,
-		Link:     inAppCopy.Link,
-		DueAt:    msg.DueAt,
-		SenderID: msg.SenderID,
-	}
-
+func (s *NotificationService) persistDirectMessage(ctx context.Context, prepared *preparedDirectMessage) (bool, error) {
 	var duplicated bool
-	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if bizKey != "" {
-			exist, findErr := s.messages.FindByBizKey(ctx, tx, bizKey)
+	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if prepared.bizKey != "" {
+			exist, findErr := s.messages.FindByBizKey(ctx, tx, prepared.bizKey)
 			if findErr != nil {
 				return findErr
 			}
@@ -214,25 +301,25 @@ func (s *NotificationService) SendDirect(ctx context.Context, msg *contract.Dire
 			}
 		}
 
-		if err := s.messages.CreateDirect(ctx, tx, row, inAppUsers); err != nil {
+		if err := s.messages.CreateDirect(ctx, tx, prepared.row, prepared.inAppUsers); err != nil {
 			return err
 		}
 
-		for i := range deliveries {
-			deliveries[i].MessageID = row.ID
+		for i := range prepared.deliveries {
+			prepared.deliveries[i].MessageID = prepared.row.ID
 		}
 
-		if err := s.catalog.CreateDeliveries(ctx, tx, deliveries); err != nil {
+		if err := s.catalog.CreateDeliveries(ctx, tx, prepared.deliveries); err != nil {
 			return err
 		}
 
-		for i := range deliveries {
-			if deliveries[i].Status != model.DeliveryStatusPending {
+		for i := range prepared.deliveries {
+			if prepared.deliveries[i].Status != model.DeliveryStatusPending {
 				continue
 			}
 			evt, evtErr := contractEvent.NewEvent(notifEvent.TopicNotifyChannelSend, notifEvent.ChannelSendPayload{
-				DeliveryID: deliveries[i].ID,
-			}, contractEvent.WithSource("notify"), contractEvent.WithSubject(fmt.Sprintf("delivery:%d", deliveries[i].ID)))
+				DeliveryID: prepared.deliveries[i].ID,
+			}, contractEvent.WithSource("notify"), contractEvent.WithSubject(fmt.Sprintf("delivery:%d", prepared.deliveries[i].ID)))
 			if evtErr != nil {
 				return evtErr
 			}
@@ -244,25 +331,15 @@ func (s *NotificationService) SendDirect(ctx context.Context, msg *contract.Dire
 		return nil
 	})
 	if err != nil {
-		return err
+		if prepared.bizKey != "" {
+			existing, lookupErr := s.messages.FindByBizKey(ctx, nil, prepared.bizKey)
+			if lookupErr == nil && existing != nil {
+				return true, nil
+			}
+		}
+		return false, err
 	}
-	if duplicated {
-		return nil
-	}
-
-	for _, uid := range inAppUsers {
-		s.hub.Publish(ctx, PushEvent{
-			PrincipalType: 1,
-			PrincipalID:   uid,
-			Event:         "inbox",
-			Payload: map[string]any{
-				"id":    row.ID,
-				"title": row.Title,
-				"kind":  row.Kind,
-			},
-		})
-	}
-	return nil
+	return duplicated, nil
 }
 
 // CompleteByBizKey 根据业务主键办结待办并触发销项事件

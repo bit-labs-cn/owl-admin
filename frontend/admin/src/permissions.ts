@@ -50,14 +50,6 @@ export const ADMIN_PERMS = {
     delete: "admin:position:Delete",
     changeStatus: "admin:position:ChangeStatus"
   },
-  dict: {
-    create: "admin:dict:Create",
-    update: "admin:dict:Update",
-    delete: "admin:dict:Delete",
-    createItem: "admin:dict:CreateItem",
-    updateItem: "admin:dict:UpdateItem",
-    deleteItem: "admin:dict:DeleteItem"
-  },
   setting: {
     update: "admin:setting:Update"
   },
@@ -115,6 +107,26 @@ export const ADMIN_PERMS = {
     stats: "admin:scheduler:Stats",
     actions: "admin:scheduler:RetrieveActions",
     actionOptions: "admin:scheduler:ActionOptions"
+  },
+  tenant: {
+    list: "admin:tenant:Retrieve",
+    detail: "admin:tenant:Detail",
+    create: "admin:tenant:Create",
+    update: "admin:tenant:Update",
+    delete: "admin:tenant:Delete",
+    changeStatus: "admin:tenant:ChangeStatus",
+    members: "admin:tenant:ListMembers",
+    upsertMember: "admin:tenant:UpsertMember",
+    removeMember: "admin:tenant:RemoveMember",
+    setAdmin: "admin:tenant:SetAdmin"
+  },
+  tenantManager: {
+    list: "admin:tenant-manager:Retrieve",
+    options: "admin:tenant-manager:Options",
+    create: "admin:tenant-manager:Create",
+    update: "admin:tenant-manager:Update",
+    changeStatus: "admin:tenant-manager:ChangeStatus",
+    delete: "admin:tenant-manager:Delete"
   }
 } as const;
 

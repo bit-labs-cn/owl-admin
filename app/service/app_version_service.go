@@ -247,7 +247,8 @@ func (i *AppVersionService) ChangeStatus(ctx context.Context, req *db.ChangeStat
 	}
 	defer l.Unlock()
 
-	return i.BaseRepository.ChangeStatus(req)
+	repo := i.BaseRepository
+	return repo.WithContext(ctx).ChangeStatus(req)
 }
 
 func (i *AppVersionService) Retrieve(ctx context.Context, req *RetrieveAppVersionReq) (count int64, list []model.AppVersion, err error) {

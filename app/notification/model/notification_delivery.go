@@ -3,12 +3,14 @@ package model
 import (
 	"time"
 
+	"bit-labs.cn/owl-admin/app/tenant"
 	"bit-labs.cn/owl/provider/db"
 )
 
 // NotifyDelivery 是一条外部渠道投递结果。UserID 为 0 且接收人类型为群发时表示群机器人。
 type NotifyDelivery struct {
 	db.BaseModel
+	tenant.Owned
 	MessageID uint   `gorm:"not null;index:idx_notify_delivery_msg;comment:消息ID" json:"messageId,string"`
 	UserID    uint   `gorm:"not null;default:0;index:idx_notify_delivery_user;comment:接收人用户ID，0 表示群发或外部人员" json:"userId,string"`
 	Channel   string `gorm:"size:32;not null;default:'';index:idx_notify_delivery_channel;comment:渠道" json:"channel"`

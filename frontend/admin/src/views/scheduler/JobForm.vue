@@ -12,6 +12,7 @@ import {
   scriptTypeOptions
 } from "./constants";
 import { describeCron } from "./cronPreset";
+import { applyActionParamDefaults, buildSchedulerJobPayload } from "./jobPayload";
 import CronBuilder from "./CronBuilder.vue";
 import ActionPicker from "./ActionPicker.vue";
 import type {
@@ -107,11 +108,7 @@ function paramOptions(param: SchedulerActionParam): SchedulerActionOption[] {
 
 /** 合并默认值，保证表单提交时参数完整。 */
 function applyParamDefaults(action: SchedulerAction) {
-  for (const param of action.params) {
-    if (newFormInline.actionParams[param.name] == null) {
-      newFormInline.actionParams[param.name] = param.default ?? "";
-    }
-  }
+  applyActionParamDefaults(action, newFormInline.actionParams);
 }
 
 async function loadActionOptions() {
@@ -182,126 +179,9 @@ function onParamChange(param: SchedulerActionParam) {
   loadActionOptions();
 }
 
-type PayloadResult =
-  | { ok: true; data: Record<string, unknown> }
-  | { ok: false; message: string };
-
-function validateActionParams(): string {
-  const action = selectedAction.value;
-  if (!action) return "请选择要调用的方法";
-  for (const param of action.params) {
-    const raw = String(newFormInline.actionParams[param.name] ?? "").trim();
-    if (param.required && !raw) {
-      return `请填写${param.label}`;
-    }
-    if (param.type === "int" && raw) {
-      const value = Number(raw);
-      if (!Number.isInteger(value)) return `${param.label}必须是整数`;
-      if (param.min != null && value < param.min) return `${param.label}不能小于 ${param.min}`;
-      if (param.max != null && value > param.max) return `${param.label}不能大于 ${param.max}`;
-    }
-    if (
-      param.type === "select" &&
-      raw &&
-      !param.dynamic &&
-      !(param.options ?? []).some(option => option.value === raw)
-    ) {
-      return `${param.label}的取值不在候选范围内`;
-    }
-  }
-  return "";
-}
-
 /** 校验脚本配置并组装提交数据。 */
-function getPayload(): PayloadResult {
-  if (newFormInline.scriptType === SchedulerScriptType.Action) {
-    const error = validateActionParams();
-    if (error) return { ok: false, message: error };
-    return {
-      ok: true,
-      data: {
-        name: newFormInline.name.trim(),
-        description: newFormInline.description.trim(),
-        cron: newFormInline.cron.trim(),
-        timezone: newFormInline.timezone.trim(),
-        timeoutSeconds: newFormInline.timeoutSeconds,
-        maxAttempts: newFormInline.maxAttempts,
-        retryBackoffSeconds: newFormInline.retryBackoffSeconds,
-        overlapPolicy: newFormInline.overlapPolicy,
-        scriptType: newFormInline.scriptType,
-        actionCode: newFormInline.actionCode,
-        actionParams: newFormInline.actionParams
-      }
-    };
-  }
-
-  let scriptConfig = "";
-
-  if (newFormInline.scriptType === SchedulerScriptType.Shell) {
-    if (!newFormInline.shellCommand.trim()) {
-      return { ok: false, message: "请填写要执行的命令" };
-    }
-    scriptConfig = JSON.stringify({
-      command: newFormInline.shellCommand.trim(),
-      workingDir: newFormInline.shellWorkingDir.trim()
-    });
-  } else {
-    const url = newFormInline.httpURL.trim();
-    if (!url) {
-      return { ok: false, message: "请填写请求地址" };
-    }
-    if (!/^https?:\/\//i.test(url)) {
-      return { ok: false, message: "请求地址只支持 http 或 https" };
-    }
-
-    let headers: Record<string, string> = {};
-    if (newFormInline.httpHeaders.trim()) {
-      try {
-        const parsed = JSON.parse(newFormInline.httpHeaders);
-        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-          headers = parsed as Record<string, string>;
-        } else {
-          return { ok: false, message: "请求头必须是 JSON 对象" };
-        }
-      } catch {
-        return { ok: false, message: "请求头不是合法的 JSON" };
-      }
-    }
-
-    const successStatus = newFormInline.httpSuccessStatus
-      .split(",")
-      .map(item => item.trim())
-      .filter(Boolean)
-      .map(item => Number(item));
-    if (successStatus.some(item => !Number.isInteger(item) || item < 100 || item > 599)) {
-      return { ok: false, message: "成功状态码必须是 100-599 的整数，用逗号分隔" };
-    }
-
-    scriptConfig = JSON.stringify({
-      method: newFormInline.httpMethod,
-      url,
-      headers,
-      body: newFormInline.httpBody,
-      contentType: newFormInline.httpContentType.trim(),
-      successStatus
-    });
-  }
-
-  return {
-    ok: true,
-    data: {
-      name: newFormInline.name.trim(),
-      description: newFormInline.description.trim(),
-      cron: newFormInline.cron.trim(),
-      timezone: newFormInline.timezone.trim(),
-      timeoutSeconds: newFormInline.timeoutSeconds,
-      maxAttempts: newFormInline.maxAttempts,
-      retryBackoffSeconds: newFormInline.retryBackoffSeconds,
-      overlapPolicy: newFormInline.overlapPolicy,
-      scriptType: newFormInline.scriptType,
-      scriptConfig
-    }
-  };
+function getPayload() {
+  return buildSchedulerJobPayload(newFormInline, selectedAction.value);
 }
 
 onMounted(loadActions);

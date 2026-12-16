@@ -5,6 +5,7 @@ import (
 
 	"bit-labs.cn/owl-admin/app/event"
 	"bit-labs.cn/owl-admin/app/service"
+	"bit-labs.cn/owl-admin/app/tenant"
 	contractEvent "bit-labs.cn/owl/contract/event"
 )
 
@@ -14,6 +15,9 @@ func subscribeUserLoginSuccess(bus contractEvent.EventBus, logSvc *service.LogSe
 		userType := "user"
 		if evt.IsSuperAdmin {
 			userType = "super_admin"
+			if _, ok := tenant.ID(ctx); !ok {
+				ctx = tenant.WithPlatformAdmin(ctx)
+			}
 		}
 
 		return logSvc.CreateLoginLog(ctx, &service.CreateLoginLogReq{

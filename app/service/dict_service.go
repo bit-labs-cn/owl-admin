@@ -120,7 +120,7 @@ type RetrieveDictReq struct {
 	router.PageReq
 	NameLike string `json:"name" form:"name" binding:"omitempty,max=64" validate:"omitempty,max=64" label:"字典名"`  // 名称模糊搜索
 	StatusIn string `json:"status" form:"status" binding:"omitempty" validate:"omitempty" label:"状态"`             // 状态 in 查询
-	Type     string `json:"type" form:"type" binding:"omitempty,max=32" validate:"omitempty,max=32" label:"字典类型"` // 字典类型
+	TypeLike string `json:"type" form:"type" binding:"omitempty,max=32" validate:"omitempty,max=32" label:"字典类型"` // 字典类型模糊搜索
 }
 
 func (i DictService) GetDict(ctx context.Context, id uint) (*model.Dict, error) {
@@ -143,7 +143,7 @@ func (i DictService) RetrieveDicts(ctx context.Context, req *RetrieveDictReq) (c
 	}
 	return i.dictRepo.WithContext(ctx).Retrieve(req.Page, req.PageSize, func(tx *gorm.DB) {
 		db.AppendWhereFromStruct(tx, req)
-		tx.Order("created_at desc")
+		tx.Order("sort asc").Order("id asc")
 	})
 }
 

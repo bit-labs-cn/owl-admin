@@ -21,9 +21,22 @@ type MessageRepositoryInterface interface {
 	CountByDateRange(start, end time.Time) (int64, error)
 	CountByStatusAndDateRange(status string, start, end time.Time) (int64, error)
 	SumCostByDateRange(start, end time.Time) (float64, error)
+	AggregateByDateRange(start, end time.Time) (DateRangeAggregate, error)
 	DailyStats(days int) ([]DailyStat, error)
 	ProviderStats(start, end time.Time) ([]ProviderStat, error)
 	contract.WithContext[MessageRepositoryInterface]
+}
+
+// DateRangeAggregate 同一时间窗内的按状态聚合统计。
+type DateRangeAggregate struct {
+	Total     int64
+	Pending   int64
+	Sending   int64
+	Sent      int64
+	Delivered int64
+	Failed    int64
+	Unknown   int64
+	Cost      float64
 }
 
 // DailyStat 每日统计
@@ -120,6 +133,43 @@ func (i *MessageRepository) SumCostByDateRange(start, end time.Time) (float64, e
 		Select("COALESCE(SUM(cost), 0)").
 		Scan(&total).Error
 	return total, err
+}
+
+func (i *MessageRepository) AggregateByDateRange(start, end time.Time) (DateRangeAggregate, error) {
+	type row struct {
+		Status string
+		Count  int64
+		Cost   float64
+	}
+	var rows []row
+	err := i.db.WithContext(i.ctx).Model(&model.Message{}).
+		Select("status, COUNT(*) as count, COALESCE(SUM(cost), 0) as cost").
+		Where("created_at >= ? AND created_at < ?", start, end).
+		Group("status").
+		Scan(&rows).Error
+	if err != nil {
+		return DateRangeAggregate{}, err
+	}
+	var agg DateRangeAggregate
+	for _, r := range rows {
+		agg.Total += r.Count
+		agg.Cost += r.Cost
+		switch r.Status {
+		case model.MessageStatusPending:
+			agg.Pending += r.Count
+		case model.MessageStatusSending:
+			agg.Sending += r.Count
+		case model.MessageStatusSent:
+			agg.Sent += r.Count
+		case model.MessageStatusDelivered:
+			agg.Delivered += r.Count
+		case model.MessageStatusFailed:
+			agg.Failed += r.Count
+		case model.MessageStatusUnknown:
+			agg.Unknown += r.Count
+		}
+	}
+	return agg, nil
 }
 
 func (i *MessageRepository) DailyStats(days int) ([]DailyStat, error) {

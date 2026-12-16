@@ -4,3 +4,4 @@ storage
 *.exe
 
 node_modules
+docs

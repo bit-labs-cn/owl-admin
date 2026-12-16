@@ -4,6 +4,7 @@ import (
 	"bit-labs.cn/owl-admin/app/notification/contract"
 	"bit-labs.cn/owl-admin/app/notification/model"
 	"bit-labs.cn/owl-admin/app/notification/service"
+	"bit-labs.cn/owl-admin/app/tenant"
 	"bit-labs.cn/owl/provider/router"
 	"github.com/gin-gonic/gin"
 	"github.com/spf13/cast"
@@ -29,6 +30,10 @@ func (h *AnnouncementHandle) Mine(ctx *gin.Context) {
 	}
 	page := cast.ToInt(ctx.DefaultQuery("page", "1"))
 	pageSize := cast.ToInt(ctx.DefaultQuery("pageSize", "20"))
+	if _, hasTenant := tenant.ID(ctx.Request.Context()); !hasTenant && tenant.IsPlatformAdmin(ctx.Request.Context()) {
+		router.PageSuccess(ctx, 0, page, pageSize, []any{})
+		return
+	}
 	total, list, err := h.svc.MyAnnouncements(ctx.Request.Context(), uid, page, pageSize)
 	if err != nil {
 		router.Fail(ctx, err)

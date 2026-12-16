@@ -1,6 +1,7 @@
 package model
 
 import (
+	"bit-labs.cn/owl-admin/app/tenant"
 	"bit-labs.cn/owl/provider/db"
 	"github.com/spf13/cast"
 	"gorm.io/gorm/schema"
@@ -11,6 +12,7 @@ var _ schema.Tabler = (*UserGroupUser)(nil)
 
 type UserGroup struct {
 	db.BaseModel
+	tenant.Owned
 	Name   string `gorm:"comment:用户组名称;type:string;size:128" json:"name"`
 	Code   string `gorm:"comment:用户组编码;type:string;size:64" json:"code"`
 	Sort   uint   `gorm:"comment:排序" json:"sort"`
@@ -41,6 +43,7 @@ func (i *UserGroup) GetUserIDs() []string {
 
 // UserGroupUser 用户组与用户关联表
 type UserGroupUser struct {
+	tenant.Owned
 	UserGroupID uint `json:"userGroupID" gorm:"comment:用户组id;uniqueIndex:uk_group_user"`
 	UserID      uint `json:"userID" gorm:"comment:用户id;uniqueIndex:uk_group_user"`
 }

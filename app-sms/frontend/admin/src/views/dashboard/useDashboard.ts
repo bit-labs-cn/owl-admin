@@ -9,6 +9,8 @@ const CHART_COLORS = ["#2563eb", "#059669", "#dc2626", "#0891b2", "#d97706", "#7
 
 export function useDashboard() {
   const loading = ref(false);
+  const loadError = ref("");
+  const warnings = ref<string[]>([]);
   const trendChartRef = ref<HTMLDivElement>();
   const statusChartRef = ref<HTMLDivElement>();
   const providerPieRef = ref<HTMLDivElement>();
@@ -314,10 +316,16 @@ export function useDashboard() {
 
   async function loadDashboard() {
     loading.value = true;
+    loadError.value = "";
+    warnings.value = [];
     try {
       const res = await smsDashboardAPI.overview();
       const data = pickData<SmsDashboardData>(res);
-      if (!data) return;
+      if (!data) {
+        loadError.value = "看板数据暂不可用";
+        return;
+      }
+      warnings.value = data.warnings ?? [];
       applyDashboardStats(statCards, data);
       const daily = fillDailyStats(data.dailyStats, 14);
       const providers = data.providerStats ?? [];
@@ -334,6 +342,8 @@ export function useDashboard() {
         renderProviderBar([]);
         renderRateChart([]);
       }
+    } catch (err) {
+      loadError.value = err instanceof Error ? err.message : "加载短信看板失败";
     } finally {
       loading.value = false;
     }
@@ -356,6 +366,8 @@ export function useDashboard() {
 
   return {
     loading,
+    loadError,
+    warnings,
     statCards,
     trendChartRef,
     statusChartRef,

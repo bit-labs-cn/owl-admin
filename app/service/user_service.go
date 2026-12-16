@@ -17,6 +17,7 @@ import (
 	"bit-labs.cn/owl-admin/app/model"
 	"bit-labs.cn/owl-admin/app/provider/jwt"
 	"bit-labs.cn/owl-admin/app/repository"
+	"bit-labs.cn/owl-admin/app/tenant"
 	errContract "bit-labs.cn/owl/contract/errors"
 	contractEvent "bit-labs.cn/owl/contract/event"
 	mailerContract "bit-labs.cn/owl/contract/mailer"
@@ -110,7 +111,7 @@ type RetrieveUserReq struct {
 	Keyword      string `json:"keyword" form:"keyword" validate:"omitempty,max=64" label:"关键词"`
 	UsernameLike string `json:"username" form:"username" validate:"omitempty,max=64" label:"用户名"` // 用户名模糊
 	PhoneLike    string `json:"phone" form:"phone" validate:"omitempty,max=32" label:"手机号"`       // 手机号模糊
-	Status       int    `json:"status" form:"status" validate:"omitempty,oneof=1 2" label:"状态"`   // 状态
+	Status       int    `json:"status" form:"status" validate:"omitempty,oneof=1 2 3" label:"状态"` // 状态(1启用,2禁用,3待审核)
 	DeptID       string `json:"deptId" form:"deptId" validate:"omitempty"`                        // 部门筛选
 	Source       string `json:"source" form:"source" validate:"omitempty,max=32" label:"来源"`      // 来源。后台添加传 local
 }
@@ -199,10 +200,13 @@ type EmailCodeLoginReq struct {
 
 type LoginResp struct {
 	*model.User
-	AccessToken string `json:"accessToken,omitempty"`
-	MFARequired bool   `json:"mfaRequired,omitempty"`
-	MFATicket   string `json:"mfaTicket,omitempty"`
-	RememberMe  bool   `json:"rememberMe,omitempty"`
+	AccessToken    string                  `json:"accessToken,omitempty"`
+	MFARequired    bool                    `json:"mfaRequired,omitempty"`
+	MFATicket      string                  `json:"mfaTicket,omitempty"`
+	TenantRequired bool                    `json:"tenantRequired,omitempty"`
+	TenantTicket   string                  `json:"tenantTicket,omitempty"`
+	Tenants        []tenant.UserTenantInfo `json:"tenants,omitempty"`
+	RememberMe     bool                    `json:"rememberMe,omitempty"`
 }
 
 type ChangePasswordReq struct {
@@ -374,10 +378,16 @@ func (i *UserService) GetMe(ctx context.Context, userID uint) (*model.User, erro
 	return i.userRepo.WithContext(ctx).FindById(userID)
 }
 
-// GetMyPermissions 获取当前用户的权限标识列表
-func (i *UserService) GetMyPermissions(ctx context.Context, userID uint, isSuperAdmin bool) ([]string, error) {
+// GetMyPermissions 获取当前用户的权限标识列表。
+// 平台管理员持有全量通配权限；租户超级管理员持有当前租户可用范围内的全部权限，不包含平台专属能力。
+func (i *UserService) GetMyPermissions(ctx context.Context, userID uint, isSuperAdmin, isTenantAdmin bool) ([]string, error) {
 	if isSuperAdmin {
 		return []string{"*:*:*"}, nil
+	}
+	tenantMenus := tenant.FilterMenusForTenant(i.menuManger.GetMenusWithBtn(), false)
+	tenantAllowed := tenant.CollectMenuPermissions(tenantMenus)
+	if isTenantAdmin {
+		return tenantAllowed, nil
 	}
 
 	user, err := i.userRepo.WithContext(ctx).FindById(userID)
@@ -387,11 +397,22 @@ func (i *UserService) GetMyPermissions(ctx context.Context, userID uint, isSuper
 
 	roleIDs := user.GetRoleIDs()
 	menuIDs := i.roleSvc.GetRolesMenuIDs(ctx, roleIDs...)
-	return i.menuManger.GetPermissionsByMenuIDs(menuIDs...), nil
+	raw := i.menuManger.GetPermissionsByMenuIDs(menuIDs...)
+	allowedSet := make(map[string]struct{}, len(tenantAllowed))
+	for _, p := range tenantAllowed {
+		allowedSet[p] = struct{}{}
+	}
+	filtered := make([]string, 0, len(raw))
+	for _, p := range raw {
+		if _, ok := allowedSet[p]; ok {
+			filtered = append(filtered, p)
+		}
+	}
+	return filtered, nil
 }
 
 // GetUserMenus 获取用户菜单
-func (i *UserService) GetUserMenus(ctx context.Context, userID uint) []*router.Menu {
+func (i *UserService) GetUserMenus(ctx context.Context, userID uint, isSuperAdmin bool) []*router.Menu {
 
 	user, err := i.userRepo.WithContext(ctx).FindById(userID)
 	if err != nil {
@@ -401,7 +422,7 @@ func (i *UserService) GetUserMenus(ctx context.Context, userID uint) []*router.M
 	menuIDs := i.roleSvc.GetRolesMenuIDs(ctx, user.GetRoleIDs()...)
 
 	menus := i.menuManger.GetMenuByMenuIDs(menuIDs...)
-	return menus
+	return tenant.FilterMenusForTenant(menus, isSuperAdmin)
 }
 
 // AssignRoleToUser 分配角色给用户
@@ -416,23 +437,24 @@ func (i *UserService) AssignRoleToUser(ctx context.Context, req *AssignRoleToUse
 	}
 	defer l.Unlock()
 
-	roles := db.GetModelsByIDs[model.Role](req.RoleIDs)
-
-	user, err := i.userRepo.WithContext(ctx).FindById(req.UserID)
-	if err != nil {
-		return visibleUserError(err)
-	}
-
-	user.SetRoles(roles)
+	roleIDs, _ := normalizeBatchRoleIDs(req.RoleIDs)
 
 	assignEvt, err := contractEvent.NewEvent(event.AssignRoleToUser, req, contractEvent.WithPriority(contractEvent.PriorityHigh))
 	if err != nil {
 		return err
 	}
 
-	// 用户角色与「角色变更」事件同事务：提交后 Cansbin 授权必定被同步，不会出现角色改了权限没跟上。
+	// 用户角色与「角色变更」事件同事务：提交后 Casbin 授权必定被同步，不会出现角色改了权限没跟上。
 	return i.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := repository.NewUserRepository(tx).Save(user); err != nil {
+		repo := repository.NewUserRepository(tx).WithContext(ctx)
+		visibleIDs, err := repo.FindVisibleIDs([]uint{req.UserID})
+		if err != nil {
+			return err
+		}
+		if len(visibleIDs) == 0 {
+			return UserNotFound()
+		}
+		if err := repo.ReplaceRoles([]uint{req.UserID}, roleIDs); err != nil {
 			return err
 		}
 		return i.eventBus.PublishTx(ctx, tx, assignEvt)
@@ -488,6 +510,9 @@ func (i *UserService) ResetUserPassword(ctx context.Context, req *ResetPasswordR
 	user, err := i.userRepo.WithContext(ctx).FindById(req.UserID)
 	if err != nil {
 		return visibleUserError(err)
+	}
+	if user.IsSuperAdmin && !tenant.IsPlatformAdmin(ctx) {
+		return errContract.NewBizError("SUPER_ADMIN_IMMUTABLE", "无权重置平台内置超管密码")
 	}
 	user.SetPassword(req.NewPassword)
 
@@ -571,7 +596,6 @@ func (i *UserService) RetrieveUsers(ctx context.Context, req *RetrieveUserReq) (
 	}
 
 	deptID := req.DeptID
-	req.DeptID = ""
 
 	kw := strings.TrimSpace(req.Keyword)
 	type userListFilter struct {
@@ -579,19 +603,20 @@ func (i *UserService) RetrieveUsers(ctx context.Context, req *RetrieveUserReq) (
 		UsernameLike string
 		PhoneLike    string
 		Status       int
-		DeptID       string
 	}
 	flt := userListFilter{
 		PageReq:      req.PageReq,
 		UsernameLike: req.UsernameLike,
 		PhoneLike:    req.PhoneLike,
 		Status:       req.Status,
-		DeptID:       req.DeptID,
 	}
 	if kw != "" {
 		// 由 Keyword 统一匹配登录名+昵称，避免仅 username 时搜不到“显示名”
 		flt.UsernameLike = ""
 	}
+
+	_, hasTenant := tenant.ID(ctx)
+	globalLookup := !hasTenant && tenant.IsGlobalUser(ctx)
 
 	c, u, e := i.userRepo.WithContext(ctx).Retrieve(req.Page, req.PageSize, func(tx *gorm.DB) {
 		if kw != "" {
@@ -599,19 +624,20 @@ func (i *UserService) RetrieveUsers(ctx context.Context, req *RetrieveUserReq) (
 			tx.Where("(admin_user.username LIKE ? OR admin_user.nickname LIKE ?)", like, like)
 		}
 		db.AppendWhereFromStruct(tx, &flt)
-		tx.Preload("Roles")
-		tx.Preload("Depts")
+		if !globalLookup {
+			tx.Preload("Roles")
+			tx.Preload("Depts")
+		}
 		applyUserSourceFilter(tx, req.Source)
 		tx.Order("created_at desc")
 
-		if deptID != "" {
+		if !globalLookup && deptID != "" {
 			deptIDs := i.getDescendantDeptIDs(ctx, cast.ToUint(deptID))
 			tx.Where("admin_user.id IN (?)",
 				i.db.Table("admin_user_dept").Select("user_id").Where("dept_id IN ?", deptIDs))
 		}
 	})
 
-	req.DeptID = deptID
 	return cast.ToInt(c), u, e
 }
 
@@ -687,11 +713,16 @@ func (i *UserService) getDescendantDeptIDs(ctx context.Context, deptID uint) []u
 	}
 
 	result := []uint{deptID}
+	seen := map[uint]bool{deptID: true}
 	queue := []uint{deptID}
 	for len(queue) > 0 {
 		current := queue[0]
 		queue = queue[1:]
 		for _, childID := range childrenMap[current] {
+			if seen[childID] {
+				continue
+			}
+			seen[childID] = true
 			result = append(result, childID)
 			queue = append(queue, childID)
 		}
@@ -1162,7 +1193,7 @@ func (i *UserService) ResetPasswordByEmail(ctx context.Context, req *ResetPasswo
 		return UserNotFound()
 	}
 	user.SetPassword(req.NewPassword)
-	if err := i.userRepo.WithContext(ctx).Save(&user); err != nil {
+	if err := i.userRepo.WithContext(ctx).UpdateAuthColumn(user.ID, "password", user.Password); err != nil {
 		return err
 	}
 	_ = i.redisClient.Del(ctx, codeKey).Err()
@@ -1251,14 +1282,19 @@ func (i *UserService) UpdateUser(ctx context.Context, req *UpdateUserReq) error 
 	if err != nil {
 		return visibleUserError(err)
 	}
+	if user.IsSuperAdmin && !tenant.IsPlatformAdmin(ctx) {
+		return errContract.NewBizError("SUPER_ADMIN_IMMUTABLE", "无权修改平台内置超管账号")
+	}
 
 	err = copier.Copy(&user, req)
 	if err != nil {
 		return err
 	}
 
-	// 内置超管不能被改成停用，避免把系统锁死。
+	// 平台管理员及租户超级管理员不能通过编辑改成停用，避免锁死租户。
 	if user.IsSuperAdmin {
+		user.Status = model.UserStatusEnabled
+	} else if i.ensureUsersNotTenantAdmin(ctx, user.ID) != nil {
 		user.Status = model.UserStatusEnabled
 	}
 
@@ -1273,6 +1309,9 @@ func (i *UserService) UpdateUser(ctx context.Context, req *UpdateUserReq) error 
 
 // ChangeUserStatus 修改用户状态
 func (i *UserService) ChangeUserStatus(ctx context.Context, req *db.ChangeStatus) error {
+	if req != nil && req.Status != model.UserStatusEnabled && req.Status != model.UserStatusDisabled {
+		return errContract.NewBizError("USER_STATUS_INVALID", "请选择启用或停用状态")
+	}
 	if err := i.validate.Struct(req); err != nil {
 		return err
 	}
@@ -1284,6 +1323,9 @@ func (i *UserService) ChangeUserStatus(ctx context.Context, req *db.ChangeStatus
 	if err := i.ensureUsersNotSuperAdmin(ctx, req.ID); err != nil {
 		return err
 	}
+	if err := i.ensureUsersNotTenantAdmin(ctx, req.ID); err != nil {
+		return err
+	}
 
 	l := i.locker.New()
 	if err := l.Lock("user:status:" + cast.ToString(req.ID)); err != nil {
@@ -1291,7 +1333,8 @@ func (i *UserService) ChangeUserStatus(ctx context.Context, req *db.ChangeStatus
 	}
 	defer l.Unlock()
 
-	return i.BaseRepository.WithContext(ctx).ChangeStatus(req)
+	repo := i.BaseRepository
+	return repo.WithContext(ctx).ChangeStatus(req)
 }
 
 func (i *UserService) DeleteUser(ctx context.Context, id uint) error {
@@ -1300,6 +1343,9 @@ func (i *UserService) DeleteUser(ctx context.Context, id uint) error {
 		return visibleUserError(err)
 	}
 	if err := i.ensureUsersNotSuperAdmin(ctx, id); err != nil {
+		return err
+	}
+	if err := i.ensureUsersNotTenantAdmin(ctx, id); err != nil {
 		return err
 	}
 
@@ -1313,7 +1359,7 @@ func (i *UserService) DeleteUser(ctx context.Context, id uint) error {
 	return err
 }
 
-// ensureUsersNotSuperAdmin 内置超管是系统唯一的最高权限账号，不能被删除或停用。
+// ensureUsersNotSuperAdmin 内置平台管理员是系统唯一的最高权限账号，不能被删除或停用。
 func (i *UserService) ensureUsersNotSuperAdmin(ctx context.Context, ids ...uint) error {
 	if len(ids) == 0 {
 		return nil
@@ -1325,7 +1371,27 @@ func (i *UserService) ensureUsersNotSuperAdmin(ctx context.Context, ids ...uint)
 		return err
 	}
 	if count > 0 {
-		return errContract.NewBizError("SUPER_ADMIN_IMMUTABLE", "内置超管不能被删除或停用")
+		return errContract.NewBizError("SUPER_ADMIN_IMMUTABLE", "内置平台管理员不能被删除或停用")
+	}
+	return nil
+}
+
+// ensureUsersNotTenantAdmin 当前租户唯一的超级管理员不允许删除或停用。
+func (i *UserService) ensureUsersNotTenantAdmin(ctx context.Context, ids ...uint) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	if _, ok := tenant.ID(ctx); !ok {
+		return nil
+	}
+	var count int64
+	if err := i.db.WithContext(ctx).Model(&model.TenantUser{}).
+		Where("user_id IN ? AND is_admin = ?", ids, true).
+		Count(&count).Error; err != nil {
+		return err
+	}
+	if count > 0 {
+		return errContract.NewBizError("TENANT_ADMIN_IMMUTABLE", "租户超级管理员不允许删除或停用")
 	}
 	return nil
 }

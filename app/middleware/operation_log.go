@@ -2,7 +2,9 @@ package middleware
 
 import (
 	"bytes"
+	"encoding/json"
 	"io"
+	"strings"
 	"time"
 
 	"bit-labs.cn/owl/provider/router"
@@ -43,6 +45,10 @@ func OperationLog(logSvc *service.LogService) gin.HandlerFunc {
 		if user != nil {
 			if user.IsSuperAdmin {
 				uType = "super_admin"
+			} else if user.IsDelegatedAdmin {
+				uType = "delegated_admin"
+			} else if user.IsTenantAdmin {
+				uType = "tenant_admin"
 			}
 			uId = int(user.ID)
 			uName = user.Username
@@ -75,7 +81,42 @@ func OperationLog(logSvc *service.LogService) gin.HandlerFunc {
 			CostMs:    int(cost),
 			Ip:        c.ClientIP(),
 			UserAgent: c.GetHeader("User-Agent"),
-			ReqBody:   body,
+			ReqBody:   sanitizeAuditReqBody(body),
 		})
+	}
+}
+
+func sanitizeAuditReqBody(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" || (!strings.HasPrefix(trimmed, "{") && !strings.HasPrefix(trimmed, "[")) {
+		return raw
+	}
+	var payload any
+	if err := json.Unmarshal([]byte(trimmed), &payload); err != nil {
+		return raw
+	}
+	redactSensitiveFields(payload)
+	masked, err := json.Marshal(payload)
+	if err != nil {
+		return raw
+	}
+	return string(masked)
+}
+
+func redactSensitiveFields(node any) {
+	switch v := node.(type) {
+	case map[string]any:
+		for k, val := range v {
+			lower := strings.ToLower(k)
+			if strings.Contains(lower, "password") || lower == "secret" {
+				v[k] = "******"
+				continue
+			}
+			redactSensitiveFields(val)
+		}
+	case []any:
+		for _, item := range v {
+			redactSensitiveFields(item)
+		}
 	}
 }

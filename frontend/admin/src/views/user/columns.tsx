@@ -122,21 +122,26 @@ export function createColumns({
       label: "状态",
       prop: "status",
       minWidth: 90,
-      cellRenderer: scope => (
-        <el-switch
-          size={scope.props.size === "small" ? "small" : "default"}
-          loading={switchLoadMap.value[scope.index]?.loading}
-          v-model={scope.row.status}
-          active-value={1}
-          inactive-value={0}
-          active-text="已启用"
-          inactive-text="已停用"
-          inline-prompt
-          disabled={!hasPerms(ADMIN_PERMS.user.changeStatus)}
-          style={switchStyle.value}
-          onChange={() => onChange(scope as any)}
-        />
-      )
+      cellRenderer: scope => {
+        if (scope.row.status === 3) {
+          return <el-tag type="warning">待审核</el-tag>;
+        }
+        return (
+          <el-switch
+            size={scope.props.size === "small" ? "small" : "default"}
+            loading={switchLoadMap.value[scope.index]?.loading}
+            v-model={scope.row.status}
+            active-value={1}
+            inactive-value={2}
+            active-text="已启用"
+            inactive-text="已停用"
+            inline-prompt
+            disabled={!hasPerms(ADMIN_PERMS.user.changeStatus)}
+            style={switchStyle.value}
+            onChange={() => onChange(scope as any)}
+          />
+        );
+      }
     },
     {
       label: "创建时间",

@@ -1,8 +1,34 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { message } from "@bit-labs.cn/owl-ui/utils/message";
 import { sendAPI, typeAPI } from "../../api/notify";
-import { KindNotice, KindTodo } from "../../constants";
+import {
+  ChannelDingTalk,
+  ChannelEmail,
+  ChannelInApp,
+  ChannelSMS,
+  ChannelWeCom,
+  KindNotice,
+  KindTodo
+} from "../../constants";
 import { hasRichContent, toRFC3339 } from "../../format";
+
+export interface ChannelCapabilityRow {
+  code: string;
+  value: string;
+  label: string;
+  desc: string;
+  tag: string;
+  connected: boolean;
+  enabled: boolean;
+}
+
+export const defaultChannelCapabilities: ChannelCapabilityRow[] = [
+  { code: ChannelInApp, value: ChannelInApp, label: "站内信", desc: "写入收件箱，并实时推送到在线浏览器", tag: "已接入", connected: true, enabled: true },
+  { code: ChannelEmail, value: ChannelEmail, label: "邮件", desc: "站内用户用账号邮箱，外部人员用填写邮箱", tag: "已接入", connected: true, enabled: true },
+  { code: ChannelWeCom, value: ChannelWeCom, label: "企业微信", desc: "群机器人推送，整群共用一条消息", tag: "已接入", connected: true, enabled: false },
+  { code: ChannelSMS, value: ChannelSMS, label: "短信", desc: "暂未接入发送器，选中后会记为跳过", tag: "未接入", connected: false, enabled: false },
+  { code: ChannelDingTalk, value: ChannelDingTalk, label: "钉钉", desc: "暂未接入发送器，选中后会记为跳过", tag: "未接入", connected: false, enabled: false }
+];
 
 export interface RecipientOption {
   id: string;
@@ -72,6 +98,7 @@ export function useManualSend() {
   const recipients = ref<RecipientOption[]>([]);
   const recipientLoading = ref(false);
   const typeOptions = ref<TypeOption[]>([]);
+  const channelCapabilities = ref<ChannelCapabilityRow[]>(defaultChannelCapabilities);
   const audienceMode = ref<AudienceMode>("user");
 
   const audience = reactive({
@@ -325,12 +352,35 @@ export function useManualSend() {
   }
 
   onMounted(async () => {
-    const [typeRes, audienceRes] = await Promise.all([typeAPI.options(), sendAPI.audience(), searchRecipients("")]);
+    const [typeRes, audienceRes, capRes] = await Promise.all([
+      typeAPI.options(),
+      sendAPI.audience(),
+      sendAPI.channelCapabilities().catch(() => null),
+      searchRecipients("")
+    ]);
     typeOptions.value = (typeRes?.data ?? []) as TypeOption[];
     const data = (audienceRes?.data ?? {}) as { roles?: AudienceOption[]; depts?: AudienceOption[]; groups?: AudienceOption[] };
     audience.roles = data.roles ?? [];
     audience.depts = data.depts ?? [];
     audience.groups = data.groups ?? [];
+    const caps = (capRes?.data ?? []) as Array<{
+      code: string;
+      label: string;
+      description: string;
+      connected: boolean;
+      enabled: boolean;
+    }>;
+    if (Array.isArray(caps) && caps.length > 0) {
+      channelCapabilities.value = caps.map(item => ({
+        code: item.code,
+        value: item.code,
+        label: item.label,
+        desc: item.description,
+        tag: !item.connected ? "未接入" : item.enabled ? "已接入" : "已关闭",
+        connected: item.connected && item.enabled,
+        enabled: item.enabled
+      }));
+    }
   });
 
   return {
@@ -348,6 +398,7 @@ export function useManualSend() {
     recipients,
     recipientLoading,
     typeOptions,
+    channelCapabilities,
     audience,
     audienceMode,
     onRecipientSearch,

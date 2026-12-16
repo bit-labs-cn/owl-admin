@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	errContract "bit-labs.cn/owl/contract/errors"
 	schedulerContract "bit-labs.cn/owl/contract/scheduler"
@@ -339,5 +340,44 @@ func TestTriggerBuiltinJobWritesPendingRun(t *testing.T) {
 
 	if _, err := svc.TriggerJob(context.Background(), builtin.ID, &TriggerJobReq{Payload: "not-json"}); err == nil {
 		t.Fatal("非法 JSON 参数应被拒绝")
+	}
+}
+
+func TestStatsIncludesCrossDayPendingRunningAndTodayFinished(t *testing.T) {
+	svc, db := newSchedulerTestService(t)
+	var builtin schedulerpkg.Job
+	if err := db.Where("source = ?", schedulerpkg.JobSourceBuiltin).First(&builtin).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	now := time.Now()
+	yesterday := now.Add(-24 * time.Hour)
+	todayFinished := now.Add(-time.Minute)
+
+	runs := []schedulerpkg.Run{
+		// 昨天创建但仍在执行中的任务应计入当前运行中
+		{JobID: builtin.ID, JobCode: builtin.Code, JobName: builtin.Name, Status: schedulerpkg.RunStatusRunning, TriggerType: 1},
+		// 昨天创建、待执行的任务应计入当前待执行
+		{JobID: builtin.ID, JobCode: builtin.Code, JobName: builtin.Name, Status: schedulerpkg.RunStatusPending, TriggerType: 1},
+		// 昨天创建、今天才完成的成功任务应计入今日成功
+		{JobID: builtin.ID, JobCode: builtin.Code, JobName: builtin.Name, Status: schedulerpkg.RunStatusSuccess, TriggerType: 1, FinishedAt: &todayFinished},
+		// 昨天创建、昨天完成的失败任务不应计入今日失败
+		{JobID: builtin.ID, JobCode: builtin.Code, JobName: builtin.Name, Status: schedulerpkg.RunStatusFailed, TriggerType: 1, FinishedAt: &yesterday},
+	}
+	for i := range runs {
+		if err := db.Create(&runs[i]).Error; err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Model(&schedulerpkg.Run{}).Where("id = ?", runs[i].ID).Update("created_at", yesterday).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	stats, err := svc.Stats(context.Background())
+	if err != nil {
+		t.Fatalf("Stats err = %v", err)
+	}
+	if stats.Running != 1 || stats.Pending != 1 || stats.SuccessToday != 1 || stats.FailedToday != 0 {
+		t.Fatalf("unexpected stats = %+v", stats)
 	}
 }

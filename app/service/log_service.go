@@ -2,9 +2,11 @@ package service
 
 import (
 	"context"
+	"strings"
 
 	"bit-labs.cn/owl-admin/app/model"
 	"bit-labs.cn/owl-admin/app/repository"
+	"bit-labs.cn/owl-admin/app/tenant"
 	"bit-labs.cn/owl/provider/db"
 	"bit-labs.cn/owl/provider/router"
 	validatorv10 "github.com/go-playground/validator/v10"
@@ -13,12 +15,13 @@ import (
 )
 
 type LogService struct {
+	db       *gorm.DB
 	logRepo  repository.LogRepositoryInterface // 日志仓储接口
 	validate *validatorv10.Validate
 }
 
-func NewLogService(repo repository.LogRepositoryInterface, validate *validatorv10.Validate) *LogService {
-	return &LogService{logRepo: repo, validate: validate}
+func NewLogService(d *gorm.DB, repo repository.LogRepositoryInterface, validate *validatorv10.Validate) *LogService {
+	return &LogService{db: d, logRepo: repo, validate: validate}
 }
 
 // 记录登录日志
@@ -115,15 +118,68 @@ type RetrieveOperationLogsReq struct {
 	PathLike         string `json:"path"`      // 请求路径（模糊）
 	Method           string `json:"method"`    // 请求方法
 	Status           *int   `json:"status"`    // 状态码
+	TenantID         string `json:"tenantId"`  // 所属租户编码（"__platform__" 表示平台全局操作）
+	UserType         string `json:"userType"`  // 操作身份（super_admin/delegated_admin/tenant_admin/user）
 	CreatedAtBetween string `json:"createdAt"` // 创建时间区间查询
 }
 
-func (i *LogService) RetrieveOperationLogs(ctx context.Context, req *RetrieveOperationLogsReq) (count int64, list []model.OperationLog, err error) {
+type OperationLogItem struct {
+	model.OperationLog
+	TenantName string `json:"tenantName"`
+}
+
+func (i *LogService) RetrieveOperationLogs(ctx context.Context, req *RetrieveOperationLogsReq) (count int64, list []OperationLogItem, err error) {
 	if err := i.validate.Struct(req); err != nil {
 		return 0, nil, err
 	}
-	return i.logRepo.WithContext(ctx).RetrieveOperationLogs(req.Page, req.PageSize, func(tx *gorm.DB) {
-		db.AppendWhereFromStruct(tx, req)
+	tenantFilter := strings.TrimSpace(req.TenantID)
+	userTypeFilter := strings.TrimSpace(req.UserType)
+	filterReq := *req
+	filterReq.TenantID = ""
+	filterReq.UserType = ""
+
+	c, rows, err := i.logRepo.WithContext(ctx).RetrieveOperationLogs(req.Page, req.PageSize, func(tx *gorm.DB) {
+		db.AppendWhereFromStruct(tx, filterReq)
+		if tenantFilter == "__platform__" {
+			tx.Where("tenant_id = ?", "")
+		} else if tenantFilter != "" {
+			tx.Where("tenant_id = ?", tenantFilter)
+		}
+		if userTypeFilter != "" {
+			tx.Where("user_type = ?", userTypeFilter)
+		}
 		tx.Order("created_at desc")
 	})
+	if err != nil {
+		return 0, nil, err
+	}
+
+	tenantNames := map[string]string{"": "平台全局"}
+	if i.db != nil {
+		codes := make([]string, 0, len(rows))
+		for _, row := range rows {
+			if row.TenantID != "" {
+				codes = append(codes, row.TenantID)
+			}
+		}
+		var tenants []model.Tenant
+		if err := i.db.WithContext(tenant.WithGlobalUser(ctx)).Select("code, name").Where("code IN ?", codes).Find(&tenants).Error; err == nil {
+			for _, t := range tenants {
+				tenantNames[t.Code] = t.Name
+			}
+		}
+	}
+
+	items := make([]OperationLogItem, 0, len(rows))
+	for _, row := range rows {
+		name := tenantNames[row.TenantID]
+		if name == "" && row.TenantID != "" {
+			name = row.TenantID
+		}
+		items = append(items, OperationLogItem{
+			OperationLog: row,
+			TenantName:   name,
+		})
+	}
+	return c, items, nil
 }

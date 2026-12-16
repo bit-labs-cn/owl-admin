@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"bit-labs.cn/owl-admin/app/notification/service"
+	"bit-labs.cn/owl-admin/app/tenant"
 	"bit-labs.cn/owl/provider/router"
 	"github.com/gin-gonic/gin"
 	"github.com/spf13/cast"
@@ -37,6 +38,17 @@ func (h *MessageHandle) Counts(ctx *gin.Context) {
 		router.Fail(ctx, service.NotAllowed("未登录"))
 		return
 	}
+	if _, hasTenant := tenant.ID(ctx.Request.Context()); !hasTenant && tenant.IsPlatformAdmin(ctx.Request.Context()) {
+		router.Success(ctx, gin.H{
+			"unreadNotice": 0,
+			"pendingTodo":  0,
+			"notice":       0,
+			"todo":         0,
+			"message":      0,
+			"total":        0,
+		})
+		return
+	}
 	unreadNotice, pendingTodo, err := h.svc.MyCounts(ctx.Request.Context(), uid)
 	if err != nil {
 		router.Fail(ctx, err)
@@ -63,6 +75,10 @@ func (h *MessageHandle) Retrieve(ctx *gin.Context) {
 
 	page := cast.ToInt(ctx.DefaultQuery("page", "1"))
 	pageSize := cast.ToInt(ctx.DefaultQuery("pageSize", "20"))
+	if _, hasTenant := tenant.ID(ctx.Request.Context()); !hasTenant && tenant.IsPlatformAdmin(ctx.Request.Context()) {
+		router.PageSuccess(ctx, 0, page, pageSize, []any{})
+		return
+	}
 	kind := cast.ToInt(ctx.Query("kind")) // 0: all, 1: notice, 2: todo
 	var readStatus *int
 	if rsStr := ctx.Query("readStatus"); rsStr != "" {
@@ -235,7 +251,7 @@ func (h *MessageHandle) Stream(ctx *gin.Context) {
 		router.Fail(ctx, err)
 		return
 	}
-	ch, cancel := h.hub.Subscribe(p.Type, p.ID)
+	ch, cancel := h.hub.Subscribe(p)
 	defer cancel()
 
 	ctx.Writer.Header().Set("Content-Type", "text/event-stream")

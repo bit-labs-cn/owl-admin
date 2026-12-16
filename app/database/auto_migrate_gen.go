@@ -15,7 +15,11 @@ func Models() []any {
 
 		&Menu{},
 		&Role{},
+		&Tenant{},
+		&TenantUser{},
+		&TenantManager{},
 		&User{},
+		&UserRole{},
 		&RoleMenu{},
 		&RoleDept{},
 		&UserMenu{},

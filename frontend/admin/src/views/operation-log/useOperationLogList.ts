@@ -2,6 +2,7 @@ import { reactive, ref, onMounted } from "vue";
 import type { PaginationProps } from "@pureadmin/table";
 import { isAllEmpty } from "@pureadmin/utils";
 import { getOperationLogsList } from "@bit-labs.cn/owl-admin-ui/api/system";
+import { applyPageResult, useLatestRequest, usePaginationHandlers } from "../latestRequest";
 
 export function useOperationLogList() {
   const form = reactive({
@@ -9,6 +10,8 @@ export function useOperationLogList() {
     path: "",
     method: "",
     status: "" as string | number,
+    tenantId: "",
+    userType: "",
     createdAt: [] as string[]
   });
 
@@ -28,12 +31,15 @@ export function useOperationLogList() {
     form.path = "";
     form.method = "";
     form.status = "";
+    form.tenantId = "";
+    form.userType = "";
     form.createdAt = [];
+    pagination.currentPage = 1;
     onSearch();
   }
 
+  const runSearch = useLatestRequest(loading);
   async function onSearch() {
-    loading.value = true;
     const payload: Record<string, unknown> = {
       page: pagination.currentPage,
       pageSize: pagination.pageSize
@@ -42,31 +48,20 @@ export function useOperationLogList() {
     if (!isAllEmpty(form.path)) payload.path = form.path;
     if (!isAllEmpty(form.method)) payload.method = form.method;
     if (!isAllEmpty(form.status)) payload.status = Number(form.status);
+    if (!isAllEmpty(form.tenantId)) payload.tenantId = form.tenantId;
+    if (!isAllEmpty(form.userType)) payload.userType = form.userType;
     if (form.createdAt && form.createdAt.length === 2) {
       const start = Math.floor(new Date(form.createdAt[0]).getTime() / 1000);
       const end = Math.floor(new Date(form.createdAt[1]).getTime() / 1000);
       payload.createdAt = `${start},${end}`;
     }
 
-    const { data, pageSize, currentPage, total } =
-      await getOperationLogsList(payload);
-    dataList.value = data.list ?? [];
-    pagination.total = total ?? 0;
-    pagination.pageSize = pageSize ?? pagination.pageSize;
-    pagination.currentPage = currentPage ?? pagination.currentPage;
-    setTimeout(() => (loading.value = false), 300);
+    await runSearch(() => getOperationLogsList(payload), res => {
+      applyPageResult(pagination, res as any, dataList);
+    });
   }
 
-  function handleSizeChange(val: number) {
-    pagination.pageSize = val;
-    pagination.currentPage = 1;
-    onSearch();
-  }
-
-  function handleCurrentChange(val: number) {
-    pagination.currentPage = val;
-    onSearch();
-  }
+  const { handleSizeChange, handleCurrentChange } = usePaginationHandlers(pagination, onSearch);
 
   onMounted(() => {
     onSearch();

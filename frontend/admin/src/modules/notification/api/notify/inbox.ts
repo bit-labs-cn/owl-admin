@@ -2,10 +2,10 @@ import { http } from "@bit-labs.cn/owl-ui/utils/http";
 
 class InboxAPI {
   counts = () => {
-    return http.request<Result>("get", "/api/v1/notify/my/counts", {}, { silentMessage: true });
+    return http.request<Result>("get", "/api/v1/notify/my/counts", {}, { silentMessage: true, silentError: true });
   };
   getList = (params?: object) => {
-    return http.request<ResultTable>("get", "/api/v1/notify/my/inbox", { params }, { silentMessage: true });
+    return http.request<ResultTable>("get", "/api/v1/notify/my/inbox", { params }, { silentMessage: true, silentError: true });
   };
   read = (data?: object) => {
     return http.request<Result>("post", "/api/v1/notify/my/inbox/read", { data });

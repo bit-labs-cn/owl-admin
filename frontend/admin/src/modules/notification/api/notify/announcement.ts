@@ -23,7 +23,7 @@ class AnnouncementAPI {
     return http.request<Result>("post", `/api/v1/notify/announcements/${id}/offline`);
   };
   mine = (params?: object) => {
-    return http.request<ResultTable>("get", "/api/v1/notify/my/announcements", { params }, { silentMessage: true });
+    return http.request<ResultTable>("get", "/api/v1/notify/my/announcements", { params }, { silentMessage: true, silentError: true });
   };
   dismiss = (id: string) => {
     return http.request<Result>("post", `/api/v1/notify/my/announcements/${id}/dismiss`);

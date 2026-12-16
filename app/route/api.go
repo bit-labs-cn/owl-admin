@@ -10,7 +10,6 @@ import (
 	"bit-labs.cn/owl-admin/app/repository"
 	"bit-labs.cn/owl-admin/app/service"
 	"bit-labs.cn/owl/contract/foundation"
-	"bit-labs.cn/owl/contract/log"
 	"bit-labs.cn/owl/provider/captcha"
 	"bit-labs.cn/owl/provider/router"
 	"bit-labs.cn/owl/provider/router/middleware"
@@ -20,11 +19,11 @@ import (
 )
 
 var (
-	userMenu, roleMenu, menuMenu, apiMenu, deptMenu, dictMenu, positionMenu, userGroupMenu, appVersionMenu, legalMenu, settingMenu, passwordToolMenu, serverMonitorMenu *router.Menu
-	eventWorkbenchMenu, eventLogMenu                                                                                                                                    *router.Menu
-	schedulerMenu                                                                                                                                                       *router.Menu
-	loginLogMenu, operationLogMenu                                                                                                                                      *router.Menu
-	oauthClientMenu, oauthGrantMenu, ssoSessionMenu                                                                                                                     *router.Menu
+	userMenu, roleMenu, menuMenu, apiMenu, deptMenu, dictMenu, positionMenu, userGroupMenu, tenantMenu, tenantManagerMenu, appVersionMenu, legalMenu, settingMenu, passwordToolMenu, serverMonitorMenu *router.Menu
+	eventWorkbenchMenu, eventLogMenu                                                                                                                                                                   *router.Menu
+	schedulerMenu                                                                                                                                                                                      *router.Menu
+	loginLogMenu, operationLogMenu                                                                                                                                                                     *router.Menu
+	oauthClientMenu, oauthGrantMenu, ssoSessionMenu                                                                                                                                                    *router.Menu
 )
 
 // IdentityMenuName 是「统一身份」目录的根菜单 Name。
@@ -76,6 +75,21 @@ func InitMenu() []*router.Menu {
 				userGroupMenu,
 				deptMenu,
 				positionMenu,
+			},
+		},
+		{
+			Path: "/tenant",
+			Name: "Tenant",
+			Meta: router.Meta{
+				Title:      "租户管理",
+				Icon:       "ep:office-building",
+				ShowParent: true,
+				ShowLink:   true,
+			},
+			MenuType: router.MenuTypeDir,
+			Children: []*router.Menu{
+				tenantMenu,
+				tenantManagerMenu,
 			},
 		},
 		{
@@ -158,49 +172,25 @@ func InitMenu() []*router.Menu {
 }
 
 func InitApi(app foundation.Application, appName string) {
-
 	err := app.Invoke(func(
-		userHandle *v1.UserHandle,
-		roleHandle *v1.RoleHandle,
-		userGroupHandle *v1.UserGroupHandle,
-		apiHandle *v1.ApiHandle,
-		fileHandle *storage.FileHandle,
-		menuHandle *v1.MenuHandle,
-		dictHandle *v1.DictHandle,
-		deptHandle *v1.DeptHandle,
-		positionHandle *v1.PositionHandle,
-		areaHandle *v1.AreaHandle,
-		logHandle *v1.LogHandle,
-		appVersionHandle *v1.AppVersionHandle,
-		legalHandle *v1.LegalHandle,
-		settingHandle *v1.SettingHandle,
-		passwordToolHandle *v1.PasswordToolHandle,
-		serverMonitorHandle *v1.ServerMonitorHandle,
-		eventHandle *v1.EventHandle,
-		schedulerHandle *v1.SchedulerHandle,
-		oauthServerHandle *v1.OAuthServerHandle,
-		oauthClientHandle *v1.OAuthClientHandle,
-		oauthGrantHandle *v1.OAuthGrantHandle,
-		oauthPendingHandle *v1.OAuthPendingHandle,
-		oauthServerSvc *service.OAuthServerService,
-		oauthClientSvc *service.OAuthClientService,
-		oauthGrantSvc *service.OAuthGrantService,
-		enforcer *casbin.SyncedEnforcer,
 		engine *gin.Engine,
+		enforcer *casbin.SyncedEnforcer,
 		jwtSvc *jwt.JWTService,
 		logService *service.LogService,
 		dataScopeSvc *service.DataScopeService,
-		log log.Logger,
-		captchaSvc *captcha.Service,
-		userSvc *service.UserService,
-		trustedDeviceRepo repository.TrustedDeviceRepositoryInterface,
-		oauthPendingSvc *service.OAuthPendingService,
 	) {
-		oauthPendingSvc.SetUserService(userSvc)
-		oauthServerSvc.SetGrantService(oauthGrantSvc)
-		oauthClientSvc.SetGrantService(oauthGrantSvc)
-		userHandle.SetOAuthServerService(oauthServerSvc)
+		gv1 := middleware2.ProtectedV1Group(engine, enforcer, jwtSvc, dataScopeSvc, logService)
+		owl.PanicIf(registerOAuthProtocolRoutes(app, engine))
+		owl.PanicIf(registerUserAndRBACRoutes(app, gv1, appName))
+		owl.PanicIf(registerSystemCatalogRoutes(app, gv1, appName))
+		owl.PanicIf(registerObservabilityRoutes(app, gv1, appName))
+		owl.PanicIf(registerTenantAndOAuthAdminRoutes(app, gv1, appName))
+	})
+	owl.PanicIf(err)
+}
 
+func registerOAuthProtocolRoutes(app foundation.Application, engine *gin.Engine) error {
+	return app.Invoke(func(oauthServerHandle *v1.OAuthServerHandle) {
 		// 标准 OAuth 2.0 / OIDC 协议端点（直接输出 RFC 标准响应，不经过业务包装中间件）
 		engine.GET("/.well-known/openid-configuration", oauthServerHandle.Discovery)
 		engine.GET("/.well-known/jwks.json", oauthServerHandle.JWKS)
@@ -217,9 +207,25 @@ func InitApi(app foundation.Application, appName string) {
 			oauthGroup.GET("/logout", oauthServerHandle.Logout)
 			oauthGroup.POST("/logout", oauthServerHandle.Logout)
 		}
+	})
+}
 
-		gv1 := engine.Group("/api/v1", middleware2.PermissionCheck(enforcer, jwtSvc), middleware2.DataScope(dataScopeSvc))
-		gv1.Use(middleware2.OperationLog(logService))
+func registerUserAndRBACRoutes(app foundation.Application, gv1 *gin.RouterGroup, appName string) error {
+	return app.Invoke(func(
+		userHandle *v1.UserHandle,
+		roleHandle *v1.RoleHandle,
+		userGroupHandle *v1.UserGroupHandle,
+		menuHandle *v1.MenuHandle,
+		deptHandle *v1.DeptHandle,
+		fileHandle *storage.FileHandle,
+		logHandle *v1.LogHandle,
+		oauthServerHandle *v1.OAuthServerHandle,
+		oauthClientHandle *v1.OAuthClientHandle,
+		oauthGrantHandle *v1.OAuthGrantHandle,
+		captchaSvc *captcha.Service,
+		userSvc *service.UserService,
+		trustedDeviceRepo repository.TrustedDeviceRepositoryInterface,
+	) {
 
 		// file
 		{
@@ -249,6 +255,8 @@ func InitApi(app foundation.Application, appName string) {
 				Post("/users/login/code", router.AccessPublic, userHandle.LoginByEmailCode).Name("邮箱验证码登录").WithoutOperateLog().Build()
 			r.Use(middleware.RateLimiter(time.Second*1, 2)).
 				Post("/users/mfa/verify", router.AccessPublic, userHandle.VerifyMFA).Name("校验双因素认证").WithoutOperateLog().Build()
+			r.Use(middleware.RateLimiter(time.Second*1, 2)).
+				Post("/users/tenant/select", router.AccessPublic, userHandle.SelectTenant).Name("选择租户登录").WithoutOperateLog().Build()
 			r.Post("/users/me/mfa", router.AccessAuthenticated, userHandle.BeginMFA).Name("开始开启双因素认证").WithoutOperateLog().Build()
 			r.Post("/users/me/mfa/confirm", router.AccessAuthenticated, userHandle.ConfirmMFA).Name("确认开启双因素认证").Build()
 			r.Post("/users/me/mfa/disable", router.AccessAuthenticated, userHandle.DisableMFA).Name("关闭双因素认证").Build()
@@ -273,6 +281,8 @@ func InitApi(app foundation.Application, appName string) {
 			r.Put("/users/me/password", router.AccessAuthenticated, userHandle.ChangePassword).Name("修改我的密码").Build()
 			r.Get("/users/me/menus", router.AccessAuthenticated, userHandle.GetMyMenus).Name("我的菜单").Build()
 			r.Get("/users/me/permissions", router.AccessAuthenticated, userHandle.GetMyPermissions).Name("我的权限").Build()
+			r.Get("/users/me/tenants", router.AccessAuthenticated, userHandle.GetMyTenants).Name("我的租户列表").WithoutOperateLog().Build()
+			r.Post("/users/me/switch-tenant", router.AccessAuthenticated, userHandle.SwitchTenant).Name("切换当前租户").Build()
 			r.Get("/users/me", router.AccessAuthenticated, userHandle.Me).Name("我的信息").Build()
 			r.Get("/users/me/identities", router.AccessAuthenticated, oauthClientHandle.MyIdentities).Name("我的绑定身份").WithoutOperateLog().Build()
 			r.Delete("/users/me/identities/:provider", router.AccessAuthenticated, oauthClientHandle.UnbindIdentity).Name("解绑第三方身份").Build()
@@ -301,6 +311,7 @@ func InitApi(app foundation.Application, appName string) {
 				}...,
 			).Name("批量设置用户部门").Build()
 
+			r.Post("/users/members", router.AccessAuthorized, userHandle.AddMember).Name("添加已有用户到当前租户").Build()
 			r.Post("/users", router.AccessAuthorized, userHandle.Create).Name("创建用户").Build()
 			r.Delete("/users/:id", router.AccessAuthorized, userHandle.Delete).Name("删除用户").Build()
 
@@ -386,6 +397,22 @@ func InitApi(app foundation.Application, appName string) {
 
 			userGroupMenu = r.GetMenu()
 		}
+	})
+}
+
+func registerSystemCatalogRoutes(app foundation.Application, gv1 *gin.RouterGroup, appName string) error {
+	return app.Invoke(func(
+		apiHandle *v1.ApiHandle,
+		menuHandle *v1.MenuHandle,
+		dictHandle *v1.DictHandle,
+		areaHandle *v1.AreaHandle,
+		deptHandle *v1.DeptHandle,
+		userHandle *v1.UserHandle,
+		positionHandle *v1.PositionHandle,
+		appVersionHandle *v1.AppVersionHandle,
+		legalHandle *v1.LegalHandle,
+		settingHandle *v1.SettingHandle,
+	) {
 
 		// api(permission)
 		{
@@ -421,17 +448,10 @@ func InitApi(app foundation.Application, appName string) {
 				Icon:          "ep:menu",
 			})
 
-			r.Post("/dict", router.AccessSuperAdmin, dictHandle.Create).Name("创建字典").Build()
-			r.Delete("/dict/:id", router.AccessSuperAdmin, dictHandle.Delete).Name("删除字典").Build()
-			r.Put("/dict/:id", router.AccessSuperAdmin, dictHandle.Update).Name("更新字典").Build()
 			r.Get("/dict", router.AccessSuperAdmin, dictHandle.Retrieve).Name("字典列表").Build()
 			r.Get("/dict/:id", router.AccessSuperAdmin, dictHandle.Detail).Name("字典详情").Build()
 			r.Get("/dict/types/:type/items", router.AccessAuthenticated, dictHandle.GetItemsByType).Name("按类型获取字典项").Description("仅需登录，返回启用字典项").Build()
-
-			r.Post("/dict/:id/item", router.AccessSuperAdmin, dictHandle.CreateItem).Name("新增字典项").Build()
-			r.Put("/dict/:id/item/:itemID", router.AccessSuperAdmin, dictHandle.UpdateItem).Name("更新字典项").Build()
-			r.Get("/dict/:id/item", router.AccessSuperAdmin, dictHandle.RetrieveItems).Name("获取字典列表").Build()
-			r.Delete("/dict/:id/item/:itemID", router.AccessSuperAdmin, dictHandle.DeleteItem).Name("删除字典项").Build()
+			r.Get("/dict/:id/item", router.AccessSuperAdmin, dictHandle.RetrieveItems).Name("获取字典项列表").Build()
 
 			dictMenu = r.GetMenu()
 		}
@@ -480,6 +500,84 @@ func InitApi(app foundation.Application, appName string) {
 
 			positionMenu = r.GetMenu()
 		}
+
+		// app version (admin + public latest)
+		{
+			r := router.NewRouteInfoBuilder(appName, appVersionHandle, gv1, router.MenuOption{
+				ComponentName: "SystemAppVersion",
+				Path:          "/system/app-version/index",
+				Icon:          "ep:upload",
+			})
+			r.Get("/app/upgrade", router.AccessPublic, appVersionHandle.Upgrade).Name("获取最新版本").Build()
+			r.Post("/app-versions/upload", router.AccessAuthorized, appVersionHandle.Upload).Name("上传APP安装包").WithoutOperateLog().Build()
+			r.Post("/app-versions", router.AccessAuthorized, appVersionHandle.Create).Name("创建APP版本").Build()
+			r.Delete("/app-versions/:id", router.AccessAuthorized, appVersionHandle.Delete).Name("删除APP版本").Build()
+			r.Put("/app-versions/:id", router.AccessAuthorized, appVersionHandle.Update).Name("更新APP版本").Build()
+			r.Put("/app-versions/:id/status", router.AccessAuthorized, appVersionHandle.ChangeStatus).Name("修改APP版本状态").Build()
+			r.Get("/app-versions", router.AccessAuthorized, appVersionHandle.Retrieve).Name("APP版本列表").Build()
+
+			appVersionMenu = r.GetMenu()
+		}
+
+		// legal
+		{
+			r := router.NewRouteInfoBuilder(appName, legalHandle, gv1, router.MenuOption{
+				ComponentName: "SystemLegal",
+				Path:          "/system/legal/index",
+				Icon:          "ep:document",
+			})
+
+			r.Get("/legal/scenes/:key", router.AccessPublic, legalHandle.PublicScene).Name("阅读场景").WithoutOperateLog().Build()
+			r.Get("/legal/documents/:key/versions/:version", router.AccessPublic, legalHandle.PublicDocumentVersion).Name("历史正文").WithoutOperateLog().Build()
+			r.Get("/legal/documents/:key", router.AccessPublic, legalHandle.PublicDocument).Name("当前正文").WithoutOperateLog().Build()
+			r.Get("/legal/status", router.AccessAuthenticated, legalHandle.Status).Name("补签状态").WithoutOperateLog().Build()
+			r.Post("/legal/acceptances", router.AccessAuthenticated, legalHandle.Accept).Name("提交同意").Build()
+
+			r.Post("/legal/documents", router.AccessAuthorized, legalHandle.CreateDocument).Name("创建条款").Build()
+			r.Put("/legal/documents/:id", router.AccessAuthorized, legalHandle.UpdateDocument).Name("更新条款").Build()
+			r.Delete("/legal/documents/:id", router.AccessAuthorized, legalHandle.DeleteDocument).Name("删除条款").Build()
+			r.Get("/legal/documents", router.AccessAuthorized, legalHandle.RetrieveDocuments).Name("条款列表").Build()
+			r.Get("/legal/document-options", router.AccessAuthorized, legalHandle.DocumentOptions).Name("条款选项").WithoutOperateLog().Build()
+
+			r.Post("/legal/versions", router.AccessAuthorized, legalHandle.CreateVersion).Name("创建版本草稿").Build()
+			r.Put("/legal/versions/:id", router.AccessAuthorized, legalHandle.UpdateVersion).Name("更新版本草稿").Build()
+			r.Delete("/legal/versions/:id", router.AccessAuthorized, legalHandle.DeleteVersion).Name("删除版本草稿").Build()
+			r.Post("/legal/versions/:id/publish", router.AccessAuthorized, legalHandle.PublishVersion).Name("发布版本").Build()
+			r.Get("/legal/versions", router.AccessAuthorized, legalHandle.RetrieveVersions).Name("版本列表").Build()
+
+			r.Post("/legal/scenes", router.AccessAuthorized, legalHandle.CreateScene).Name("创建场景").Build()
+			r.Put("/legal/scenes/:id", router.AccessAuthorized, legalHandle.UpdateScene).Name("更新场景").Build()
+			r.Delete("/legal/scenes/:id", router.AccessAuthorized, legalHandle.DeleteScene).Name("删除场景").Build()
+			r.Get("/legal/scenes", router.AccessAuthorized, legalHandle.RetrieveScenes).Name("场景列表").Build()
+			r.Get("/legal/scene-options", router.AccessAuthorized, legalHandle.SceneOptions).Name("场景选项").WithoutOperateLog().Build()
+
+			r.Get("/legal/events", router.AccessAuthorized, legalHandle.RetrieveEvents).Name("同意记录").WithoutOperateLog().Build()
+
+			legalMenu = r.GetMenu()
+		}
+
+		{
+			r := router.NewRouteInfoBuilder(appName, settingHandle, gv1, router.MenuOption{
+				ComponentName: "SystemSetting",
+				Path:          "/system/setting/index",
+				Icon:          "ep:operation",
+			})
+			r.Get("/setting", router.AccessSuperAdmin, settingHandle.Retrieve).Name("读取系统配置").Build()
+			r.Put("/setting", router.AccessSuperAdmin, settingHandle.Update).Name("保存系统配置").Build()
+			r.Get("/setting/public", router.AccessPublic, settingHandle.Public).Name("公开系统配置").WithoutOperateLog().Build()
+			settingMenu = r.GetMenu()
+		}
+	})
+}
+
+func registerObservabilityRoutes(app foundation.Application, gv1 *gin.RouterGroup, appName string) error {
+	return app.Invoke(func(
+		logHandle *v1.LogHandle,
+		eventHandle *v1.EventHandle,
+		schedulerHandle *v1.SchedulerHandle,
+		passwordToolHandle *v1.PasswordToolHandle,
+		serverMonitorHandle *v1.ServerMonitorHandle,
+	) {
 		// monitor
 		{
 			rLogin := router.NewRouteInfoBuilder(appName, logHandle, gv1, router.MenuOption{
@@ -556,73 +654,6 @@ func InitApi(app foundation.Application, appName string) {
 			schedulerMenu.Meta.Title = "定时任务"
 		}
 
-		// app version (admin + public latest)
-		{
-			r := router.NewRouteInfoBuilder(appName, appVersionHandle, gv1, router.MenuOption{
-				ComponentName: "SystemAppVersion",
-				Path:          "/system/app-version/index",
-				Icon:          "ep:upload",
-			})
-			r.Get("/app/upgrade", router.AccessPublic, appVersionHandle.Upgrade).Name("获取最新版本").Build()
-			r.Post("/app-versions/upload", router.AccessAuthorized, appVersionHandle.Upload).Name("上传APP安装包").WithoutOperateLog().Build()
-			r.Post("/app-versions", router.AccessAuthorized, appVersionHandle.Create).Name("创建APP版本").Build()
-			r.Delete("/app-versions/:id", router.AccessAuthorized, appVersionHandle.Delete).Name("删除APP版本").Build()
-			r.Put("/app-versions/:id", router.AccessAuthorized, appVersionHandle.Update).Name("更新APP版本").Build()
-			r.Put("/app-versions/:id/status", router.AccessAuthorized, appVersionHandle.ChangeStatus).Name("修改APP版本状态").Build()
-			r.Get("/app-versions", router.AccessAuthorized, appVersionHandle.Retrieve).Name("APP版本列表").Build()
-
-			appVersionMenu = r.GetMenu()
-		}
-
-		// legal
-		{
-			r := router.NewRouteInfoBuilder(appName, legalHandle, gv1, router.MenuOption{
-				ComponentName: "SystemLegal",
-				Path:          "/system/legal/index",
-				Icon:          "ep:document",
-			})
-
-			r.Get("/legal/scenes/:key", router.AccessPublic, legalHandle.PublicScene).Name("阅读场景").WithoutOperateLog().Build()
-			r.Get("/legal/documents/:key/versions/:version", router.AccessPublic, legalHandle.PublicDocumentVersion).Name("历史正文").WithoutOperateLog().Build()
-			r.Get("/legal/documents/:key", router.AccessPublic, legalHandle.PublicDocument).Name("当前正文").WithoutOperateLog().Build()
-			r.Get("/legal/status", router.AccessAuthenticated, legalHandle.Status).Name("补签状态").WithoutOperateLog().Build()
-			r.Post("/legal/acceptances", router.AccessAuthenticated, legalHandle.Accept).Name("提交同意").Build()
-
-			r.Post("/legal/documents", router.AccessAuthorized, legalHandle.CreateDocument).Name("创建条款").Build()
-			r.Put("/legal/documents/:id", router.AccessAuthorized, legalHandle.UpdateDocument).Name("更新条款").Build()
-			r.Delete("/legal/documents/:id", router.AccessAuthorized, legalHandle.DeleteDocument).Name("删除条款").Build()
-			r.Get("/legal/documents", router.AccessAuthorized, legalHandle.RetrieveDocuments).Name("条款列表").Build()
-			r.Get("/legal/document-options", router.AccessAuthorized, legalHandle.DocumentOptions).Name("条款选项").WithoutOperateLog().Build()
-
-			r.Post("/legal/versions", router.AccessAuthorized, legalHandle.CreateVersion).Name("创建版本草稿").Build()
-			r.Put("/legal/versions/:id", router.AccessAuthorized, legalHandle.UpdateVersion).Name("更新版本草稿").Build()
-			r.Delete("/legal/versions/:id", router.AccessAuthorized, legalHandle.DeleteVersion).Name("删除版本草稿").Build()
-			r.Post("/legal/versions/:id/publish", router.AccessAuthorized, legalHandle.PublishVersion).Name("发布版本").Build()
-			r.Get("/legal/versions", router.AccessAuthorized, legalHandle.RetrieveVersions).Name("版本列表").Build()
-
-			r.Post("/legal/scenes", router.AccessAuthorized, legalHandle.CreateScene).Name("创建场景").Build()
-			r.Put("/legal/scenes/:id", router.AccessAuthorized, legalHandle.UpdateScene).Name("更新场景").Build()
-			r.Delete("/legal/scenes/:id", router.AccessAuthorized, legalHandle.DeleteScene).Name("删除场景").Build()
-			r.Get("/legal/scenes", router.AccessAuthorized, legalHandle.RetrieveScenes).Name("场景列表").Build()
-			r.Get("/legal/scene-options", router.AccessAuthorized, legalHandle.SceneOptions).Name("场景选项").WithoutOperateLog().Build()
-
-			r.Get("/legal/events", router.AccessAuthorized, legalHandle.RetrieveEvents).Name("同意记录").WithoutOperateLog().Build()
-
-			legalMenu = r.GetMenu()
-		}
-
-		{
-			r := router.NewRouteInfoBuilder(appName, settingHandle, gv1, router.MenuOption{
-				ComponentName: "SystemSetting",
-				Path:          "/system/setting/index",
-				Icon:          "ep:operation",
-			})
-			r.Get("/setting", router.AccessSuperAdmin, settingHandle.Retrieve).Name("读取系统配置").Build()
-			r.Put("/setting", router.AccessSuperAdmin, settingHandle.Update).Name("保存系统配置").Build()
-			r.Get("/setting/public", router.AccessPublic, settingHandle.Public).Name("公开系统配置").WithoutOperateLog().Build()
-			settingMenu = r.GetMenu()
-		}
-
 		{
 			r := router.NewRouteInfoBuilder(appName, passwordToolHandle, gv1, router.MenuOption{
 				ComponentName: "SystemPasswordTool",
@@ -642,6 +673,56 @@ func InitApi(app foundation.Application, appName string) {
 			})
 			r.Get("/tools/server", router.AccessAuthorized, serverMonitorHandle.Snapshot).Name("运行概况").WithoutOperateLog().Build()
 			serverMonitorMenu = r.GetMenu()
+		}
+	})
+}
+
+func registerTenantAndOAuthAdminRoutes(app foundation.Application, gv1 *gin.RouterGroup, appName string) error {
+	return app.Invoke(func(
+		tenantHandle *v1.TenantHandle,
+		tenantManagerHandle *v1.TenantManagerHandle,
+		oauthClientHandle *v1.OAuthClientHandle,
+		oauthGrantHandle *v1.OAuthGrantHandle,
+		oauthPendingHandle *v1.OAuthPendingHandle,
+		captchaSvc *captcha.Service,
+	) {
+
+		// tenant
+		{
+			r := router.NewRouteInfoBuilder(appName, tenantHandle, gv1, router.MenuOption{
+				ComponentName: "SystemTenant",
+				Path:          "/system/tenant/index",
+				Icon:          "ep:office-building",
+			})
+			r.Post("/tenants", router.AccessSuperAdmin, tenantHandle.Create).Name("创建租户").Build()
+			r.Put("/tenants/:id", router.AccessSuperAdmin, tenantHandle.Update).Name("更新租户").Build()
+			r.Delete("/tenants/:id", router.AccessSuperAdmin, tenantHandle.Delete).Name("删除租户").Build()
+			r.Put("/tenants/:id/status", router.AccessSuperAdmin, tenantHandle.ChangeStatus).Name("启停租户").Build()
+			r.Get("/tenants", router.AccessSuperAdmin, tenantHandle.Retrieve).Name("租户列表").Build()
+			r.Get("/tenants/:id", router.AccessSuperAdmin, tenantHandle.Detail).Name("租户详情").Build()
+			r.Get("/tenants/:id/users", router.AccessSuperAdmin, tenantHandle.ListMembers).Name("租户成员列表").WithoutOperateLog().Build()
+			r.Post("/tenants/:id/users", router.AccessSuperAdmin, tenantHandle.UpsertMember).Name("添加或更新租户成员").Build()
+			r.Delete("/tenants/:id/users/:userId", router.AccessSuperAdmin, tenantHandle.RemoveMember).Name("移除租户成员").Build()
+			r.Put("/tenants/:id/admin", router.AccessSuperAdmin, tenantHandle.SetAdmin).Name("指定租户超级管理员").Build()
+			tenantMenu = r.GetMenu()
+			tenantMenu.Meta.Title = "租户列表"
+		}
+
+		// tenant-manager (跨租户组织授权管理)
+		{
+			r := router.NewRouteInfoBuilder(appName, tenantManagerHandle, gv1, router.MenuOption{
+				ComponentName: "TenantManager",
+				Path:          "/tenant/manager/index",
+				Icon:          "ri:shield-user-line",
+			})
+			r.Get("/tenant-managers", router.AccessSuperAdmin, tenantManagerHandle.Retrieve).Name("组织授权列表").WithoutOperateLog().Build()
+			r.Get("/tenant-managers/options", router.AccessSuperAdmin, tenantManagerHandle.Options).Name("组织授权选项").WithoutOperateLog().Build()
+			r.Post("/tenant-managers", router.AccessSuperAdmin, tenantManagerHandle.Create).Name("创建或分配组织管理权限").Build()
+			r.Put("/tenant-managers/:userId", router.AccessSuperAdmin, tenantManagerHandle.Update).Name("更新用户可管理组织").Build()
+			r.Put("/tenant-managers/:userId/status", router.AccessSuperAdmin, tenantManagerHandle.ChangeStatus).Name("启停组织管理权限").Build()
+			r.Delete("/tenant-managers/:userId", router.AccessSuperAdmin, tenantManagerHandle.Delete).Name("撤销组织管理权限").Build()
+			tenantManagerMenu = r.GetMenu()
+			tenantManagerMenu.Meta.Title = "租户授权"
 		}
 
 		// OAuth 2.0 客户端应用管理
@@ -700,5 +781,4 @@ func InitApi(app foundation.Application, appName string) {
 				Post("/oauth/pending/create", router.AccessPublic, oauthPendingHandle.CreateNew).Name("创建独立新账号").WithoutOperateLog().Build()
 		}
 	})
-	owl.PanicIf(err)
 }

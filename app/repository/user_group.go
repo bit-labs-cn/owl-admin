@@ -45,11 +45,15 @@ func (i *UserGroupRepository) WithContext(ctx context.Context) UserGroupReposito
 }
 
 func (i *UserGroupRepository) Save(group *model.UserGroup) error {
-	err := i.db.Omit("Users").Save(group).Error
-	if err != nil {
-		return err
-	}
-	return db.ReplaceJoinTable(i.db, group, "Users", group.Users)
+	return i.db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Omit("Users").Save(group).Error; err != nil {
+			return err
+		}
+		if group.Users == nil {
+			return nil
+		}
+		return db.ReplaceJoinTable(tx, group, "Users", group.Users)
+	})
 }
 
 func (i *UserGroupRepository) Detail(id any) (*model.UserGroup, error) {

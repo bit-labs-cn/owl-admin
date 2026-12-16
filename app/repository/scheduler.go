@@ -166,7 +166,7 @@ func (i *SchedulerRepository) CountRunsByStatusSince(since time.Time) (map[int8]
 	var rows []statusCount
 	err := i.db.Model(&schedulerpkg.Run{}).
 		Select("status, count(*) as count").
-		Where("created_at >= ?", since).
+		Where("status IN ? OR finished_at >= ?", []int8{schedulerpkg.RunStatusPending, schedulerpkg.RunStatusRunning}, since).
 		Group("status").
 		Find(&rows).Error
 	if err != nil {

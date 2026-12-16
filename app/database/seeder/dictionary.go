@@ -14,7 +14,7 @@ type DictionarySeeder struct {
 }
 
 // InitAllDictData 初始化所有字典数据（包括字典主表和字典项）
-func InitAllDictData(db *gorm.DB) {
+func InitAllDictData(db *gorm.DB) error {
 	// 使用事务确保数据一致性
 	err := db.Transaction(func(tx *gorm.DB) error {
 		// 先初始化字典主表数据
@@ -33,7 +33,9 @@ func InitAllDictData(db *gorm.DB) {
 
 	if err != nil {
 		log.Printf("字典数据初始化失败: %v", err)
+		return err
 	}
+	return nil
 }
 
 // initDictDataWithTx 在事务中初始化字典主表数据

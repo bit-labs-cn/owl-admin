@@ -42,10 +42,10 @@ func (h *SendHandle) BatchSend(ctx *gin.Context) {
 		return
 	}
 	req.IP = ctx.ClientIP()
-	msgs, err := h.svc.BatchSend(ctx.Request.Context(), &req)
+	res, err := h.svc.BatchSend(ctx.Request.Context(), &req)
 	if err != nil {
 		router.Fail(ctx, err)
 		return
 	}
-	router.Success(ctx, msgs)
+	router.Success(ctx, res)
 }

@@ -1,3 +1,4 @@
+import { applyPageResult, useLatestRequest, usePaginationHandlers } from "../latestRequest";
 import { reactive, ref, onMounted, toRaw } from "vue";
 import type { PaginationProps } from "@pureadmin/table";
 import { positionAPI } from "@bit-labs.cn/owl-admin-ui/api/position";
@@ -35,35 +36,22 @@ export function usePositionList() {
     }, 300);
   }
 
+  const runSearch = useLatestRequest(loading);
   async function onSearch() {
-    loading.value = true;
-    const payload: any = toRaw(form);
-    payload.page = pagination.currentPage;
-    payload.pageSize = pagination.pageSize;
-    const { data } = await positionAPI.getPositions(payload);
-    dataList.value = data.list ?? [];
-    pagination.total = data.total ?? 0;
-    pagination.pageSize = data.pageSize ?? pagination.pageSize;
-    pagination.currentPage = data.currentPage ?? pagination.currentPage;
-    setTimeout(() => (loading.value = false), 300);
+    const payload = { ...toRaw(form), page: pagination.currentPage, pageSize: pagination.pageSize };
+    await runSearch(() => positionAPI.getPositions(payload), res => {
+      applyPageResult(pagination, res as any, dataList);
+    });
   }
 
   function resetForm(formEl) {
     if (!formEl) return;
     formEl.resetFields();
-    onSearch();
-  }
-
-  function handleSizeChange(val: number) {
-    pagination.pageSize = val;
     pagination.currentPage = 1;
     onSearch();
   }
 
-  function handleCurrentChange(val: number) {
-    pagination.currentPage = val;
-    onSearch();
-  }
+  const { handleSizeChange, handleCurrentChange } = usePaginationHandlers(pagination, onSearch);
 
   onMounted(() => {
     onSearch();

@@ -9,6 +9,7 @@ import (
 	"bit-labs.cn/owl-admin/app/provider/jwt"
 	"bit-labs.cn/owl-admin/app/repository"
 	"bit-labs.cn/owl-admin/app/service"
+	"bit-labs.cn/owl-admin/app/tenant"
 	"bit-labs.cn/owl/utils"
 	"github.com/glebarez/sqlite"
 	"gorm.io/gorm"
@@ -23,7 +24,7 @@ func setupPendingTestEnv(t *testing.T) (*gorm.DB, service.OAuthStore, *service.O
 	if err != nil {
 		t.Fatalf("open sqlite: %v", err)
 	}
-	if err := tx.AutoMigrate(&model.User{}, &model.UserIdentity{}); err != nil {
+	if err := tx.AutoMigrate(&model.User{}, &model.UserIdentity{}, &model.Tenant{}, &model.TenantUser{}); err != nil {
 		t.Fatalf("automigrate: %v", err)
 	}
 
@@ -53,7 +54,7 @@ func setupPendingTestEnv(t *testing.T) (*gorm.DB, service.OAuthStore, *service.O
 
 func TestOAuthPending_MatchAndBindByPasswordAndCode(t *testing.T) {
 	tx, store, pendingSvc, idSvc, existing := setupPendingTestEnv(t)
-	ctx := context.Background()
+	ctx := tenant.WithID(context.Background(), "default")
 
 	// 1. 第三方邮箱命中已有用户，CreatePending 不应自动建号
 	pt, err := pendingSvc.CreatePending(ctx, "github", "GitHub", "gh-999", "bob_gh", "Bob GH", "bob@bit-labs.cn", "", "{}")
@@ -108,7 +109,7 @@ func TestOAuthPending_MatchAndBindByPasswordAndCode(t *testing.T) {
 
 func TestOAuthPending_CreateNewAccount(t *testing.T) {
 	tx, _, pendingSvc, idSvc, existing := setupPendingTestEnv(t)
-	ctx := context.Background()
+	ctx := tenant.WithID(context.Background(), "default")
 
 	pt, err := pendingSvc.CreatePending(ctx, "google", "Google", "gg-888", "new_user", "New User", "new@bit-labs.cn", "", "{}")
 	if err != nil {

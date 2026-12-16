@@ -2,6 +2,7 @@ import { reactive, ref, toRaw, computed, onMounted } from "vue";
 import type { PaginationProps } from "@pureadmin/table";
 import { ElMessageBox } from "element-plus";
 import { userGroupAPI } from "@bit-labs.cn/owl-admin-ui/api/user-group";
+import { applyPageResult, useLatestRequest, usePaginationHandlers } from "../latestRequest";
 
 export function useUserGroupList() {
   const form = reactive({ name: "", code: "", status: "" });
@@ -63,36 +64,26 @@ export function useUserGroupList() {
     });
   }
 
-  function handleSizeChange(val: number) {
-    pagination.pageSize = val;
-    pagination.currentPage = 1;
-    onSearch();
-  }
-
-  function handleCurrentChange(val: number) {
-    pagination.currentPage = val;
-    onSearch();
-  }
-
+  const runSearch = useLatestRequest(loading);
   async function onSearch() {
-    loading.value = true;
-    const res = await userGroupAPI.getList({
-      ...toRaw(form),
-      page: pagination.currentPage,
-      pageSize: pagination.pageSize
-    });
-    dataList.value = res?.data?.list ?? [];
-    pagination.total = res?.total ?? 0;
-    pagination.pageSize = res?.pageSize ?? pagination.pageSize;
-    pagination.currentPage = res?.currentPage ?? pagination.currentPage;
-    setTimeout(() => {
-      loading.value = false;
-    }, 500);
+    await runSearch(
+      () => userGroupAPI.getList({
+        ...toRaw(form),
+        page: pagination.currentPage,
+        pageSize: pagination.pageSize
+      }),
+      res => {
+        applyPageResult(pagination, res as any, dataList);
+      }
+    );
   }
+
+  const { handleSizeChange, handleCurrentChange } = usePaginationHandlers(pagination, onSearch);
 
   function resetForm(formEl) {
     if (!formEl) return;
     formEl.resetFields();
+    pagination.currentPage = 1;
     onSearch();
   }
 

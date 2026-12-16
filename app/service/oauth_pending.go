@@ -13,6 +13,7 @@ import (
 	"bit-labs.cn/owl-admin/app/model"
 	"bit-labs.cn/owl-admin/app/provider/jwt"
 	"bit-labs.cn/owl-admin/app/repository"
+	"bit-labs.cn/owl-admin/app/tenant"
 	errContract "bit-labs.cn/owl/contract/errors"
 	mailerContract "bit-labs.cn/owl/contract/mailer"
 	"bit-labs.cn/owl/provider/mailer"
@@ -329,6 +330,11 @@ func (s *OAuthPendingService) issueLoginResp(ctx context.Context, user *model.Us
 			IP:        "",
 			UserAgent: "",
 		}, "")
+	}
+	if user.TenantID == "" {
+		if tid, ok := tenant.ID(ctx); ok {
+			user.TenantID = tid
+		}
 	}
 	var token string
 	var err error

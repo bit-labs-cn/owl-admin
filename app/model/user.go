@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"bit-labs.cn/owl-admin/app/tenant"
 	"bit-labs.cn/owl/utils"
 
 	"bit-labs.cn/owl/provider/db"
@@ -118,9 +119,12 @@ type User struct {
 	Groups []UserGroup `gorm:"many2many:admin_user_group_user;joinForeignKey:user_id;References:id;JoinReferences:user_group_id" json:"groups,omitempty"`
 	Depts  []Dept      `gorm:"many2many:admin_user_dept;joinForeignKey:user_id;References:id;JoinReferences:dept_id" json:"depts,omitempty"`
 
-	Permissions  []string `json:"permissions" gorm:"-"`
-	IsSuperAdmin bool     `gorm:"column:is_super_admin;comment:是否内置超管;default:false" json:"isSuperAdmin"`
-	update       map[string]bool
+	Permissions      []string `json:"permissions" gorm:"-"`
+	TenantID         string   `json:"tenantId,omitempty" gorm:"-"`
+	IsSuperAdmin     bool     `gorm:"column:is_super_admin;comment:是否平台管理员（系统唯一内置超管）;default:false" json:"isSuperAdmin"`
+	IsTenantAdmin    bool     `json:"isTenantAdmin" gorm:"-"`
+	IsDelegatedAdmin bool     `json:"isDelegatedAdmin" gorm:"-"`
+	update           map[string]bool
 }
 
 func (i *User) TableName() string {
@@ -178,8 +182,20 @@ func (i *User) GetDeptIDs() []string {
 	return ids
 }
 
+// UserRole 用户与角色关联表
+type UserRole struct {
+	tenant.Owned
+	UserID uint `json:"userID,string" gorm:"column:user_id;comment:用户id;uniqueIndex:uk_user_role,priority:1"`
+	RoleID uint `json:"roleID,string" gorm:"column:role_id;comment:角色id;uniqueIndex:uk_user_role,priority:2"`
+}
+
+func (UserRole) TableName() string {
+	return "admin_user_role"
+}
+
 // UserMenu 用户菜单
 type UserMenu struct {
+	tenant.Owned
 	UserID uint   `json:"userID" gorm:"comment:角色id;index"`
 	MenuID string `json:"menuID" gorm:"comment:菜单id;index"`
 }

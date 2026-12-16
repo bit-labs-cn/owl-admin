@@ -185,16 +185,17 @@ func (LegalSceneItem) TableName() string {
 // LegalEvent 是一条只追加的同意记录。
 type LegalEvent struct {
 	db.BaseModel
-	UserID        uint   `gorm:"uniqueIndex:uk_legal_event_action,priority:1;index:idx_legal_event_user_doc,priority:1;comment:用户" json:"userId,string"`
+	TenantID      string `gorm:"column:tenant_id;size:64;not null;default:'';index;uniqueIndex:uk_legal_event_action,priority:1" json:"-"`
+	UserID        uint   `gorm:"uniqueIndex:uk_legal_event_action,priority:2;index:idx_legal_event_user_doc,priority:1;comment:用户" json:"userId,string"`
 	Username      string `gorm:"size:128;comment:账号快照" json:"username"`
 	Nickname      string `gorm:"size:128;comment:昵称快照" json:"nickname"`
 	DocumentKey   string `gorm:"size:64;index:idx_legal_event_user_doc,priority:2;comment:条款标识" json:"documentKey"`
 	DocumentName  string `gorm:"size:128;comment:条款名称快照" json:"documentName"`
-	VersionID     uint   `gorm:"uniqueIndex:uk_legal_event_action,priority:2;comment:版本" json:"versionId,string"`
+	VersionID     uint   `gorm:"uniqueIndex:uk_legal_event_action,priority:3;comment:版本" json:"versionId,string"`
 	Version       string `gorm:"size:32;comment:版本号快照" json:"version"`
 	Title         string `gorm:"size:128;comment:标题快照" json:"title"`
 	ContentSHA256 string `gorm:"size:64;comment:正文哈希快照" json:"contentSha256"`
-	Action        string `gorm:"size:32;uniqueIndex:uk_legal_event_action,priority:3;comment:动作" json:"action"`
+	Action        string `gorm:"size:32;uniqueIndex:uk_legal_event_action,priority:4;comment:动作" json:"action"`
 	SceneKey      string `gorm:"size:64;index;comment:场景标识" json:"sceneKey"`
 	IP            string `gorm:"size:64;comment:IP" json:"ip"`
 	UserAgent     string `gorm:"size:512;comment:User-Agent" json:"userAgent"`

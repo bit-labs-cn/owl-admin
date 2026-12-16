@@ -69,10 +69,10 @@ func (p *MontnetsProvider) Send(ctx context.Context, req *SendRequest) (*SendRes
 	body, _ := io.ReadAll(resp.Body)
 
 	var result struct {
-		ReturnCode string `json:"returncode"`
+		ReturnCode  string `json:"returncode"`
 		Remainpoint string `json:"remainpoint"`
-		MessageID  string `json:"messageid"`
-		Msg        string `json:"msg"`
+		MessageID   string `json:"messageid"`
+		Msg         string `json:"msg"`
 	}
 	if err := json.Unmarshal(body, &result); err != nil {
 		// 漫道可能返回 XML，简化处理

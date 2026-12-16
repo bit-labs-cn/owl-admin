@@ -40,6 +40,9 @@ export interface SmsDashboardData {
   dailyStats: SmsDailyStat[];
   providerStats: SmsProviderStat[];
   statusToday: SmsStatusItem[];
+  dailyStatsUnavailable?: boolean;
+  providerStatsUnavailable?: boolean;
+  warnings?: string[];
 }
 
 class SmsDashboardAPI {

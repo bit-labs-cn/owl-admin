@@ -1,6 +1,10 @@
 package service
 
-import "bit-labs.cn/owl-admin/app/notification/model"
+import (
+	"context"
+
+	"bit-labs.cn/owl-admin/app/notification/model"
+)
 
 const (
 	skipReasonNotConnected = "未接入"
@@ -8,13 +12,67 @@ const (
 	skipReasonWeComOff     = "企业微信渠道已在系统设置中关闭"
 )
 
+// ChannelCapability 描述通知中心各渠道的接入与开关状态，供前端与调度统一消费。
+type ChannelCapability struct {
+	Code        string `json:"code"`
+	Label       string `json:"label"`
+	Description string `json:"description"`
+	Connected   bool   `json:"connected"`
+	Enabled     bool   `json:"enabled"`
+	Broadcast   bool   `json:"broadcast"`
+}
+
+// ChannelCapabilities 返回服务端当前注册的渠道能力及开关状态。
+func (s *NotificationService) ChannelCapabilities(ctx context.Context) []ChannelCapability {
+	emailOn, wecomOn, webhook := s.channelGates(ctx)
+	return []ChannelCapability{
+		{
+			Code:        model.ChannelInApp,
+			Label:       "站内信",
+			Description: "写入收件箱，并实时推送到在线浏览器",
+			Connected:   true,
+			Enabled:     true,
+		},
+		{
+			Code:        model.ChannelEmail,
+			Label:       "邮件",
+			Description: "站内用户用账号邮箱，外部人员用填写邮箱",
+			Connected:   s.getChannel(model.ChannelEmail) != nil,
+			Enabled:     emailOn,
+		},
+		{
+			Code:        model.ChannelWeCom,
+			Label:       "企业微信",
+			Description: "群机器人推送，整群共用一条消息",
+			Connected:   s.getChannel(model.ChannelWeCom) != nil && webhook != "",
+			Enabled:     wecomOn,
+			Broadcast:   true,
+		},
+		{
+			Code:        model.ChannelSMS,
+			Label:       "短信",
+			Description: "未接入通知中心发送器时选中会记为跳过",
+			Connected:   s.getChannel(model.ChannelSMS) != nil,
+			Enabled:     s.getChannel(model.ChannelSMS) != nil,
+		},
+		{
+			Code:        model.ChannelDingTalk,
+			Label:       "钉钉",
+			Description: "未接入通知中心发送器时选中会记为跳过",
+			Connected:   s.getChannel(model.ChannelDingTalk) != nil,
+			Enabled:     s.getChannel(model.ChannelDingTalk) != nil,
+		},
+	}
+}
+
 // channelChoice 是一个接收人最终要走的渠道。
 type channelChoice struct {
-	UserID uint
-	InApp  bool
-	Email  bool
-	WeCom  bool
-	Skips  []skipChoice
+	UserID   uint
+	InApp    bool
+	Email    bool
+	WeCom    bool
+	External []string
+	Skips    []skipChoice
 }
 
 // skipChoice 是没发出去的渠道，仍要留下一条跳过记录。
@@ -42,7 +100,7 @@ func effectiveChannels(requested, defaults []string, typed bool) []string {
 	return []string{model.ChannelInApp}
 }
 
-// chooseChannels 按调用方指定、类型默认和系统渠道开关决定渠道。
+// chooseChannels 按调用方指定、类型默认、系统渠道开关和已注册的 ChannelSender 决定渠道。
 // 没发出去的渠道一律记入 Skips，让发送记录能解释原因。
 func chooseChannels(userIDs []uint, requested, defaults []string, typed bool, emailOn, wecomOn bool, hasSender func(string) bool) sendPlan {
 	requested = effectiveChannels(requested, defaults, typed)
@@ -57,24 +115,24 @@ func chooseChannels(userIDs []uint, requested, defaults []string, typed bool, em
 				continue
 			}
 
-			switch channel {
-			case model.ChannelInApp:
+			if channel == model.ChannelInApp {
 				choice.InApp = true
-			case model.ChannelEmail:
-				if hasSender != nil && hasSender(channel) {
-					choice.Email = true
-				} else {
-					choice.Skips = append(choice.Skips, skipChoice{Channel: channel, Reason: skipReasonNotConnected})
-				}
-			case model.ChannelWeCom:
-				if hasSender != nil && hasSender(channel) {
-					choice.WeCom = true
-					plan.WeCom = true
-				} else {
-					choice.Skips = append(choice.Skips, skipChoice{Channel: channel, Reason: skipReasonNotConnected})
-				}
-			default:
+				continue
+			}
+
+			if hasSender == nil || !hasSender(channel) {
 				choice.Skips = append(choice.Skips, skipChoice{Channel: channel, Reason: skipReasonNotConnected})
+				continue
+			}
+
+			switch channel {
+			case model.ChannelEmail:
+				choice.Email = true
+			case model.ChannelWeCom:
+				choice.WeCom = true
+				plan.WeCom = true
+			default:
+				choice.External = append(choice.External, channel)
 			}
 		}
 		plan.Users = append(plan.Users, choice)

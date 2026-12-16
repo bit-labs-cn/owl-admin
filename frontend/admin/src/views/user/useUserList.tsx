@@ -1,3 +1,4 @@
+import { applyPageResult, useLatestRequest, usePaginationHandlers } from "../latestRequest";
 import "./reset.css";
 import { type Ref, h, ref, toRaw, watch, reactive, computed, onMounted } from "vue";
 import type { PaginationProps } from "@pureadmin/table";
@@ -80,7 +81,7 @@ export function useUserList(tableRef: Ref, treeRef: Ref) {
 
   function onChange({ row, index }) {
     ElMessageBox.confirm(
-      `确认要<strong>${row.status === 0 ? "停用" : "启用"}</strong><strong style='color:var(--el-color-primary)'>${row.username}</strong>用户吗?`,
+      `确认要<strong>${row.status === 2 ? "停用" : "启用"}</strong><strong style='color:var(--el-color-primary)'>${row.username}</strong>用户吗?`,
       "系统提示",
       {
         confirmButtonText: "确定",
@@ -110,7 +111,7 @@ export function useUserList(tableRef: Ref, treeRef: Ref) {
         }, 300);
       })
       .catch(() => {
-        row.status === 0 ? (row.status = 1) : (row.status = 0);
+        row.status === 2 ? (row.status = 1) : (row.status = 2);
       });
   }
 
@@ -120,16 +121,7 @@ export function useUserList(tableRef: Ref, treeRef: Ref) {
     });
   }
 
-  function handleSizeChange(val: number) {
-    pagination.pageSize = val;
-    pagination.currentPage = 1;
-    onSearch();
-  }
-
-  function handleCurrentChange(val: number) {
-    pagination.currentPage = val;
-    onSearch();
-  }
+  const { handleSizeChange, handleCurrentChange } = usePaginationHandlers(pagination, onSearch);
 
   function handleSelectionChange(val) {
     selectedNum.value = val.length;
@@ -181,7 +173,7 @@ export function useUserList(tableRef: Ref, treeRef: Ref) {
     clearSelectionAndRefresh();
   }
 
-  async function onBatchChangeStatus(status: 0 | 1) {
+  async function onBatchChangeStatus(status: 1 | 2) {
     const ids = getSelectedIds();
     if (!ids.length) {
       message("请先勾选用户", { type: "warning" });
@@ -282,34 +274,31 @@ export function useUserList(tableRef: Ref, treeRef: Ref) {
     });
   }
 
+  const runSearch = useLatestRequest(loading);
   async function onSearch() {
-    loading.value = true;
     const params: Record<string, unknown> = {
       ...toRaw(form),
       page: pagination.currentPage,
       pageSize: pagination.pageSize
     };
     if (!params.source) delete params.source;
-    const res = await userAPI.getUserList(params);
-    dataList.value = res?.data?.list ?? [];
-    pagination.total = res?.total ?? 0;
-    pagination.pageSize = res?.pageSize ?? pagination.pageSize;
-    pagination.currentPage = res?.currentPage ?? pagination.currentPage;
-    setTimeout(() => {
-      loading.value = false;
-    }, 500);
+    await runSearch(() => userAPI.getUserList(params), res => {
+      applyPageResult(pagination, res as any, dataList);
+    });
   }
 
   function resetForm(formEl) {
     if (!formEl) return;
     formEl.resetFields();
     form.deptId = "";
+    pagination.currentPage = 1;
     treeRef.value.onTreeReset();
     onSearch();
   }
 
   function onTreeSelect({ id, selected }) {
     form.deptId = selected ? id : "";
+    pagination.currentPage = 1;
     onSearch();
   }
 

@@ -9,6 +9,7 @@ import {
 } from "vue";
 import type { PaginationProps } from "@pureadmin/table";
 import { getOutboxList } from "@bit-labs.cn/owl-admin-ui/api/event";
+import { applyPageResult, useLatestRequest, usePaginationHandlers } from "../../latestRequest";
 import type { EventOutboxRow } from "../types";
 
 const AUTO_REFRESH_INTERVAL = 5000;
@@ -57,17 +58,15 @@ export function useOutboxList(initialStatus?: string | number) {
     return params;
   }
 
+  const runSearch = useLatestRequest(loading);
   async function onSearch(silent = false) {
-    if (!silent) loading.value = true;
-    try {
-      const res = await getOutboxList(buildParams());
-      dataList.value = (res?.data?.list ?? []) as EventOutboxRow[];
-      pagination.total = res?.total ?? 0;
-      pagination.pageSize = res?.pageSize ?? pagination.pageSize;
-      pagination.currentPage = res?.currentPage ?? pagination.currentPage;
-    } finally {
-      loading.value = false;
-    }
+    await runSearch(
+      () => getOutboxList(buildParams()),
+      res => {
+        applyPageResult(pagination, res as any, dataList);
+      },
+      { silentLoading: silent }
+    );
   }
 
   function resetForm(formEl) {
@@ -83,16 +82,7 @@ export function useOutboxList(initialStatus?: string | number) {
     onSearch();
   }
 
-  function handleSizeChange(val: number) {
-    pagination.pageSize = val;
-    pagination.currentPage = 1;
-    onSearch();
-  }
-
-  function handleCurrentChange(val: number) {
-    pagination.currentPage = val;
-    onSearch();
-  }
+  const { handleSizeChange, handleCurrentChange } = usePaginationHandlers(pagination, onSearch);
 
   function stopTimer() {
     if (timer) {

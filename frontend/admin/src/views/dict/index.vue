@@ -1,152 +1,188 @@
 <script setup lang="ts">
-import { reactive, ref } from "vue";
+import { computed, ref } from "vue";
+import { useDictList } from "./useDictList";
+import { createDictColumns, createDictItemColumns } from "./columns";
+import { PureTableBar } from "@bit-labs.cn/owl-ui/components/RePureTableBar";
 import { useRenderIcon } from "@bit-labs.cn/owl-ui/components/ReIcon/src/hooks";
-import { DictTable } from "./controller";
-import { Delete } from "@element-plus/icons-vue";
-import { DictAPI } from "@bit-labs.cn/owl-admin-ui/api/dict";
-import { isAllEmpty } from "@pureadmin/utils";
-import { ADMIN_PERMS } from "../../permissions";
+import { deviceDetection } from "@pureadmin/utils";
+import { usePublicHooks } from "../hooks";
 
-const dict = new DictTable(new DictAPI());
+import Refresh from "@iconify-icons/ep/refresh";
+
+defineOptions({
+  name: "SystemDict"
+});
+
 const formRef = ref();
-const form = reactive({ name: "", type: "" });
+const { tagStyle } = usePublicHooks();
 
-function onSearch() {
-  const params: { name?: string; type?: string } = {};
-  if (!isAllEmpty(form.name)) params.name = form.name;
-  if (!isAllEmpty(form.type)) params.type = form.type;
-  dict.loadData(params);
-}
+const {
+  form,
+  dataList,
+  itemList,
+  curDict,
+  loading,
+  itemLoading,
+  pagination,
+  onSearch,
+  resetForm,
+  selectDict,
+  refreshItems,
+  rowStyle,
+  handleSizeChange,
+  handleCurrentChange
+} = useDictList();
 
-function resetForm(el) {
-  if (!el) return;
-  el.resetFields();
-  form.name = "";
-  form.type = "";
-  dict.loadData();
+const dictColumns = computed(() => createDictColumns({ pagination, tagStyle }));
+const itemColumns = computed(() => createDictItemColumns({ tagStyle }));
+
+function handleSearch() {
+  pagination.currentPage = 1;
+  onSearch();
 }
 </script>
 
 <template>
-  <div>
-    <el-alert
-      type="warning"
-      :closable="false"
-      show-icon
-      description="Tip：双击修改,拖拽排序,按回车键保存."
-      style="margin: 10px 0"
-    />
-    <div class="flex">
-      <div class="!w-[60vw]">
-        <el-form
-          ref="formRef"
-          :inline="true"
-          :model="form"
-          class="search-form bg-bg_color w-[99/100] pl-8 pt-[12px] overflow-auto"
+  <div class="main">
+    <el-form
+      ref="formRef"
+      :inline="true"
+      :model="form"
+      class="search-form bg-bg_color w-[99/100] pl-8 pt-[12px] overflow-auto"
+    >
+      <el-form-item label="字典名称：" prop="name">
+        <el-input
+          v-model="form.name"
+          placeholder="请输入字典名称"
+          clearable
+          class="!w-[180px]"
+          @keyup.enter="handleSearch"
+        />
+      </el-form-item>
+      <el-form-item label="字典类型：" prop="type">
+        <el-input
+          v-model="form.type"
+          placeholder="请输入字典类型"
+          clearable
+          class="!w-[180px]"
+          @keyup.enter="handleSearch"
+        />
+      </el-form-item>
+      <el-form-item label="状态：" prop="status">
+        <el-select
+          v-model="form.status"
+          placeholder="请选择"
+          clearable
+          class="!w-[120px]"
         >
-          <el-form-item label="字典名称：" prop="name">
-            <el-input
-              v-model="form.name"
-              placeholder="请输入字典名称"
-              clearable
-              class="!w-[180px]"
-            />
-          </el-form-item>
-          <el-form-item label="字典类型：" prop="type">
-            <el-input
-              v-model="form.type"
-              placeholder="请输入字典类型"
-              clearable
-              class="!w-[180px]"
-            />
-          </el-form-item>
-          <el-form-item>
-            <el-button
-              type="primary"
-              :icon="useRenderIcon('ri:search-line')"
-              @click="onSearch"
-            >
-              搜索
-            </el-button>
-            <el-button @click="resetForm(formRef)">重置</el-button>
-          </el-form-item>
-        </el-form>
-        <div class="flex justify-between p-2.5 bg-white">
-          <div>字典列表</div>
-          <div>
-            <Perms :value="ADMIN_PERMS.dict.create">
-              <el-button type="primary" size="small" @click="dict.createDict()"
-                >新增字典
-              </el-button>
-            </Perms>
+          <el-option label="启用" value="1" />
+          <el-option label="禁用" value="2" />
+        </el-select>
+      </el-form-item>
+      <el-form-item>
+        <el-button
+          type="primary"
+          :icon="useRenderIcon('ri:search-line')"
+          :loading="loading"
+          @click="handleSearch"
+        >
+          搜索
+        </el-button>
+        <el-button :icon="useRenderIcon(Refresh)" @click="resetForm(formRef)">
+          重置
+        </el-button>
+      </el-form-item>
+    </el-form>
+
+    <div
+      :class="[
+        'flex gap-2 min-h-0 items-stretch',
+        deviceDetection() ? 'flex-wrap' : ''
+      ]"
+    >
+      <PureTableBar
+        :class="[
+          deviceDetection() ? 'w-full' : 'w-[54%] min-w-0',
+          'min-h-0'
+        ]"
+        :columns="dictColumns"
+        @refresh="onSearch"
+      >
+        <template #title>
+          <div class="flex items-center gap-2 min-w-0">
+            <p class="font-bold truncate">字典列表</p>
+            <el-tag size="small" type="info" effect="plain">
+              后端统一管理 · 只读
+            </el-tag>
           </div>
-        </div>
-        <pure-table
-          border
-          id="dictTable"
-          row-key="id"
-          :data="dict.data()"
-          :columns="dict.columns"
-          :row-class-name="dict.rowClass"
-          :loading="dict.isLoading()"
-          @row-click="dict.chooseDict"
-        >
-          <template #operation="{ index }">
-            <Perms :value="ADMIN_PERMS.dict.delete">
-              <el-button
-                type="danger"
-                :icon="Delete"
-                circle
-                size="small"
-                @click="dict.deleteDict(index)"
-              />
-            </Perms>
-          </template>
-        </pure-table>
-      </div>
-      &nbsp;&nbsp;
-      <div class="!w-[40vw]">
-        <div class="flex justify-between p-2.5 bg-white">
-          <div>字典详情（{{ dict.choseDict.value?.name }}）</div>
-          <div>
-            <Perms :value="ADMIN_PERMS.dict.createItem">
-              <el-button
-                type="primary"
-                size="small"
-                :disabled="!dict.choseDict.value"
-                @click="dict.createDictItem()"
-                >新增字典项
-              </el-button>
-            </Perms>
-          </div>
-        </div>
-        <pure-table
-          border
-          id="dictItemTable"
-          row-key="id"
-          :data="dict.itemData()"
-          :columns="dict.itemColumns()"
-          :loading="dict.itemIsLoading()"
-        >
-          <template #operation="{ index }">
-            <Perms :value="ADMIN_PERMS.dict.deleteItem">
-              <el-button
-                type="danger"
-                :icon="Delete"
-                circle
-                size="small"
-                @click="dict.deleteDictItem(index)"
-              />
-            </Perms>
-          </template>
-        </pure-table>
-      </div>
+        </template>
+        <template v-slot="{ size, dynamicColumns }">
+          <pure-table
+            border
+            adaptive
+            :adaptiveConfig="{ offsetBottom: 108 }"
+            align-whole="center"
+            row-key="id"
+            showOverflowTooltip
+            table-layout="auto"
+            :loading="loading"
+            :size="size"
+            :data="dataList"
+            :columns="dynamicColumns"
+            :pagination="{ ...pagination, size }"
+            :row-style="rowStyle"
+            :header-cell-style="{
+              background: 'var(--el-fill-color-light)',
+              color: 'var(--el-text-color-primary)'
+            }"
+            @row-click="selectDict"
+            @page-size-change="handleSizeChange"
+            @page-current-change="handleCurrentChange"
+          />
+        </template>
+      </PureTableBar>
+
+      <PureTableBar
+        :class="[
+          deviceDetection() ? 'w-full' : 'flex-1 min-w-0',
+          'min-h-0'
+        ]"
+        :title="curDict ? `字典详情（${curDict.name}）` : '字典详情'"
+        :columns="itemColumns"
+        @refresh="refreshItems"
+      >
+        <template v-slot="{ size, dynamicColumns }">
+          <pure-table
+            border
+            adaptive
+            :adaptiveConfig="{ offsetBottom: 45 }"
+            align-whole="center"
+            row-key="id"
+            showOverflowTooltip
+            table-layout="auto"
+            :loading="itemLoading"
+            :size="size"
+            :data="itemList"
+            :columns="dynamicColumns"
+            :header-cell-style="{
+              background: 'var(--el-fill-color-light)',
+              color: 'var(--el-text-color-primary)'
+            }"
+          />
+        </template>
+      </PureTableBar>
     </div>
   </div>
 </template>
 
-<style>
-.add-bg {
-  background: #ececec !important;
+<style lang="scss" scoped>
+:deep(.el-table__inner-wrapper::before) {
+  height: 0;
+}
+
+.search-form {
+  :deep(.el-form-item) {
+    margin-bottom: 12px;
+  }
 }
 </style>

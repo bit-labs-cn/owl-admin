@@ -5,6 +5,7 @@ import (
 
 	"bit-labs.cn/owl-admin/app/event"
 	"bit-labs.cn/owl-admin/app/service"
+	"bit-labs.cn/owl-admin/app/tenant"
 	contractEvent "bit-labs.cn/owl/contract/event"
 	"bit-labs.cn/owl/contract/log"
 	"bit-labs.cn/owl/provider/router"
@@ -21,12 +22,26 @@ func subscribeAssignMenuToRole(
 ) error {
 	return bus.Subscribe(event.AssignMenuToRole, contractEvent.AsHandler(func(ctx context.Context, req *service.AssignMenuToRole) error {
 		roleID := cast.ToString(req.RoleID)
+		domain, err := tenant.PolicyDomain(ctx, enforcer)
+		if err != nil {
+			return err
+		}
 		permissions := menuRepo.GetPermissionsByMenuIDs(req.MenuIDs...)
 		rules := make([][]string, 0, len(permissions))
 		for _, permission := range permissions {
-			rules = append(rules, []string{roleID, permission})
+			rule := []string{roleID, permission}
+			if domain != "" {
+				rule = append(rule, domain)
+			}
+			rules = append(rules, rule)
 		}
-		_, _ = enforcer.RemoveFilteredPolicy(0, roleID)
+		filter := []string{roleID}
+		if domain != "" {
+			filter = append(filter, "", domain)
+		}
+		if _, err := enforcer.RemoveFilteredPolicy(0, filter...); err != nil {
+			return err
+		}
 		if _, err := enforcer.AddPolicies(rules); err != nil {
 			logger.Error("Casbin AddPolicies failed: ", err)
 			return err

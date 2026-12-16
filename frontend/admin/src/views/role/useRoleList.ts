@@ -1,3 +1,4 @@
+import { applyPageResult, useLatestRequest, usePaginationHandlers } from "../latestRequest";
 import { type Ref, reactive, ref, onMounted, watch, computed, toRaw } from "vue";
 import type { PaginationProps } from "@pureadmin/table";
 import { ElMessage, ElMessageBox } from "element-plus";
@@ -118,41 +119,27 @@ export function useRoleList(menuTreeRef: Ref) {
     });
   }
 
-  function handleSizeChange(val: number) {
-    pagination.pageSize = val;
-    pagination.currentPage = 1;
-    onSearch();
-  }
-
-  function handleCurrentChange(val: number) {
-    pagination.currentPage = val;
-    onSearch();
-  }
+  const { handleSizeChange, handleCurrentChange } = usePaginationHandlers(pagination, onSearch);
 
   function handleSelectionChange(val) {
     console.log("handleSelectionChange", val);
   }
 
+  const runSearch = useLatestRequest(loading);
   async function onSearch() {
-    loading.value = true;
-    const res = await roleAPI.getRoles({
+    await runSearch(() => roleAPI.getRoles({
       ...toRaw(form),
       page: pagination.currentPage,
       pageSize: pagination.pageSize
+    }), res => {
+      applyPageResult(pagination, res as any, dataList);
     });
-    // 后端返回 { data: { list }, total, currentPage, pageSize }，total 在顶层
-    dataList.value = res?.data?.list ?? [];
-    pagination.total = res?.total ?? 0;
-    pagination.pageSize = res?.pageSize ?? pagination.pageSize;
-    pagination.currentPage = res?.currentPage ?? pagination.currentPage;
-    setTimeout(() => {
-      loading.value = false;
-    }, 500);
   }
 
   function resetForm(formEl) {
     if (!formEl) return;
     formEl.resetFields();
+    pagination.currentPage = 1;
     onSearch();
   }
 

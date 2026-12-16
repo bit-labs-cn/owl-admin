@@ -75,11 +75,30 @@ func (s *NotificationService) dispatchDelivery(ctx context.Context, row *model.N
 		return s.sendEmail(ctx, row)
 	case model.ChannelWeCom:
 		return s.sendWeCom(ctx, row)
-	case model.ChannelSMS, model.ChannelDingTalk:
-		return &deliverySkip{reason: skipReasonNotConnected}
 	default:
-		return &deliverySkip{reason: skipReasonNotConnected}
+		sender := s.getChannel(row.Channel)
+		if sender == nil {
+			return &deliverySkip{reason: skipReasonNotConnected}
+		}
+		return s.sendRegisteredChannel(ctx, sender, row)
 	}
+}
+
+func (s *NotificationService) sendRegisteredChannel(ctx context.Context, sender contract.ChannelSender, row *model.NotifyDelivery) error {
+	var payload map[string]any
+	fromJSON(row.Payload, &payload)
+
+	base := s.baseURL(ctx)
+	link := AbsoluteURL(base, row.Link)
+	return sender.Send(ctx, &contract.ChannelRequest{
+		UserID:      row.UserID,
+		Email:       strings.TrimSpace(row.RecipientEmail),
+		Title:       row.Title,
+		Content:     row.Content,
+		ContentText: HTMLToText(row.Content),
+		Link:        link,
+		Payload:     payload,
+	})
 }
 
 func (s *NotificationService) sendEmail(ctx context.Context, row *model.NotifyDelivery) error {

@@ -42,7 +42,7 @@ func (s *DataScopeService) Resolve(ctx context.Context, user *model.User) (datas
 	if user == nil || user.ID == 0 {
 		return datascope.Scope{Unrestricted: true}, nil
 	}
-	if user.IsSuperAdmin {
+	if user.IsSuperAdmin || user.IsTenantAdmin {
 		return datascope.Scope{Unrestricted: true, UserID: user.ID}, nil
 	}
 

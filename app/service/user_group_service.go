@@ -99,7 +99,7 @@ func (i *UserGroupService) CreateUserGroup(ctx context.Context, req *CreateUserG
 	}
 	group.Enable()
 	if req.UserIDs != nil {
-		group.Users = db.GetModelsByIDs[model.User](req.UserIDs)
+		group.Users = userModelsByIDs(req.UserIDs)
 	}
 
 	return i.repo.WithContext(ctx).Save(&group)
@@ -125,11 +125,15 @@ func (i *UserGroupService) UpdateUserGroup(ctx context.Context, req *UpdateUserG
 		return err
 	}
 
-	if err = copier.Copy(group, req); err != nil {
+	fields := req.CreateUserGroupReq
+	if fields.Status == 0 {
+		fields.Status = group.Status
+	}
+	if err = copier.Copy(group, &fields); err != nil {
 		return err
 	}
 	if req.UserIDs != nil {
-		group.Users = db.GetModelsByIDs[model.User](req.UserIDs)
+		group.Users = userModelsByIDs(req.UserIDs)
 	}
 
 	return i.repo.WithContext(ctx).Save(group)
@@ -142,7 +146,8 @@ func (i *UserGroupService) DeleteUserGroup(ctx context.Context, id uint) error {
 	}
 	defer l.Unlock()
 
-	return i.BaseRepository.Delete(id)
+	repo := i.BaseRepository
+	return repo.WithContext(ctx).Delete(id)
 }
 
 func (i *UserGroupService) ChangeStatus(ctx context.Context, req *db.ChangeStatus) error {
@@ -156,7 +161,8 @@ func (i *UserGroupService) ChangeStatus(ctx context.Context, req *db.ChangeStatu
 	}
 	defer l.Unlock()
 
-	return i.BaseRepository.ChangeStatus(req)
+	repo := i.BaseRepository
+	return repo.WithContext(ctx).ChangeStatus(req)
 }
 
 func (i *UserGroupService) RetrieveUserGroups(ctx context.Context, req *RetrieveUserGroupReq) (count int64, list []model.UserGroup, err error) {
@@ -195,9 +201,21 @@ func (i *UserGroupService) AssignUsersToGroup(ctx context.Context, req *AssignUs
 		return err
 	}
 
-	group.SetUsers(db.GetModelsByIDs[model.User](req.UserIDs))
+	group.SetUsers(userModelsByIDs(req.UserIDs))
 
 	return i.repo.WithContext(ctx).Save(group)
+}
+
+// userModelsByIDs 始终返回非 nil 切片，以便仓储区分“未传入（nil）”与“显式清空（[]）”。
+func userModelsByIDs(ids []string) []model.User {
+	if len(ids) == 0 {
+		return []model.User{}
+	}
+	models := db.GetModelsByIDs[model.User](ids)
+	if models == nil {
+		return []model.User{}
+	}
+	return models
 }
 
 func (i *UserGroupService) GetUserIDsByGroupID(ctx context.Context, groupID uint) ([]string, error) {

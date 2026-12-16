@@ -1,7 +1,7 @@
 import { onMounted, reactive, ref } from "vue";
 import type { PaginationProps } from "@pureadmin/table";
 import { templateAPI, typeAPI } from "../../api/notify";
-import { applyPage } from "../../format";
+import { applyPageResult, useLatestRequest, usePaginationHandlers } from "../../../../views/latestRequest";
 import type { TemplateRow, TypeOption } from "./types";
 
 export function useTemplateList() {
@@ -16,19 +16,19 @@ export function useTemplateList() {
     typeOptions.value = (res?.data ?? []) as TypeOption[];
   }
 
+  const runSearch = useLatestRequest(loading);
   async function onSearch() {
-    loading.value = true;
-    try {
-      const res = await templateAPI.getList({
-        page: pagination.currentPage,
-        pageSize: pagination.pageSize,
-        typeCode: form.typeCode || undefined
-      });
-      dataList.value = (res?.data?.list ?? []) as TemplateRow[];
-      applyPage(pagination, res);
-    } finally {
-      loading.value = false;
-    }
+    await runSearch(
+      () =>
+        templateAPI.getList({
+          page: pagination.currentPage,
+          pageSize: pagination.pageSize,
+          typeCode: form.typeCode || undefined
+        }),
+      res => {
+        applyPageResult(pagination, res as any, dataList);
+      }
+    );
   }
 
   function resetForm(formEl?: { resetFields: () => void }) {
@@ -38,16 +38,7 @@ export function useTemplateList() {
     onSearch();
   }
 
-  function handleSizeChange(val: number) {
-    pagination.pageSize = val;
-    pagination.currentPage = 1;
-    onSearch();
-  }
-
-  function handleCurrentChange(val: number) {
-    pagination.currentPage = val;
-    onSearch();
-  }
+  const { handleSizeChange, handleCurrentChange } = usePaginationHandlers(pagination, onSearch);
 
   onMounted(() => {
     loadTypes();

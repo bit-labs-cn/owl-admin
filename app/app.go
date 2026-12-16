@@ -1,6 +1,10 @@
 package admin
 
 import (
+	"context"
+	"errors"
+	"sync"
+
 	"bit-labs.cn/owl"
 	"bit-labs.cn/owl-admin/app/cmd"
 	"bit-labs.cn/owl-admin/app/database"
@@ -11,6 +15,7 @@ import (
 	"bit-labs.cn/owl-admin/app/provider/oauth2"
 	"bit-labs.cn/owl-admin/app/route"
 	"bit-labs.cn/owl-admin/app/subscribe"
+	"bit-labs.cn/owl-admin/app/tenant"
 	"bit-labs.cn/owl/contract/foundation"
 	schedulerContract "bit-labs.cn/owl/contract/scheduler"
 	"bit-labs.cn/owl/provider/captcha"
@@ -37,6 +42,11 @@ type SubAppAdmin struct {
 	// IdentityCenter 标记当前部署是统一身份认证中心，只有中心展示「统一身份」菜单。
 	// 业务系统保持零值 false，菜单在注册阶段直接不产生。
 	IdentityCenter bool
+
+	startupMu     sync.Mutex
+	seedWG        sync.WaitGroup
+	seedDone      chan struct{}
+	startupErrors []error
 }
 
 func (i *SubAppAdmin) Name() string {
@@ -45,7 +55,24 @@ func (i *SubAppAdmin) Name() string {
 
 func (i *SubAppAdmin) Bootstrap() {
 	subscribe.Init(i.app)
-	notification.Bootstrap(i.app)
+	owl.PanicIf(i.wireServices())
+	owl.PanicIf(notification.Bootstrap(i.app))
+}
+
+func (i *SubAppAdmin) wireServices() error {
+	return i.app.Invoke(func(
+		userHandle *v1.UserHandle,
+		oauthServerSvc *service.OAuthServerService,
+		oauthClientSvc *service.OAuthClientService,
+		oauthGrantSvc *service.OAuthGrantService,
+		oauthPendingSvc *service.OAuthPendingService,
+		userSvc *service.UserService,
+	) {
+		oauthPendingSvc.SetUserService(userSvc)
+		oauthServerSvc.SetGrantService(oauthGrantSvc)
+		oauthClientSvc.SetGrantService(oauthGrantSvc)
+		userHandle.SetOAuthServerService(oauthServerSvc)
+	})
 }
 
 func (i *SubAppAdmin) RegisterMigrate() []any {
@@ -55,17 +82,84 @@ func (i *SubAppAdmin) RegisterMigrate() []any {
 func (i *SubAppAdmin) BeforeMigrate(db *gorm.DB) error { return nil }
 
 func (i *SubAppAdmin) AfterMigrate(db *gorm.DB) error {
-	// 超管是登录入口，先同步创建，再异步补其他基础数据。
-	seeder.InitSuperAdmin(db)
-	go seeder.InitAllDictData(db)
-	go seeder.InitAdminAreaData(db)
-	go seeder.InitLegalData(db)
+	// 超管与默认租户管理员是登录入口，必须同步初始化并检查错误；其余基础数据在可追踪的后台任务中初始化。
+	ctx := db.Statement.Context
+	defaultID, err := tenant.EnsureDefault(ctx, db, "default", "默认租户")
+	if err != nil {
+		return err
+	}
+	tenantCtx := tenant.WithID(ctx, defaultID)
+	if err := seeder.InitSuperAdmin(db.WithContext(tenant.WithGlobalUser(tenantCtx))); err != nil {
+		return err
+	}
+	if err := seeder.InitDefaultTenantAdmin(db.WithContext(tenantCtx), defaultID); err != nil {
+		return err
+	}
+	i.startBackgroundSeeders(db)
 	return notification.AfterMigrate(i.app)
 }
 
+func (i *SubAppAdmin) startBackgroundSeeders(db *gorm.DB) {
+	i.startupMu.Lock()
+	done := make(chan struct{})
+	i.seedDone = done
+	i.startupErrors = nil
+	tasks := []func(*gorm.DB) error{
+		seeder.InitAllDictData,
+		seeder.InitAdminAreaData,
+		seeder.InitLegalData,
+	}
+	i.seedWG.Add(len(tasks))
+	i.startupMu.Unlock()
+
+	for _, fn := range tasks {
+		task := fn
+		go func() {
+			defer i.seedWG.Done()
+			if err := task(db); err != nil {
+				i.startupMu.Lock()
+				i.startupErrors = append(i.startupErrors, err)
+				i.startupMu.Unlock()
+			}
+		}()
+	}
+
+	go func() {
+		i.seedWG.Wait()
+		close(done)
+	}()
+}
+
+// WaitSeeders 等待后台基础数据初始化完成，并返回聚合后的错误。
+func (i *SubAppAdmin) WaitSeeders(ctx context.Context) error {
+	i.startupMu.Lock()
+	done := i.seedDone
+	i.startupMu.Unlock()
+	if done != nil {
+		select {
+		case <-done:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	i.startupMu.Lock()
+	defer i.startupMu.Unlock()
+	return errors.Join(i.startupErrors...)
+}
+
+// Shutdown 优雅停止后台通知任务与连接，并等待后台初始化任务收尾。
+func (i *SubAppAdmin) Shutdown(ctx context.Context) error {
+	notifErr := notification.Shutdown(i.app, ctx)
+	seedErr := i.WaitSeeders(ctx)
+	return errors.Join(notifErr, seedErr)
+}
+
 func (i *SubAppAdmin) ServiceProviders() []foundation.ServiceProvider {
+	guard := &permission.GuardProvider{
+		Model: tenant.NewPolicyModel,
+	}
 	return []foundation.ServiceProvider{
-		&permission.GuardProvider{},
+		guard,
 		&router.RouterServiceProvider{},
 		&db.DBServiceProvider{},
 		&datascope.Provider{},
@@ -76,6 +170,7 @@ func (i *SubAppAdmin) ServiceProviders() []foundation.ServiceProvider {
 		&storage.StorageServiceProvider{},
 		&mailer.MailerServiceProvider{},
 		&oauth2.Oauth2ServiceProvider{},
+		&tenant.Provider{},
 	}
 }
 func (i *SubAppAdmin) RegisterMenus() []*router.Menu {
@@ -100,6 +195,7 @@ func (i *SubAppAdmin) RegisterCommands() []*cobra.Command {
 }
 
 func (i *SubAppAdmin) RegisterRouters() {
+	owl.PanicIf(i.wireServices())
 	route.InitWeb(i.app)
 	route.InitApi(i.app, i.Name())
 	notification.InitRouters(i.app, i.Name())
@@ -125,6 +221,12 @@ func (i *SubAppAdmin) Binds() []any {
 		v1.NewUserHandle,
 		v1.NewUserGroupHandle,
 		v1.NewLegalHandle,
+		v1.NewTenantHandle,
+		v1.NewTenantManagerHandle,
+		repository.NewTenantRepository,
+		repository.NewTenantManagerRepository,
+		service.NewTenantService,
+		service.NewTenantManagerService,
 		service.NewDeptService,
 		service.NewDictService,
 		service.NewRoleService,

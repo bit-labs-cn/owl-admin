@@ -94,15 +94,26 @@ func (r *CatalogRepository) FindSchedule(ctx context.Context, id uint) (*model.N
 }
 
 // SaveSchedule 回写任务状态、尝试次数、错误信息与发送结果。
-func (r *CatalogRepository) SaveSchedule(ctx context.Context, row *model.NotifySchedule) error {
-	return r.db.WithContext(ctx).Model(&model.NotifySchedule{}).Where("id = ?", row.ID).Updates(map[string]any{
+func (r *CatalogRepository) SaveSchedule(ctx context.Context, row *model.NotifySchedule, expectedStatus int) error {
+	query := r.db.WithContext(ctx).Model(&model.NotifySchedule{}).Where("id = ? AND status = ?", row.ID, expectedStatus)
+	if expectedStatus == model.ScheduleStatusSending {
+		query = query.Where("attempts = ?", row.Attempts)
+	}
+	res := query.Updates(map[string]any{
 		"status":     row.Status,
 		"attempts":   row.Attempts,
 		"last_error": row.LastError,
 		"message_id": row.MessageID,
 		"plan_at":    row.PlanAt,
 		"sent_at":    row.SentAt,
-	}).Error
+	})
+	if res.Error != nil {
+		return res.Error
+	}
+	if res.RowsAffected != 1 {
+		return errors.New("任务状态已变化，请刷新后重试")
+	}
+	return nil
 }
 
 // ListSchedules 分页列出定时发送任务。
@@ -160,33 +171,44 @@ func (r *CatalogRepository) ClaimDueSchedules(ctx context.Context, now time.Time
 	if limit <= 0 {
 		limit = 20
 	}
-	var due []model.NotifySchedule
-	if err := r.db.WithContext(ctx).
-		Where("status = ? AND plan_at <= ?", model.ScheduleStatusPending, now).
-		Order("plan_at asc").
-		Limit(limit).
-		Find(&due).Error; err != nil {
+	var claimed []model.NotifySchedule
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// Reclaim abandoned work. Delivery uses a unique business key for each schedule.
+		overdue := now.Add(-30 * time.Minute)
+		const eligible = "(status = ? AND plan_at <= ?) OR (status = ? AND updated_at < ?)"
+		args := []any{model.ScheduleStatusPending, now, model.ScheduleStatusSending, overdue}
+		var due []model.NotifySchedule
+		if err := tx.
+			Where(eligible, args...).
+			Order("plan_at asc").
+			Limit(limit).
+			Find(&due).Error; err != nil {
+			return err
+		}
+		claimed = make([]model.NotifySchedule, 0, len(due))
+		for _, row := range due {
+			res := tx.Model(&model.NotifySchedule{}).
+				Where("id = ?", row.ID).Where(eligible, args...).
+				Updates(map[string]any{
+					"status":   model.ScheduleStatusSending,
+					"attempts": gorm.Expr("attempts + 1"),
+				})
+			if res.Error != nil {
+				return res.Error
+			}
+			if res.RowsAffected == 0 {
+				continue
+			}
+			row.Status = model.ScheduleStatusSending
+			row.Attempts++
+			claimed = append(claimed, row)
+		}
+
+		return nil
+	})
+	if err != nil {
 		return nil, err
 	}
-	claimed := make([]model.NotifySchedule, 0, len(due))
-	for _, row := range due {
-		res := r.db.WithContext(ctx).Model(&model.NotifySchedule{}).
-			Where("id = ? AND status = ? AND plan_at <= ?", row.ID, model.ScheduleStatusPending, now).
-			Updates(map[string]any{
-				"status":   model.ScheduleStatusSending,
-				"attempts": gorm.Expr("attempts + 1"),
-			})
-		if res.Error != nil {
-			return nil, res.Error
-		}
-		if res.RowsAffected == 0 {
-			continue
-		}
-		row.Status = model.ScheduleStatusSending
-		row.Attempts++
-		claimed = append(claimed, row)
-	}
-
 	return claimed, nil
 }
 
