@@ -135,10 +135,10 @@ func (i *User) SetRoles(roles []Role) {
 	i.Roles = roles
 }
 func (i *User) ChangePassword(old, new string) error {
-	if i.Password != old {
+	if !utils.BcryptCheck(old, i.Password) {
 		return errors.New("旧密码错误")
 	}
-	i.Password = new
+	i.Password = utils.BcryptHash(new)
 	return nil
 }
 
