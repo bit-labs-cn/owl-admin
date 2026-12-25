@@ -196,6 +196,22 @@ func (i *UserHandle) Retrieve(ctx *gin.Context) {
 	router.PageSuccess(ctx, count, req.Page, req.PageSize, list)
 }
 
+// @Summary		用户下拉选项
+// @Description	返回当前租户下启用状态的轻量用户列表（仅需登录）
+// @Tags			用户管理
+// @Produce		json
+// @Success		200	{object}	router.Resp	"操作成功"
+// @Failure		500	{object}	router.Resp	"服务器内部错误"
+// @Router			/api/v1/users/options [GET]
+func (i *UserHandle) Options(ctx *gin.Context) {
+	list, err := i.userSvc.ListUserOptions(ctx.Request.Context())
+	if err != nil {
+		router.Fail(ctx, err)
+		return
+	}
+	router.Success(ctx, list)
+}
+
 // @Summary		用户来源选项
 // @Description	返回已有用户的来源，供列表筛选
 // @Tags			用户管理

@@ -323,6 +323,7 @@ func registerUserAndRBACRoutes(app foundation.Application, gv1 *gin.RouterGroup,
 
 			r.Put("/users/:id/status", router.AccessAuthorized, userHandle.ChangeStatus).Name("启用，禁用用户").Build()
 
+			r.Get("/users/options", router.AccessAuthenticated, userHandle.Options).Name("用户下拉选项").WithoutOperateLog().Build()
 			r.Get("/users/sources", router.AccessAuthenticated, userHandle.SourceOptions).Name("用户来源选项").WithoutOperateLog().Build()
 			r.Get("/users", router.AccessAuthorized, userHandle.Retrieve).Deps(
 				[]router.Dep{

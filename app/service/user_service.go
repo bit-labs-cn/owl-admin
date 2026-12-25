@@ -117,6 +117,13 @@ type RetrieveUserReq struct {
 	Source       string `json:"source" form:"source" validate:"omitempty,max=32" label:"来源"`      // 来源。后台添加传 local
 }
 
+// UserOption 是供已登录用户使用的轻量用户下拉选项。
+type UserOption struct {
+	ID       uint   `json:"id,string"`
+	Username string `json:"username"`
+	Nickname string `json:"nickname"`
+}
+
 // UserSourceOption 来源下拉中的一项。
 type UserSourceOption struct {
 	Value  string `json:"value"`  // 查询参数
@@ -640,6 +647,36 @@ func (i *UserService) RetrieveUsers(ctx context.Context, req *RetrieveUserReq) (
 	})
 
 	return cast.ToInt(c), u, e
+}
+
+// ListUserOptions 返回当前租户下启用状态的轻量用户列表，供已登录业务角色下拉选择。
+// admin_user 的租户成员过滤由 tenant 插件（membershipTables -> admin_tenant_user）自动注入。
+func (i *UserService) ListUserOptions(ctx context.Context) ([]UserOption, error) {
+	if i == nil || i.db == nil {
+		return []UserOption{}, nil
+	}
+	var rows []struct {
+		ID       uint
+		Username string
+		Nickname string
+	}
+	if err := i.db.WithContext(datascope.WithBypass(ctx)).
+		Table("admin_user").
+		Select("id, username, nickname").
+		Where("status = ? AND deleted_at IS NULL", model.UserStatusEnabled).
+		Order("id asc").
+		Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	out := make([]UserOption, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, UserOption{
+			ID:       row.ID,
+			Username: row.Username,
+			Nickname: row.Nickname,
+		})
+	}
+	return out, nil
 }
 
 // ListUserSourceOptions 返回已有用户的来源，供列表下拉筛选。
