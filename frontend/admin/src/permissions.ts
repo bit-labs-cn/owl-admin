@@ -4,6 +4,20 @@
  * `admin:<moduleEn>:<处理函数名>`。
  */
 export const ADMIN_PERMS = {
+  identity: {
+    clients: "admin:oauth-client:Retrieve",
+    create: "admin:oauth-client:Create",
+    update: "admin:oauth-client:Update",
+    reset: "admin:oauth-client:ResetSecret",
+    remove: "admin:oauth-client:Delete",
+    grants: "admin:oauth-grant:Retrieve",
+    revoke: "admin:oauth-grant:Revoke",
+    clearRevoked: "admin:oauth-grant:ClearRevoked",
+    revokeAll: "admin:oauth-grant:RevokeAllByClient",
+    sessions: "admin:oauth-grant:ListSSOSessions",
+    logout: "admin:oauth-grant:RevokeSSOSession",
+    logoutAll: "admin:oauth-grant:RevokeAllSSOSessions"
+  },
   user: {
     create: "admin:user:Create",
     update: "admin:user:Update",

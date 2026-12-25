@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
-import { ElMessage, ElMessageBox } from "element-plus";
+import { ElMessage } from "element-plus";
 import { http } from "@bit-labs.cn/owl-ui/utils/http";
 import { userAPI, type OAuthProvider } from "@bit-labs.cn/owl-ui/api/user";
+
+import { confirmIdentityAction } from "../identityDialog";
 
 defineOptions({ name: "SystemOAuthIdentity" });
 
@@ -62,11 +64,7 @@ const loadData = async () => {
 };
 
 const handleRevokeAuth = async (item: MyAuthorizationItem) => {
-  await ElMessageBox.confirm(
-    `确认撤销对应用「${item.client_name || item.client_id}」的授权吗？撤销后该应用将无法继续访问您的账号信息。`,
-    "撤销授权",
-    { type: "warning" }
-  );
+  if (await confirmIdentityAction("撤销应用授权", `「${item.client_name || "未知应用"}」将无法继续访问你的账号信息。再次使用时需要重新授权。`, "撤销授权") === null) return;
   const res = await http.request<{ success: boolean }>(
     "delete",
     `/api/v1/users/me/authorizations/${item.id}`
@@ -114,9 +112,7 @@ const handleBind = (provider: string) => {
 };
 
 const handleUnbind = async (provider: string, name: string) => {
-  await ElMessageBox.confirm(`确认解绑「${name}」账号吗？`, "解绑确认", {
-    type: "warning"
-  });
+  if (await confirmIdentityAction("解除账号绑定", `解绑后不能再通过「${name}」登录，请确认已设置其他登录方式。`, "解除绑定") === null) return;
   const res = await http.request<{ success: boolean }>(
     "delete",
     `/api/v1/users/me/identities/${encodeURIComponent(provider)}`

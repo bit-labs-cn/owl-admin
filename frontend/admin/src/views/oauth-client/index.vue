@@ -1,54 +1,28 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from "vue";
+import { computed, h, onMounted, reactive, ref } from "vue";
 import { useRouter } from "vue-router";
-import { ElMessage, ElMessageBox } from "element-plus";
+import { ElButton, ElMessage } from "element-plus";
 import { http } from "@bit-labs.cn/owl-ui/utils/http";
 
-defineOptions({ name: "SystemOAuthClient" });
+import { dialogService } from "@bit-labs.cn/owl-ui/components/ReDialog";
+import { hasPerms } from "@bit-labs.cn/owl-ui/utils/auth";
+import ClientForm from "./ClientForm.vue";
+import { clientDraft, type OAuthClientItem } from "./client";
+import { confirmIdentityAction } from "../identityDialog";
+import { ADMIN_PERMS } from "../../permissions";
 
-interface OAuthClientItem {
-  id: number;
-  client_id: string;
-  client_type: "confidential" | "public";
-  name: string;
-  logo?: string;
-  redirect_uris: string[];
-  post_logout_redirect_uris?: string[];
-  backchannel_logout_uri?: string;
-  id_token_signed_response_alg?: "RS256" | "HS256";
-  allowed_scopes: string;
-  grant_types: string;
-  skip_consent: boolean;
-  status: number;
-  active_grant_count?: number;
-}
+const perms = ADMIN_PERMS.identity;
+
+defineOptions({ name: "SystemOAuthClient" });
 
 const loading = ref(false);
 const list = ref<OAuthClientItem[]>([]);
 const total = ref(0);
 const query = reactive({ page: 1, pageSize: 20, keyword: "" });
 
-const dialogVisible = ref(false);
-const isEdit = ref(false);
-const editingId = ref<number>(0);
-const submitting = ref(false);
-const form = reactive({
-  name: "",
-  logo: "",
-  client_type: "confidential" as "confidential" | "public",
-  redirect_uris_text: "",
-  post_logout_redirect_uris_text: "",
-  backchannel_logout_uri: "",
-  id_token_signed_response_alg: "RS256" as "RS256" | "HS256",
-  allowed_scopes: "openid profile email phone offline_access",
-  grant_types: "authorization_code refresh_token",
-  skip_consent: false,
-  status: 1
-});
-
 const router = useRouter();
 const secretDialogVisible = ref(false);
-const secretPayload = reactive({ client_id: "", client_secret: "" });
+const secretPayload = reactive({ name: "", client_id: "", client_secret: "" });
 const detailDrawerVisible = ref(false);
 const detailClient = ref<OAuthClientItem | null>(null);
 
@@ -77,11 +51,11 @@ const goClientGrants = (clientId: string) => {
 };
 
 const handleRevokeAll = async (row: OAuthClientItem) => {
-  await ElMessageBox.confirm(
-    `确认撤销应用「${row.name}」下的全部有效用户授权吗？所有已签发令牌将立即失效。`,
-    "一键撤销全部授权",
-    { type: "warning" }
-  );
+  if (await confirmIdentityAction(
+    "撤销全部授权",
+    `「${row.name}」当前有 ${row.active_grant_count ?? 0} 条有效授权。撤销后，相关用户需要重新授权。`,
+    "全部撤销"
+  ) === null) return;
   const res = await http.request<{
     success: boolean;
     data?: { revoked: number };
@@ -111,126 +85,111 @@ const fetchList = async () => {
   }
 };
 
-const openCreate = () => {
-  isEdit.value = false;
-  editingId.value = 0;
-  Object.assign(form, {
-    name: "",
-    logo: "",
-    client_type: "confidential",
-    redirect_uris_text: "",
-    post_logout_redirect_uris_text: "",
-    backchannel_logout_uri: "",
-    id_token_signed_response_alg: "RS256",
-    allowed_scopes: "openid profile email phone offline_access",
-    grant_types: "authorization_code refresh_token",
-    skip_consent: false,
-    status: 1
-  });
-  dialogVisible.value = true;
-};
+const openEditor = (row?: OAuthClientItem) => {
+  const draft = reactive(clientDraft(row));
+  const initial = JSON.stringify(draft);
+  const editor = ref<InstanceType<typeof ClientForm>>();
+  const busy = ref(false);
+  const permission = row ? perms.update : perms.create;
 
-const openEdit = (row: OAuthClientItem) => {
-  isEdit.value = true;
-  editingId.value = row.id;
-  Object.assign(form, {
-    name: row.name,
-    logo: row.logo ?? "",
-    client_type: row.client_type,
-    redirect_uris_text: (row.redirect_uris ?? []).join("\n"),
-    post_logout_redirect_uris_text: (row.post_logout_redirect_uris ?? []).join("\n"),
-    backchannel_logout_uri: row.backchannel_logout_uri ?? "",
-    id_token_signed_response_alg: row.id_token_signed_response_alg || "RS256",
-    allowed_scopes: row.allowed_scopes,
-    grant_types: row.grant_types,
-    skip_consent: row.skip_consent,
-    status: row.status
-  });
-  dialogVisible.value = true;
-};
+  const cancel = async (close: () => void) => {
+    if (busy.value) return;
+    if (JSON.stringify(draft) !== initial && await confirmIdentityAction(
+      "放弃未保存的修改", "关闭后将丢失本次填写的内容。", "放弃修改"
+    ) === null) return;
+    close();
+  };
 
-const handleSubmit = async () => {
-  const uris = form.redirect_uris_text
-    .split(/\r?\n/)
-    .map(s => s.trim())
-    .filter(Boolean);
-  const postLogoutUris = form.post_logout_redirect_uris_text
-    .split(/\r?\n/)
-    .map(s => s.trim())
-    .filter(Boolean);
-  if (!form.name.trim() || uris.length === 0) {
-    ElMessage.warning("请填写应用名称并至少配置一条回调地址");
-    return;
-  }
-  submitting.value = true;
-  try {
-    const payload = {
-      name: form.name.trim(),
-      logo: form.logo.trim(),
-      client_type: form.client_type,
-      redirect_uris: uris,
-      post_logout_redirect_uris: postLogoutUris,
-      backchannel_logout_uri: form.backchannel_logout_uri.trim(),
-      id_token_signed_response_alg: form.id_token_signed_response_alg,
-      allowed_scopes: form.allowed_scopes.trim(),
-      grant_types: form.grant_types.trim(),
-      skip_consent: form.skip_consent,
-      status: form.status
-    };
-    if (isEdit.value) {
-      const res = await http.request<{ success: boolean }>(
-        "put",
-        `/api/v1/oauth-clients/${editingId.value}`,
-        { data: payload }
-      );
-      if (res?.success) {
-        ElMessage.success("更新成功");
-        dialogVisible.value = false;
-        await fetchList();
+  const submit = async (close: () => void) => {
+    if (busy.value || !hasPerms(permission)) return;
+    busy.value = true;
+    try {
+      if (!await editor.value?.validate()) return;
+      if (row && row.client_type !== draft.client_type) {
+        const impact = draft.client_type === "public"
+          ? "切换后应用需要使用 PKCE，客户端不再使用密钥。"
+          : "保存不会生成新密钥。切换后请重置密钥并更新服务端配置，否则登录可能失败。";
+        if (await confirmIdentityAction("更换客户端类型", impact, "确认更换") === null) return;
       }
-    } else {
+      if (row?.status === 1 && !draft.status && await confirmIdentityAction(
+        "禁用应用", `禁用「${row.name}」会撤销已有授权。重新启用后用户需要再次授权。`, "禁用并保存"
+      ) === null) return;
+      const data = {
+        ...draft,
+        name: draft.name.trim(),
+        redirect_uris: draft.redirect_uris.map(uri => uri.trim()),
+        post_logout_redirect_uris: draft.post_logout_redirect_uris.map(uri => uri.trim()),
+        backchannel_logout_uri: draft.backchannel_logout_uri.trim(),
+        allowed_scopes: draft.allowed_scopes.join(" ").trim()
+      };
       const res = await http.request<{
         success: boolean;
         data?: { client: OAuthClientItem; client_secret: string };
-      }>("post", "/api/v1/oauth-clients", { data: payload });
-      if (res?.success && res.data) {
-        dialogVisible.value = false;
-        await fetchList();
-        if (res.data.client_secret) {
-          secretPayload.client_id = res.data.client.client_id;
-          secretPayload.client_secret = res.data.client_secret;
-          secretDialogVisible.value = true;
-        } else {
-          ElMessage.success("创建成功");
-        }
+      }>(row ? "put" : "post", row ? `/api/v1/oauth-clients/${row.id}` : "/api/v1/oauth-clients", { data });
+      if (!res?.success) return;
+      close();
+      if (!row && res.data?.client_secret) {
+        showCredentials(res.data.client, res.data.client_secret);
+      } else {
+        ElMessage.success(row ? "应用设置已保存" : "应用已注册");
       }
+      await fetchList();
+    } finally {
+      busy.value = false;
     }
-  } finally {
-    submitting.value = false;
-  }
+  };
+
+  dialogService.open({
+    title: row ? "编辑 OAuth 应用" : "注册 OAuth 应用",
+    class: "identity-dialog",
+    width: "700px",
+    appendToBody: true,
+    closeOnClickModal: false,
+    closeOnPressEscape: false,
+    beforeClose: done => void cancel(done),
+    contentRenderer: () => h(ClientForm, { ref: editor, draft, busy: busy.value }),
+    footerRenderer: ({ options }) => {
+      const close = () => { options.visible = false; };
+      return h("div", [
+        h(ElButton, { disabled: busy.value, onClick: () => cancel(close) }, () => "取消"),
+        hasPerms(permission) && h(ElButton, {
+          type: "primary", loading: busy.value, onClick: () => submit(close)
+        }, () => row ? "保存修改" : "注册应用")
+      ]);
+    }
+  });
+};
+
+const showCredentials = (client: OAuthClientItem, secret: string) => {
+  Object.assign(secretPayload, { name: client.name, client_id: client.client_id, client_secret: secret });
+  secretDialogVisible.value = true;
+};
+
+const clearCredentials = () => {
+  Object.assign(secretPayload, { name: "", client_id: "", client_secret: "" });
 };
 
 const handleResetSecret = async (row: OAuthClientItem) => {
-  await ElMessageBox.confirm(
-    `确认重置应用「${row.name}」的密钥吗？旧密钥将立即失效。`,
-    "重置密钥",
-    { type: "warning" }
-  );
+  if (await confirmIdentityAction(
+    "重置应用密钥",
+    `「${row.name}」的旧密钥将立即失效。请准备好更新服务端配置，新密钥只展示一次。`,
+    "重置密钥"
+  ) === null) return;
   const res = await http.request<{
     success: boolean;
     data?: { client_secret: string };
   }>("post", `/api/v1/oauth-clients/${row.id}/reset-secret`);
   if (res?.success && res.data) {
-    secretPayload.client_id = row.client_id;
-    secretPayload.client_secret = res.data.client_secret;
-    secretDialogVisible.value = true;
+    showCredentials(row, res.data.client_secret);
   }
 };
 
 const handleDelete = async (row: OAuthClientItem) => {
-  await ElMessageBox.confirm(`确认删除应用「${row.name}」吗？`, "删除确认", {
-    type: "warning"
-  });
+  if (await confirmIdentityAction(
+    "删除 OAuth 应用",
+    `删除「${row.name}」将停止该应用的登录接入并撤销现有授权。删除后无法恢复。`,
+    "删除应用"
+  ) === null) return;
   const res = await http.request<{ success: boolean }>(
     "delete",
     `/api/v1/oauth-clients/${row.id}`
@@ -242,8 +201,27 @@ const handleDelete = async (row: OAuthClientItem) => {
 };
 
 const copyText = async (text: string) => {
-  await navigator.clipboard.writeText(text);
-  ElMessage.success("已复制到剪贴板");
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+    } else {
+      const field = document.createElement("textarea");
+      field.value = text;
+      field.style.cssText = "position:fixed;left:-9999px;top:0";
+      const active = document.activeElement as HTMLElement | null;
+      (active?.closest(".el-dialog, .el-drawer") ?? document.body).append(field);
+      try {
+        field.select();
+        if (!document.execCommand("copy")) throw new Error("copy failed");
+      } finally {
+        field.remove();
+        active?.focus();
+      }
+    }
+    ElMessage.success("已复制到剪贴板");
+  } catch {
+    ElMessage.warning("浏览器不允许复制，请选中内容手动复制");
+  }
 };
 
 onMounted(fetchList);
@@ -263,7 +241,7 @@ onMounted(fetchList);
           />
           <el-button type="primary" @click="fetchList">查询</el-button>
         </div>
-        <el-button type="primary" @click="openCreate">注册 OAuth 应用</el-button>
+        <Perms :value="perms.create"><el-button type="primary" @click="openEditor()">注册 OAuth 应用</el-button></Perms>
       </div>
 
       <el-table v-loading="loading" :data="list" border stripe>
@@ -276,7 +254,7 @@ onMounted(fetchList);
         <el-table-column prop="client_type" label="类型" width="120">
           <template #default="{ row }">
             <el-tag :type="row.client_type === 'confidential' ? 'primary' : 'info'">
-              {{ row.client_type }}
+              {{ row.client_type === "public" ? "公开应用" : "服务端应用" }}
             </el-tag>
           </template>
         </el-table-column>
@@ -296,9 +274,10 @@ onMounted(fetchList);
         </el-table-column>
         <el-table-column label="已授权数" width="100" align="center">
           <template #default="{ row }">
-            <el-button link type="primary" @click="goClientGrants(row.client_id)">
+            <span v-if="!hasPerms(perms.grants)">{{ row.active_grant_count ?? 0 }}</span>
+            <Perms :value="perms.grants"><el-button link type="primary" @click="goClientGrants(row.client_id)">
               {{ row.active_grant_count ?? 0 }}
-            </el-button>
+            </el-button></Perms>
           </template>
         </el-table-column>
         <el-table-column label="状态" width="90" align="center">
@@ -311,16 +290,16 @@ onMounted(fetchList);
         <el-table-column label="操作" width="280" fixed="right">
           <template #default="{ row }">
             <el-button link type="primary" @click="openDetail(row)">详情</el-button>
-            <el-button link type="primary" @click="openEdit(row)">编辑</el-button>
-            <el-button
+            <Perms :value="perms.update"><el-button link type="primary" @click="openEditor(row)">编辑</el-button></Perms>
+            <Perms :value="perms.reset"><el-button
               v-if="row.client_type === 'confidential'"
               link
               type="warning"
               @click="handleResetSecret(row)"
             >
               重置密钥
-            </el-button>
-            <el-button link type="danger" @click="handleDelete(row)">删除</el-button>
+            </el-button></Perms>
+            <Perms :value="perms.remove"><el-button link type="danger" @click="handleDelete(row)">删除</el-button></Perms>
           </template>
         </el-table-column>
       </el-table>
@@ -337,74 +316,26 @@ onMounted(fetchList);
     </el-card>
 
     <el-dialog
-      v-model="dialogVisible"
-      :title="isEdit ? '编辑 OAuth 2.0 应用' : '注册 OAuth 2.0 应用'"
-      width="560px"
+      v-model="secretDialogVisible"
+      class="identity-dialog"
+      title="保存应用凭证"
+      width="540px"
+      align-center append-to-body destroy-on-close
+      :show-close="false"
+      :close-on-click-modal="false"
+      :close-on-press-escape="false"
+      @closed="clearCredentials"
     >
-      <el-form label-width="110px">
-        <el-form-item label="应用名称" required>
-          <el-input v-model="form.name" placeholder="例如：OWL Forum" />
-        </el-form-item>
-        <el-form-item label="客户端类型">
-          <el-radio-group v-model="form.client_type">
-            <el-radio value="confidential">Confidential（服务端/带密钥）</el-radio>
-            <el-radio value="public">Public（SPA/CLI + PKCE）</el-radio>
-          </el-radio-group>
-        </el-form-item>
-        <el-form-item label="回调地址" required>
-          <el-input
-            v-model="form.redirect_uris_text"
-            type="textarea"
-            :rows="3"
-            placeholder="每行一个精确回调 URI，例如：https://forum.bit-labs.cn/oauth2/owl/callback"
-          />
-        </el-form-item>
-        <el-form-item label="登出回调地址">
-          <el-input
-            v-model="form.post_logout_redirect_uris_text"
-            type="textarea"
-            :rows="2"
-            placeholder="每行一个精确 post_logout_redirect_uri（可选）"
-          />
-        </el-form-item>
-        <el-form-item label="后端登出通知">
-          <el-input
-            v-model="form.backchannel_logout_uri"
-            placeholder="Back-Channel Logout URI（可选，接收 logout_token）"
-          />
-        </el-form-item>
-        <el-form-item label="签名算法">
-          <el-radio-group v-model="form.id_token_signed_response_alg">
-            <el-radio value="RS256">RS256（推荐，支持 JWKS 公钥验签）</el-radio>
-            <el-radio value="HS256">HS256（共享密钥兼容）</el-radio>
-          </el-radio-group>
-        </el-form-item>
-        <el-form-item label="允许 Scope">
-          <el-input v-model="form.allowed_scopes" />
-        </el-form-item>
-        <el-form-item label="跳过授权确认">
-          <el-switch v-model="form.skip_consent" />
-        </el-form-item>
-        <el-form-item label="启用状态">
-          <el-switch v-model="form.status" :active-value="1" :inactive-value="0" />
-        </el-form-item>
-      </el-form>
-      <template #footer>
-        <el-button @click="dialogVisible = false">取消</el-button>
-        <el-button type="primary" :loading="submitting" @click="handleSubmit">保存</el-button>
-      </template>
-    </el-dialog>
-
-    <el-dialog v-model="secretDialogVisible" title="客户端凭证（请立即妥善保存）" width="520px">
+      <h3 class="mb-3 break-all">{{ secretPayload.name }}</h3>
       <el-alert
         type="warning"
         :closable="false"
-        title="Client Secret 仅展示这一次，关闭后无法再次查看。"
+        title="密钥仅展示一次。请保存到安全位置，关闭后只能重新生成。"
         class="mb-4"
       />
       <div class="space-y-3">
         <div>
-          <div class="mb-1 text-xs text-gray-500">Client ID</div>
+          <div class="mb-1 text-xs text-gray-500">客户端标识（Client ID）</div>
           <el-input :model-value="secretPayload.client_id" readonly>
             <template #append>
               <el-button @click="copyText(secretPayload.client_id)">复制</el-button>
@@ -412,8 +343,8 @@ onMounted(fetchList);
           </el-input>
         </div>
         <div>
-          <div class="mb-1 text-xs text-gray-500">Client Secret</div>
-          <el-input :model-value="secretPayload.client_secret" readonly>
+          <div class="mb-1 text-xs text-gray-500">客户端密钥（Client Secret）</div>
+          <el-input :model-value="secretPayload.client_secret" readonly type="password" show-password autocomplete="off">
             <template #append>
               <el-button @click="copyText(secretPayload.client_secret)">复制</el-button>
             </template>
@@ -425,7 +356,9 @@ onMounted(fetchList);
       </template>
     </el-dialog>
 
-    <el-drawer v-model="detailDrawerVisible" title="OAuth 客户端详情与接入指引" size="520px">
+    <el-drawer v-model="detailDrawerVisible" title="应用详情与接入指引"
+      class="identity-drawer" size="min(560px, 100vw)" append-to-body destroy-on-close
+      :close-on-click-modal="false" :close-on-press-escape="false">
       <template v-if="detailClient">
         <el-descriptions :column="1" border size="small" class="mb-4">
           <el-descriptions-item label="应用名称">{{ detailClient.name }}</el-descriptions-item>
@@ -437,18 +370,27 @@ onMounted(fetchList);
               </el-button>
             </div>
           </el-descriptions-item>
-          <el-descriptions-item label="客户端类型">{{ detailClient.client_type }}</el-descriptions-item>
+          <el-descriptions-item label="客户端类型">{{ detailClient.client_type === "public" ? "公开应用（PKCE）" : "服务端应用" }}</el-descriptions-item>
+          <el-descriptions-item label="登录回调">
+            <div v-for="uri in detailClient.redirect_uris" :key="uri">{{ uri }}</div>
+          </el-descriptions-item>
+          <el-descriptions-item v-if="detailClient.post_logout_redirect_uris?.length" label="登出回调">
+            <div v-for="uri in detailClient.post_logout_redirect_uris" :key="uri">{{ uri }}</div>
+          </el-descriptions-item>
+          <el-descriptions-item v-if="detailClient.backchannel_logout_uri" label="登出通知">
+            {{ detailClient.backchannel_logout_uri }}
+          </el-descriptions-item>
           <el-descriptions-item label="签名算法">
             {{ detailClient.id_token_signed_response_alg || "RS256" }}
           </el-descriptions-item>
-          <el-descriptions-item label="允许 Scope">{{ detailClient.allowed_scopes }}</el-descriptions-item>
+          <el-descriptions-item label="授权范围">{{ detailClient.allowed_scopes }}</el-descriptions-item>
           <el-descriptions-item label="授权模式">{{ detailClient.grant_types }}</el-descriptions-item>
           <el-descriptions-item label="当前有效授权">
             <div class="flex items-center justify-between">
               <span>{{ detailClient.active_grant_count ?? 0 }} 个用户</span>
-              <el-button link type="primary" size="small" @click="goClientGrants(detailClient.client_id)">
+              <Perms :value="perms.grants"><el-button link type="primary" size="small" @click="goClientGrants(detailClient.client_id)">
                 查看授权记录
-              </el-button>
+              </el-button></Perms>
             </div>
           </el-descriptions-item>
         </el-descriptions>
@@ -465,17 +407,15 @@ onMounted(fetchList);
           </div>
         </div>
 
-        <div class="flex items-center justify-between border-t pt-4">
-          <span class="text-xs text-gray-500">安全操作：使该应用全部已签发令牌立即失效</span>
-          <el-button
-            type="danger"
-            plain
-            size="small"
-            :disabled="(detailClient.active_grant_count ?? 0) === 0"
-            @click="handleRevokeAll(detailClient)"
-          >
-            一键撤销全部授权
-          </el-button>
+      </template>
+      <template #footer>
+        <div v-if="detailClient" class="flex flex-wrap items-center justify-between gap-2">
+          <Perms :value="perms.revokeAll">
+            <el-button type="danger" plain
+              :disabled="!detailClient.active_grant_count"
+              @click="handleRevokeAll(detailClient)">撤销全部授权</el-button>
+          </Perms>
+          <el-button @click="detailDrawerVisible = false">关闭</el-button>
         </div>
       </template>
     </el-drawer>

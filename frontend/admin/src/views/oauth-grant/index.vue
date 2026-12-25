@@ -1,10 +1,21 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref } from "vue";
+import { computed, onMounted, reactive, ref } from "vue";
 import { useRoute } from "vue-router";
-import { ElMessage, ElMessageBox } from "element-plus";
+import DeleteBin from "@iconify-icons/ri/delete-bin-line";
+import { ElMessage } from "element-plus";
 import { http } from "@bit-labs.cn/owl-ui/utils/http";
 
+import { confirmIdentityAction } from "../identityDialog";
+import { ADMIN_PERMS } from "../../permissions";
+
+const perms = ADMIN_PERMS.identity;
+
 defineOptions({ name: "SystemOAuthGrant" });
+
+enum GrantStatus {
+  Revoked = 0,
+  Active = 1
+}
 
 interface OAuthGrantItem {
   id: number;
@@ -17,7 +28,7 @@ interface OAuthGrantItem {
   client_logo?: string;
   scope: string;
   grant_type: string;
-  status: number;
+  status: GrantStatus;
   ip?: string;
   user_agent?: string;
   last_authorized_at: string;
@@ -35,25 +46,34 @@ const query = reactive({
   pageSize: 20,
   keyword: "",
   client_id: (route.query.client_id as string) || "",
-  status: "" as "" | "1" | "0"
+  status: undefined as GrantStatus | undefined
 });
+
+const clearing = ref(false);
+const filters = computed(() => ({
+  keyword: query.keyword.trim() || undefined,
+  client_id: query.client_id.trim() || undefined,
+  status: query.status
+}));
+const applied = ref<typeof filters.value>();
+const canClear = computed(() =>
+  applied.value && filters.value.keyword === applied.value.keyword &&
+  filters.value.client_id === applied.value.client_id &&
+  filters.value.status === applied.value.status &&
+  filters.value.status !== GrantStatus.Active && total.value > 0
+);
 
 const fetchList = async () => {
   loading.value = true;
   try {
-    const params: Record<string, any> = {
-      page: query.page,
-      pageSize: query.pageSize
-    };
-    if (query.keyword.trim()) params.keyword = query.keyword.trim();
-    if (query.client_id.trim()) params.client_id = query.client_id.trim();
-    if (query.status !== "") params.status = query.status;
-
+    const snapshot = filters.value;
+    const params = { ...snapshot, page: query.page, pageSize: query.pageSize };
     const res = await http.request<{
       success: boolean;
       data?: { list: OAuthGrantItem[]; total: number };
     }>("get", "/api/v1/oauth-grants", { params });
     if (res?.success && res.data) {
+      applied.value = snapshot;
       list.value = res.data.list ?? [];
       total.value = res.data.total ?? 0;
     }
@@ -70,22 +90,55 @@ const handleSearch = () => {
 const handleReset = () => {
   query.keyword = "";
   query.client_id = "";
-  query.status = "";
+  query.status = undefined;
   query.page = 1;
   fetchList();
 };
 
-const handleRevoke = async (row: OAuthGrantItem) => {
-  const { value } = await ElMessageBox.prompt(
-    `撤销后「${row.nickname || row.username}」在应用「${row.client_name || row.client_id}」的令牌将立即失效。`,
-    "撤销授权确认",
-    {
-      confirmButtonText: "确认撤销",
-      cancelButtonText: "取消",
-      inputPlaceholder: "可选：填写撤销原因（如：安全审计、权限回收）",
-      type: "warning"
+const handleClear = async () => {
+  if (!canClear.value || clearing.value || loading.value) return;
+  const snapshot = filters.value;
+  const { keyword, client_id } = snapshot;
+  const params = { keyword, client_id };
+  clearing.value = true;
+  try {
+    const preview = await http.request<{ data: { total: number } }>(
+      "get", "/api/v1/oauth-grants",
+      { params: { ...params, status: GrantStatus.Revoked, page: 1, pageSize: 1 } }
+    );
+    if (snapshot !== filters.value || !canClear.value) return;
+    const count = preview.data.total;
+    if (!count) {
+      ElMessage.info("当前范围内没有已失效的授权记录");
+      return;
     }
+    const scope = keyword || client_id
+      ? "当前筛选范围（含所有页）"
+      : "当前租户中你可管理的范围";
+    const confirmed = await confirmIdentityAction(
+      "清除失效授权记录？",
+      `${scope}内共有 ${count} 条已撤销的授权记录。永久删除后无法恢复，有效授权不受影响。`,
+      "永久删除"
+    );
+    if (confirmed === null) return;
+    const result = await http.request<{ data: { deleted: number } }>(
+      "delete", "/api/v1/oauth-grants/revoked", { params }, { silentMessage: true }
+    );
+    ElMessage.success("已清除 " + result.data.deleted + " 条失效授权记录");
+    query.page = 1;
+    await fetchList();
+  } finally {
+    clearing.value = false;
+  }
+};
+
+const handleRevoke = async (row: OAuthGrantItem) => {
+  const value = await confirmIdentityAction(
+    "撤销用户授权",
+    `「${row.nickname || row.username || "未知用户"}」在「${row.client_name || "未知应用"}」的授权将失效。再次使用该应用时需要重新授权。`,
+    "撤销授权", true
   );
+  if (value === null) return;
   const res = await http.request<{ success: boolean }>(
     "post",
     `/api/v1/oauth-grants/${row.id}/revoke`,
@@ -137,11 +190,24 @@ onMounted(fetchList);
           style="width: 130px"
           @change="handleSearch"
         >
-          <el-option label="有效" value="1" />
-          <el-option label="已撤销" value="0" />
+          <el-option label="有效" :value="GrantStatus.Active" />
+          <el-option label="已撤销" :value="GrantStatus.Revoked" />
         </el-select>
         <el-button type="primary" @click="handleSearch">查询</el-button>
         <el-button @click="handleReset">重置</el-button>
+        <Perms :value="perms.clearRevoked">
+          <el-button
+            style="margin-left: auto"
+            type="danger"
+            plain
+            :disabled="loading || !canClear"
+            :loading="clearing"
+            @click="handleClear"
+          >
+            <IconifyIconOffline v-if="!clearing" :icon="DeleteBin" class="mr-1" />
+            清除失效记录
+          </el-button>
+        </Perms>
       </div>
 
       <el-table v-loading="loading" :data="list" border stripe>
@@ -152,8 +218,8 @@ onMounted(fetchList);
                 {{ (row.nickname || row.username || "U").slice(0, 1).toUpperCase() }}
               </el-avatar>
               <div class="leading-tight">
-                <div class="text-sm font-medium">{{ row.nickname || row.username || `#${row.user_id}` }}</div>
-                <div class="text-xs text-gray-400">@{{ row.username || row.user_id }}</div>
+                <div class="text-sm font-medium">{{ row.nickname || row.username || "未知用户" }}</div>
+                <div v-if="row.username" class="text-xs text-gray-400">@{{ row.username }}</div>
               </div>
             </div>
           </template>
@@ -185,8 +251,8 @@ onMounted(fetchList);
 
         <el-table-column label="状态" width="95" align="center">
           <template #default="{ row }">
-            <el-tag :type="row.status === 1 ? 'success' : 'info'">
-              {{ row.status === 1 ? "有效" : "已撤销" }}
+            <el-tag :type="row.status === GrantStatus.Active ? 'success' : 'info'">
+              {{ row.status === GrantStatus.Active ? "有效" : "已撤销" }}
             </el-tag>
           </template>
         </el-table-column>
@@ -203,7 +269,7 @@ onMounted(fetchList);
 
         <el-table-column label="撤销说明" min-width="170">
           <template #default="{ row }">
-            <div v-if="row.status === 0" class="text-xs text-gray-500">
+            <div v-if="row.status === GrantStatus.Revoked" class="text-xs text-gray-500">
               <div>{{ row.revoke_reason || "已撤销" }}</div>
               <div class="text-gray-400">{{ formatTime(row.revoked_at) }}</div>
             </div>
@@ -213,14 +279,9 @@ onMounted(fetchList);
 
         <el-table-column label="操作" width="110" fixed="right" align="center">
           <template #default="{ row }">
-            <el-button
-              v-if="row.status === 1"
-              link
-              type="danger"
-              @click="handleRevoke(row)"
-            >
-              撤销授权
-            </el-button>
+            <Perms v-if="row.status === GrantStatus.Active" :value="perms.revoke">
+              <el-button link type="danger" @click="handleRevoke(row)">撤销授权</el-button>
+            </Perms>
             <span v-else class="text-xs text-gray-400">已失效</span>
           </template>
         </el-table-column>

@@ -1,7 +1,12 @@
 <script setup lang="ts">
 import { onMounted, ref } from "vue";
-import { ElMessage, ElMessageBox } from "element-plus";
+import { ElMessage } from "element-plus";
 import { http } from "@bit-labs.cn/owl-ui/utils/http";
+
+import { confirmIdentityAction } from "../identityDialog";
+import { ADMIN_PERMS } from "../../permissions";
+
+const perms = ADMIN_PERMS.identity;
 
 defineOptions({ name: "SystemSSOSession" });
 
@@ -37,11 +42,11 @@ const fetchList = async () => {
 };
 
 const handleForceLogout = async (row: SSOSessionItem) => {
-  await ElMessageBox.confirm(
-    `确认强制下线用户「${row.nickname || row.username}」的当前 SSO 会话吗？`,
-    "强制下线确认",
-    { type: "warning" }
-  );
+  if (await confirmIdentityAction(
+    "强制下线此设备",
+    `将结束「${row.nickname || row.username || "未知用户"}」于 ${formatTime(row.created_at)} 从 ${row.ip || "未知地址"} 登录的会话。其他设备不受影响。`,
+    "强制下线"
+  ) === null) return;
   const res = await http.request<{ success: boolean }>(
     "delete",
     `/api/v1/sso-sessions/${encodeURIComponent(row.session_id)}`
@@ -54,11 +59,11 @@ const handleForceLogout = async (row: SSOSessionItem) => {
 
 const handleForceLogoutAll = async () => {
   if (list.value.length === 0) return;
-  await ElMessageBox.confirm(
-    `确认一键下线当前全部 ${list.value.length} 个活跃 SSO 会话吗？所有已登录用户需重新认证。`,
-    "一键全部下线确认",
-    { type: "warning" }
-  );
+  if (await confirmIdentityAction(
+    "下线当前租户的全部会话",
+    `当前列表有 ${list.value.length} 个活跃会话。此操作将结束权限范围内的所有会话，包括你自己的会话，用户需要重新认证。`,
+    "全部下线"
+  ) === null) return;
   revokingAll.value = true;
   try {
     const res = await http.request<{
@@ -91,18 +96,18 @@ onMounted(fetchList);
     <el-card shadow="never">
       <div class="mb-4 flex items-center justify-between">
         <div class="text-sm text-gray-500">
-          当前统一身份认证中心活跃全局 SSO 会话（共 {{ list.length }} 个）
+          当前租户的活跃 SSO 会话（共 {{ list.length }} 个）
         </div>
         <div class="flex items-center gap-2">
-          <el-button
+          <Perms :value="perms.logoutAll"><el-button
             type="danger"
             plain
             :loading="revokingAll"
             :disabled="list.length === 0"
             @click="handleForceLogoutAll"
           >
-            一键全部下线
-          </el-button>
+            全部下线
+          </el-button></Perms>
           <el-button type="primary" @click="fetchList">刷新</el-button>
         </div>
       </div>
@@ -115,8 +120,8 @@ onMounted(fetchList);
                 {{ (row.nickname || row.username || "U").slice(0, 1).toUpperCase() }}
               </el-avatar>
               <div class="leading-tight">
-                <div class="text-sm font-medium">{{ row.nickname || row.username || `#${row.user_id}` }}</div>
-                <div class="text-xs text-gray-400">@{{ row.username || row.user_id }}</div>
+                <div class="text-sm font-medium">{{ row.nickname || row.username || "未知用户" }}</div>
+                <div v-if="row.username" class="text-xs text-gray-400">@{{ row.username }}</div>
               </div>
             </div>
           </template>
@@ -154,9 +159,9 @@ onMounted(fetchList);
 
         <el-table-column label="操作" width="110" fixed="right" align="center">
           <template #default="{ row }">
-            <el-button link type="danger" @click="handleForceLogout(row)">
+            <Perms :value="perms.logout"><el-button link type="danger" @click="handleForceLogout(row)">
               强制下线
-            </el-button>
+            </el-button></Perms>
           </template>
         </el-table-column>
       </el-table>
