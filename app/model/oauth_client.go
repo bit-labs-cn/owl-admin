@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 
+	"bit-labs.cn/owl-admin/app/tenant"
 	"bit-labs.cn/owl/provider/db"
 )
 
@@ -21,6 +22,7 @@ const (
 // OAuthClient 标准 OAuth 2.0 客户端注册表（RFC 6749 Section 2）。
 type OAuthClient struct {
 	db.BaseModel
+	tenant.Owned
 	ClientID                 string   `gorm:"column:client_id;type:varchar(128);uniqueIndex;not null;comment:客户端ID" json:"client_id"`
 	ClientSecretHash         string   `gorm:"column:client_secret_hash;type:varchar(256);comment:客户端密钥SHA256哈希" json:"-"`
 	ClientType               string   `gorm:"column:client_type;type:varchar(32);default:confidential;not null;comment:客户端类型(confidential/public)" json:"client_type"`

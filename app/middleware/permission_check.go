@@ -171,15 +171,24 @@ func PermissionCheck(enforcer *casbin.SyncedEnforcer, jwtService *jwt.JWTService
 }
 
 func publicTenantLogin(path string) bool {
-	return path == "/api/v1/users/login" || strings.HasPrefix(path, "/api/v1/users/login/") ||
-		path == "/api/v1/users/mfa/verify" ||
-		path == "/api/v1/users/tenant/select" ||
-		path == "/api/v1/users/register" || strings.HasPrefix(path, "/api/v1/users/register/") ||
-		strings.HasPrefix(path, "/api/v1/users/password/")
+	return allowGlobalAuthRoute(path) || path == "/api/v1/users/register" || strings.HasPrefix(path, "/api/v1/users/register/")
+}
+
+// OAuth 回调与待绑定操作在选择租户之前解析登录身份，与密码登录共用身份查询上下文。
+func oauthLoginRoute(path string) bool {
+	if key, ok := strings.CutPrefix(path, "/api/v1/oauth/pending/"); ok {
+		return key != "" && !strings.Contains(key, "/")
+	}
+	provider, ok := strings.CutPrefix(path, "/oauth2/")
+	if !ok {
+		return false
+	}
+	provider, ok = strings.CutSuffix(provider, "/callback")
+	return ok && provider != "" && !strings.Contains(provider, "/")
 }
 
 func allowGlobalAuthRoute(path string) bool {
-	return path == "/api/v1/users/login" || strings.HasPrefix(path, "/api/v1/users/login/") ||
+	return oauthLoginRoute(path) || path == "/api/v1/users/login" || strings.HasPrefix(path, "/api/v1/users/login/") ||
 		path == "/api/v1/users/mfa/verify" ||
 		path == "/api/v1/users/tenant/select" ||
 		strings.HasPrefix(path, "/api/v1/users/password/")
@@ -194,9 +203,6 @@ func platformRoute(path, method string) bool {
 		"/api/v1/events",
 		"/api/v1/event",
 		"/api/v1/setting",
-		"/api/v1/oauth-clients",
-		"/api/v1/oauth-grants",
-		"/api/v1/sso-sessions",
 		"/api/v1/tools/server",
 	} {
 		if path == prefix || strings.HasPrefix(path, prefix+"/") {

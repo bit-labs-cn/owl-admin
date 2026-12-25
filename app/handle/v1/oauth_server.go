@@ -7,12 +7,16 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
 
 	"bit-labs.cn/owl-admin/app/model"
 	"bit-labs.cn/owl-admin/app/service"
+	"bit-labs.cn/owl-admin/app/ssocookie"
+	"bit-labs.cn/owl-admin/app/tenant"
 	"bit-labs.cn/owl/provider/conf"
 	"bit-labs.cn/owl/provider/router"
 	"github.com/gin-gonic/gin"
@@ -106,95 +110,104 @@ func (h *OAuthServerHandle) Authorize(c *gin.Context) {
 		return
 	}
 
-	hasPrompt := func(target string) bool {
-		for _, p := range validated.Prompts {
-			if p == target {
-				return true
+	ctx := tenant.WithID(c.Request.Context(), validated.Client.TenantID)
+	c.Request = c.Request.WithContext(ctx)
+	c.Header("Cache-Control", "no-store")
+	c.Header("Referrer-Policy", "no-referrer")
+	c.Header("X-Frame-Options", "DENY")
+	c.Header("Content-Security-Policy", "frame-ancestors 'none'; base-uri 'none'")
+	accounts := browserAccounts(c, h.oauthSvc)
+	if validated.MaxAge != nil {
+		accounts = slices.DeleteFunc(accounts, func(a browserAccount) bool {
+			auth := a.session.AuthTime
+			if auth.IsZero() {
+				auth = a.session.CreatedAt
+			}
+			return *validated.MaxAge == 0 || int64(time.Since(auth)/time.Second) > *validated.MaxAge
+		})
+	}
+	if slices.Contains(validated.Prompts, "none") {
+		code := "account_selection_required"
+		if len(accounts) == 0 {
+			code = "login_required"
+		}
+		h.redirectWithError(c, validated, validated.RedirectURI, validated.State, &service.OAuthError{HTTPStatus: http.StatusFound, Code: code, Description: "interactive sign-in is required"})
+		return
+	}
+	if len(accounts) == 0 || slices.Contains(validated.Prompts, "login") {
+		if c.Request.Method == http.MethodPost {
+			c.AbortWithStatus(http.StatusUnauthorized)
+			return
+		}
+		// 强制重新登录返回后，只允许本轮新认证的账号继续。
+		q := c.Request.URL.Query()
+		if slices.Contains(validated.Prompts, "login") || validated.MaxAge != nil {
+			q.Set("fresh_after", strconv.FormatInt(time.Now().UnixMilli(), 10))
+			q.Del("max_age")
+			q.Del("prompt")
+			if slices.Contains(validated.Prompts, "consent") {
+				q.Set("prompt", "consent")
 			}
 		}
-		return false
-	}
-	promptNone := hasPrompt("none")
-	promptLogin := hasPrompt("login")
-	promptConsent := hasPrompt("consent")
-
-	redirectToLogin := func() {
-		if promptNone {
-			h.redirectWithError(c, validated, validated.RedirectURI, validated.State, &service.OAuthError{
-				HTTPStatus:  http.StatusFound,
-				Code:        "login_required",
-				Description: "user authentication is required",
-			})
-			return
+		next := c.Request.URL.Path + "?" + q.Encode()
+		target := h.buildLoginRedirectTargetWithHint(c, next, validated.LoginHint)
+		target += "&switch=1"
+		if tid := validated.Client.TenantID; tid != "" {
+			target += "&tenant=" + url.QueryEscape(tid)
 		}
-		c.Redirect(http.StatusFound, h.buildLoginRedirectTargetWithHint(c, c.Request.URL.RequestURI(), validated.LoginHint))
-	}
-
-	sid, _ := c.Cookie(service.SSOSessionCookieName)
-	if promptLogin {
-		if sid != "" {
-			_ = h.oauthSvc.DeleteSSOSession(c.Request.Context(), sid)
-		}
-		clearSSOSessionCookie(c, h.oauthSvc)
-		redirectToLogin()
+		c.Redirect(http.StatusFound, target)
 		return
 	}
-
-	sess, err := h.oauthSvc.GetSSOSession(c.Request.Context(), sid)
-	if err != nil {
-		redirectToLogin()
-		return
-	}
-
-	if validated.MaxAge != nil {
-		authTime := sess.AuthTime
-		if authTime.IsZero() {
-			authTime = sess.CreatedAt
-		}
-		if time.Since(authTime) > time.Duration(*validated.MaxAge)*time.Second {
-			redirectToLogin()
+	if stamp, err := strconv.ParseInt(c.Query("fresh_after"), 10, 64); err == nil {
+		accounts = slices.DeleteFunc(accounts, func(a browserAccount) bool { return a.session.AuthTime.UnixMilli() < stamp })
+		if len(accounts) == 0 {
+			c.AbortWithStatus(http.StatusUnauthorized)
 			return
 		}
 	}
-
-	user, err := h.oauthSvc.GetUserByID(c.Request.Context(), sess.UserID)
-	if err != nil || user == nil || user.Status != 1 {
-		clearSSOSessionCookie(c, h.oauthSvc)
-		redirectToLogin()
+	if c.Request.Method == http.MethodGet {
+		h.renderAccountPicker(c, validated, accounts)
 		return
 	}
-
-	canSkipConsent := !promptConsent && (validated.Client.SkipConsent || h.oauthSvc.HasActiveConsent(c.Request.Context(), sess.UserID, validated.Client.ClientID, validated.GrantedScope))
-	if canSkipConsent {
-		authTime := sess.AuthTime
-		if authTime.IsZero() {
-			authTime = sess.CreatedAt
+	if c.GetHeader("Sec-Fetch-Site") == "cross-site" {
+		c.AbortWithStatus(http.StatusForbidden)
+		return
+	}
+	decision := c.PostForm("decision")
+	stage := "select"
+	if decision == "allow" || decision == "deny" {
+		stage = "consent"
+	} else if decision != "" {
+		c.AbortWithStatus(http.StatusBadRequest)
+		return
+	}
+	for _, a := range accounts {
+		if !a.matches(stage+"|"+c.Request.URL.RawQuery, c.PostForm("choice")) {
+			continue
 		}
-		h.issueAndRedirectWithSession(c, sess.UserID, validated, sess.SessionID, authTime)
+		if decision == "deny" {
+			h.redirectWithError(c, validated, validated.RedirectURI, validated.State, &service.OAuthError{HTTPStatus: http.StatusFound, Code: "access_denied", Description: "the resource owner denied the request"})
+			return
+		}
+		if stage == "select" && (slices.Contains(validated.Prompts, "consent") || (!validated.Client.SkipConsent && !h.oauthSvc.HasActiveConsent(ctx, a.user.ID, validated.Client.ClientID, validated.GrantedScope))) {
+			h.renderConsentPage(c, validated, a.user, a.choice("consent|"+c.Request.URL.RawQuery, choiceTime()))
+			return
+		}
+		authTime := a.session.AuthTime
+		if authTime.IsZero() {
+			authTime = a.session.CreatedAt
+		}
+		ssocookie.Write(c, h.oauthSvc, service.SSOSessionCookieName, a.session.SessionID, 0)
+		h.issueAndRedirectWithSession(c, a.user.ID, validated, a.session.SessionID, authTime)
 		return
 	}
-
-	if promptNone {
-		h.redirectWithError(c, validated, validated.RedirectURI, validated.State, &service.OAuthError{
-			HTTPStatus:  http.StatusFound,
-			Code:        "consent_required",
-			Description: "user consent is required",
-		})
-		return
-	}
-
-	h.renderConsentPage(c, validated, user)
+	c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "login_required", "error_description": "账号已过期，请返回并重新选择账号"})
 }
 
-// SwitchAccount 注销当前 SSO 会话并跳转到统一认证中心登录页以切换账号。
+// SwitchAccount 仅打开其他账号的登录入口，保留已有会话。
 func (h *OAuthServerHandle) SwitchAccount(c *gin.Context) {
-	if sid, err := c.Cookie(service.SSOSessionCookieName); err == nil && sid != "" {
-		_ = h.oauthSvc.DeleteSSOSession(c.Request.Context(), sid)
-	}
-	clearSSOSessionCookie(c, h.oauthSvc)
-
 	next := strings.TrimSpace(c.Query("redirect"))
-	if !strings.HasPrefix(next, "/") || strings.HasPrefix(next, "//") {
+	if !strings.HasPrefix(next, "/api/v1/oauth/authorize?") {
 		next = ""
 	}
 	target := h.buildLoginRedirectTarget(c, next)
@@ -202,7 +215,11 @@ func (h *OAuthServerHandle) SwitchAccount(c *gin.Context) {
 	if strings.Contains(target, "?") {
 		sep = "&"
 	}
-	c.Redirect(http.StatusFound, target+sep+"switch=1")
+	target += sep + "switch=1"
+	if tid := c.Query("tenant"); tid != "" {
+		target += "&tenant=" + url.QueryEscape(tid)
+	}
+	c.Redirect(http.StatusFound, target)
 }
 
 // SyncSSOSession 根据已认证的 Bearer Token 同步写入全局 owl_sso_sid 会话 Cookie。
@@ -213,60 +230,21 @@ func (h *OAuthServerHandle) SyncSSOSession(c *gin.Context) {
 		c.JSON(http.StatusUnauthorized, gin.H{"success": false, "msg": "unauthorized"})
 		return
 	}
-	sid, err := h.oauthSvc.CreateSSOSessionWithTTL(c.Request.Context(), current.ID, c.ClientIP(), c.GetHeader("User-Agent"), 24*time.Hour)
+	if target := c.GetHeader("X-Tenant-Code"); target != "" && target != current.TenantID {
+		c.JSON(http.StatusForbidden, gin.H{"success": false, "msg": "请登录目标租户"})
+		return
+	}
+	sid, err := h.oauthSvc.CreateSSOSessionWithTTL(tenant.WithID(c.Request.Context(), current.TenantID), current.ID, c.ClientIP(), c.GetHeader("User-Agent"), 24*time.Hour)
 	if err != nil {
 		router.Fail(c, err)
 		return
 	}
-	setSSOSessionCookie(c, h.oauthSvc, sid, 0)
+	ssocookie.Set(c, h.oauthSvc, current.TenantID, current.ID, sid, 0)
 	router.Success(c, nil)
 }
 
-// AuthorizeConfirm 处理用户授权确认提交。
-func (h *OAuthServerHandle) AuthorizeConfirm(c *gin.Context) {
-	req := &service.AuthorizeRequest{
-		ResponseType:        c.PostForm("response_type"),
-		ClientID:            c.PostForm("client_id"),
-		RedirectURI:         c.PostForm("redirect_uri"),
-		Scope:               c.PostForm("scope"),
-		State:               c.PostForm("state"),
-		Nonce:               c.PostForm("nonce"),
-		CodeChallenge:       c.PostForm("code_challenge"),
-		CodeChallengeMethod: c.PostForm("code_challenge_method"),
-	}
-
-	validated, directErr, redirectErr := h.oauthSvc.ValidateAuthorize(c.Request.Context(), req)
-	if directErr != nil {
-		c.JSON(directErr.HTTPStatus, directErr)
-		return
-	}
-	if redirectErr != nil {
-		h.redirectWithError(c, validated, req.RedirectURI, req.State, redirectErr)
-		return
-	}
-
-	sid, _ := c.Cookie(service.SSOSessionCookieName)
-	sess, err := h.oauthSvc.GetSSOSession(c.Request.Context(), sid)
-	if err != nil {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "access_denied", "error_description": "user session expired"})
-		return
-	}
-
-	if c.PostForm("decision") != "allow" {
-		h.redirectWithError(c, validated, validated.RedirectURI, validated.State, &service.OAuthError{
-			HTTPStatus:  http.StatusFound,
-			Code:        "access_denied",
-			Description: "the resource owner denied the request",
-		})
-		return
-	}
-
-	authTime := sess.AuthTime
-	if authTime.IsZero() {
-		authTime = sess.CreatedAt
-	}
-	h.issueAndRedirectWithSession(c, sess.UserID, validated, sess.SessionID, authTime)
-}
+// AuthorizeConfirm 在每次提交时重新校验授权参数与所选账号。
+func (h *OAuthServerHandle) AuthorizeConfirm(c *gin.Context) { h.Authorize(c) }
 
 // Token RFC 6749 Section 4.1.3 & Section 6 令牌端点（严格返回标准 RFC JSON）。
 func (h *OAuthServerHandle) Token(c *gin.Context) {
@@ -390,7 +368,7 @@ func (h *OAuthServerHandle) Logout(c *gin.Context) {
 	}
 
 	c.Header("Content-Type", "text/html; charset=utf-8")
-	c.String(http.StatusOK, `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>已安全退出</title><style>body{font-family:system-ui,-apple-system,sans-serif;background:#f8fafc;color:#0f172a;display:flex;justify-content:center;align-items:center;min-height:100vh;margin:0}.box{background:#fff;padding:32px 36px;border-radius:16px;box-shadow:0 10px 30px rgba(15,23,42,.08);text-align:center;max-width:400px}h1{font-size:18px;margin:0 0 8px}p{font-size:14px;color:#64748b;margin:0}</style></head><body><div class="box"><h1>已安全退出统一身份认证</h1><p>您的 SSO 全局会话已清理，可安全关闭此页面。</p></div></body></html>`)
+	c.String(http.StatusOK, `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>已安全退出</title><style>body{font-family:system-ui,-apple-system,sans-serif;background:#f8fafc;color:#0f172a;display:flex;justify-content:center;align-items:center;min-height:100vh;margin:0}.box{background:#fff;padding:32px 36px;border-radius:16px;box-shadow:0 10px 30px rgba(15,23,42,.08);text-align:center;max-width:400px}h1{font-size:18px;margin:0 0 8px}p{font-size:14px;color:#64748b;margin:0}</style></head><body><div class="box"><h1>已安全退出统一身份认证</h1><p>已退出当前账号，其他账号的登录状态不受影响。</p></div></body></html>`)
 }
 
 func (h *OAuthServerHandle) issueAndRedirect(c *gin.Context, userID uint, v *service.AuthorizeValidated) {
@@ -469,18 +447,10 @@ func (h *OAuthServerHandle) buildLoginRedirectTargetWithHint(c *gin.Context, nex
 	return target
 }
 
-func setSSOSessionCookie(c *gin.Context, oauthSvc *service.OAuthServerService, sid string, maxAge int) {
-	secure := c.Request.TLS != nil || strings.EqualFold(c.GetHeader("X-Forwarded-Proto"), "https")
-	domain := ""
-	if oauthSvc != nil {
-		domain = oauthSvc.CookieDomain()
+func clearSSOSessionCookie(c *gin.Context, svc *service.OAuthServerService) {
+	if sid, err := c.Cookie(service.SSOSessionCookieName); err == nil {
+		ssocookie.Forget(c, svc, sid)
 	}
-	c.SetSameSite(http.SameSiteLaxMode)
-	c.SetCookie(service.SSOSessionCookieName, sid, maxAge, "/", domain, secure, true)
-}
-
-func clearSSOSessionCookie(c *gin.Context, oauthSvc *service.OAuthServerService) {
-	setSSOSessionCookie(c, oauthSvc, "", -1)
 }
 
 func scopeDescription(scope string) (string, string) {
@@ -548,7 +518,7 @@ func scopeIconSVG(scope string) string {
 	}
 }
 
-func (h *OAuthServerHandle) renderConsentPage(c *gin.Context, v *service.AuthorizeValidated, user *model.User) {
+func (h *OAuthServerHandle) renderConsentPage(c *gin.Context, v *service.AuthorizeValidated, user *model.User, choice string) {
 	c.Header("Content-Type", "text/html; charset=utf-8")
 
 	displayName := strings.TrimSpace(user.Nickname)
@@ -585,7 +555,7 @@ func (h *OAuthServerHandle) renderConsentPage(c *gin.Context, v *service.Authori
 	if parsed, err := url.Parse(v.RedirectURI); err == nil && parsed.Host != "" {
 		redirectHost = parsed.Host
 	}
-	switchURL := "/api/v1/oauth/switch-account?redirect=" + url.QueryEscape(c.Request.URL.RequestURI())
+	switchURL := c.Request.URL.RequestURI()
 
 	page := fmt.Sprintf(`<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -669,15 +639,8 @@ body::before{content:"";position:fixed;inset:0;background-image:linear-gradient(
 </div>
 <div class="scope-label">授权权限清单</div>
 <ul class="scope-list">%s</ul>
-<form id="consentForm" method="post" action="/api/v1/oauth/authorize">
-<input type="hidden" name="response_type" value="code"/>
-<input type="hidden" name="client_id" value="%s"/>
-<input type="hidden" name="redirect_uri" value="%s"/>
-<input type="hidden" name="scope" value="%s"/>
-<input type="hidden" name="state" value="%s"/>
-<input type="hidden" name="nonce" value="%s"/>
-<input type="hidden" name="code_challenge" value="%s"/>
-<input type="hidden" name="code_challenge_method" value="%s"/>
+<form id="consentForm" method="post">
+<input type="hidden" name="choice" value="%s"/>
 <input type="hidden" id="decisionInput" name="decision" value=""/>
 <div class="actions">
 <button class="btn deny" type="button" onclick="submitConsent('deny', this)">拒绝</button>
@@ -704,13 +667,7 @@ function submitConsent(val, btn){
 		html.EscapeString(userSubline),
 		html.EscapeString(switchURL),
 		scopeItems.String(),
-		html.EscapeString(v.Client.ClientID),
-		html.EscapeString(v.RedirectURI),
-		html.EscapeString(v.GrantedScope),
-		html.EscapeString(v.State),
-		html.EscapeString(v.Nonce),
-		html.EscapeString(v.CodeChallenge),
-		html.EscapeString(v.Method),
+		html.EscapeString(choice),
 		html.EscapeString(redirectHost),
 	)
 	c.String(http.StatusOK, page)

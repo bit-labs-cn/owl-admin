@@ -6,6 +6,7 @@ import (
 
 	"bit-labs.cn/owl-admin/app/model"
 	"bit-labs.cn/owl-admin/app/service"
+	"bit-labs.cn/owl-admin/app/ssocookie"
 	"bit-labs.cn/owl-admin/app/tenant"
 	errContract "bit-labs.cn/owl/contract/errors"
 	"bit-labs.cn/owl/provider/db"
@@ -722,11 +723,11 @@ func (i *UserHandle) attachSSOSession(ctx *gin.Context, login *service.LoginResp
 		ttl = 30 * 24 * time.Hour
 		cookieMaxAge = 30 * 24 * 3600
 	}
-	sid, err := i.oauthSvc.CreateSSOSessionWithTTL(ctx.Request.Context(), login.ID, ctx.ClientIP(), ctx.GetHeader("User-Agent"), ttl)
+	sid, err := i.oauthSvc.CreateSSOSessionWithTTL(tenant.WithID(ctx.Request.Context(), login.TenantID), login.ID, ctx.ClientIP(), ctx.GetHeader("User-Agent"), ttl)
 	if err != nil {
 		return
 	}
-	setSSOSessionCookie(ctx, i.oauthSvc, sid, cookieMaxAge)
+	ssocookie.Set(ctx, i.oauthSvc, login.TenantID, login.ID, sid, cookieMaxAge)
 }
 
 // @Summary		获取当前用户信息

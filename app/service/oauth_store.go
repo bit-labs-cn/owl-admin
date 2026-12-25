@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"bit-labs.cn/owl-admin/app/tenant"
 	"github.com/redis/go-redis/v9"
 )
 
@@ -42,6 +43,7 @@ type OAuthRefreshTokenData struct {
 }
 
 type SSOSessionData struct {
+	TenantID          string    `json:"tenant_id,omitempty"`
 	SessionID         string    `json:"session_id"`
 	UserID            uint      `json:"user_id"`
 	IP                string    `json:"ip"`
@@ -234,7 +236,7 @@ func (s *RedisOAuthStore) SaveSSOSession(ctx context.Context, data *SSOSessionDa
 	}
 	pipe := s.rdb.Pipeline()
 	pipe.Set(ctx, "sso:sid:"+data.SessionID, raw, ttl)
-	pipe.ZAdd(ctx, "sso:active_sids", redis.Z{
+	pipe.ZAdd(ctx, tenant.Key(tenant.WithID(ctx, data.TenantID), "sso:active_sids"), redis.Z{
 		Score:  float64(data.ExpiresAt.Unix()),
 		Member: data.SessionID,
 	})
@@ -280,17 +282,28 @@ func (s *RedisOAuthStore) TouchSSOSessionClient(ctx context.Context, sid, client
 }
 
 func (s *RedisOAuthStore) DeleteSSOSession(ctx context.Context, sid string) error {
+	data, err := s.GetSSOSession(ctx, sid)
+	if errors.Is(err, ErrOAuthNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if id, ok := tenant.ID(ctx); ok && data.TenantID != id {
+		return ErrOAuthNotFound
+	}
 	pipe := s.rdb.Pipeline()
 	pipe.Del(ctx, "sso:sid:"+sid)
-	pipe.ZRem(ctx, "sso:active_sids", sid)
-	_, err := pipe.Exec(ctx)
+	pipe.ZRem(ctx, tenant.Key(tenant.WithID(ctx, data.TenantID), "sso:active_sids"), sid)
+	_, err = pipe.Exec(ctx)
 	return err
 }
 
 func (s *RedisOAuthStore) ListActiveSSOSessions(ctx context.Context) ([]*SSOSessionData, error) {
+	index := tenant.Key(ctx, "sso:active_sids")
 	now := float64(time.Now().Unix())
-	_ = s.rdb.ZRemRangeByScore(ctx, "sso:active_sids", "-inf", strconv.FormatInt(int64(now), 10)).Err()
-	sids, err := s.rdb.ZRevRange(ctx, "sso:active_sids", 0, 500).Result()
+	_ = s.rdb.ZRemRangeByScore(ctx, index, "-inf", strconv.FormatInt(int64(now), 10)).Err()
+	sids, err := s.rdb.ZRevRange(ctx, index, 0, -1).Result()
 	if err != nil {
 		return nil, err
 	}
@@ -321,10 +334,12 @@ func (s *RedisOAuthStore) ListActiveSSOSessions(ctx context.Context) ([]*SSOSess
 			stale = append(stale, sids[i])
 			continue
 		}
-		out = append(out, &data)
+		if sessionInTenant(ctx, &data) {
+			out = append(out, &data)
+		}
 	}
 	if len(stale) > 0 {
-		_ = s.rdb.ZRem(ctx, "sso:active_sids", stale...).Err()
+		_ = s.rdb.ZRem(ctx, index, stale...).Err()
 	}
 	return out, nil
 }
@@ -637,14 +652,17 @@ func (m *MemoryOAuthStore) TouchSSOSessionClient(_ context.Context, sid, clientI
 	return nil
 }
 
-func (m *MemoryOAuthStore) DeleteSSOSession(_ context.Context, sid string) error {
+func (m *MemoryOAuthStore) DeleteSSOSession(ctx context.Context, sid string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if id, ok := tenant.ID(ctx); ok && m.sessions[sid] != nil && m.sessions[sid].TenantID != id {
+		return ErrOAuthNotFound
+	}
 	delete(m.sessions, sid)
 	return nil
 }
 
-func (m *MemoryOAuthStore) ListActiveSSOSessions(_ context.Context) ([]*SSOSessionData, error) {
+func (m *MemoryOAuthStore) ListActiveSSOSessions(ctx context.Context) ([]*SSOSessionData, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	now := time.Now()
@@ -652,6 +670,9 @@ func (m *MemoryOAuthStore) ListActiveSSOSessions(_ context.Context) ([]*SSOSessi
 	for sid, data := range m.sessions {
 		if now.After(data.ExpiresAt) {
 			delete(m.sessions, sid)
+			continue
+		}
+		if !sessionInTenant(ctx, data) {
 			continue
 		}
 		cp := *data
@@ -663,11 +684,11 @@ func (m *MemoryOAuthStore) ListActiveSSOSessions(_ context.Context) ([]*SSOSessi
 	return out, nil
 }
 
-func (m *MemoryOAuthStore) DeleteSSOSessionsByUserID(_ context.Context, userID uint) error {
+func (m *MemoryOAuthStore) DeleteSSOSessionsByUserID(ctx context.Context, userID uint) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for sid, data := range m.sessions {
-		if data.UserID == userID {
+		if data.UserID == userID && sessionInTenant(ctx, data) {
 			delete(m.sessions, sid)
 		}
 	}

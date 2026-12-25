@@ -9,6 +9,7 @@ import (
 	"bit-labs.cn/owl-admin/app/datascope"
 	"bit-labs.cn/owl-admin/app/model"
 	"bit-labs.cn/owl-admin/app/repository"
+	"bit-labs.cn/owl-admin/app/tenant"
 	"gorm.io/gorm"
 )
 
@@ -302,6 +303,9 @@ func (s *OAuthGrantService) ListSSOSessions(ctx context.Context, userID uint) ([
 	userIDs := make([]uint, 0, len(sessions))
 	seen := make(map[uint]struct{})
 	for _, sess := range sessions {
+		if !sessionInTenant(ctx, sess) {
+			continue
+		}
 		if userID > 0 && sess.UserID != userID {
 			continue
 		}
@@ -319,6 +323,9 @@ func (s *OAuthGrantService) ListSSOSessions(ctx context.Context, userID uint) ([
 
 	out := make([]SSOSessionVO, 0, len(sessions))
 	for _, sess := range sessions {
+		if !sessionInTenant(ctx, sess) {
+			continue
+		}
 		if userID > 0 && sess.UserID != userID {
 			continue
 		}
@@ -352,25 +359,25 @@ func (s *OAuthGrantService) RevokeSSOSession(ctx context.Context, sid string) er
 	}
 	sid = strings.TrimSpace(sid)
 
-	scope, scoped := datascope.ScopeFromContext(ctx)
-	if scoped && !scope.Unrestricted {
-		sessions, listErr := s.store.ListActiveSSOSessions(ctx)
-		if listErr != nil {
-			return listErr
-		}
-		for _, sess := range sessions {
-			if sess.SessionID != sid {
-				continue
-			}
-			if !scope.AllowsUser(sess.UserID, s.userDeptIDs(ctx, sess.UserID)) {
-				return DataScopeDenied()
-			}
-			return s.store.DeleteSSOSession(ctx, sid)
-		}
-		// 会话不存在或已失效，保持原有幂等行为。
+	sess, err := s.store.GetSSOSession(ctx, sid)
+	if errors.Is(err, ErrOAuthNotFound) {
 		return nil
 	}
+	if err != nil {
+		return err
+	}
+	if !sessionInTenant(ctx, sess) {
+		return DataScopeDenied()
+	}
+	if scope, scoped := datascope.ScopeFromContext(ctx); scoped && !scope.Unrestricted && !scope.AllowsUser(sess.UserID, s.userDeptIDs(ctx, sess.UserID)) {
+		return DataScopeDenied()
+	}
 	return s.store.DeleteSSOSession(ctx, sid)
+}
+
+func sessionInTenant(ctx context.Context, sess *SSOSessionData) bool {
+	tid, _ := tenant.ID(ctx)
+	return sess != nil && tid == sess.TenantID
 }
 
 // RevokeAllSSOSessions 一键下线当前数据范围内的全部活跃 SSO 会话（可选保留 keepSID）。
@@ -392,6 +399,9 @@ func (s *OAuthGrantService) RevokeAllSSOSessions(ctx context.Context, keepSID st
 	keepSID = strings.TrimSpace(keepSID)
 	revoked := 0
 	for _, sess := range sessions {
+		if !sessionInTenant(ctx, sess) {
+			continue
+		}
 		if keepSID != "" && sess.SessionID == keepSID {
 			continue
 		}
@@ -433,6 +443,9 @@ func (s *OAuthGrantService) ListMySSOSessions(ctx context.Context, userID uint, 
 	currentSID = strings.TrimSpace(currentSID)
 	out := make([]SSOSessionVO, 0)
 	for _, sess := range sessions {
+		if !sessionInTenant(ctx, sess) {
+			continue
+		}
 		if sess.UserID != userID {
 			continue
 		}
@@ -459,7 +472,7 @@ func (s *OAuthGrantService) RevokeMySSOSession(ctx context.Context, userID uint,
 	if err != nil || sess == nil {
 		return errors.New("会话不存在或已失效")
 	}
-	if sess.UserID != userID {
+	if !sessionInTenant(ctx, sess) || sess.UserID != userID {
 		return errors.New("无权下线他人的登录设备")
 	}
 	return s.store.DeleteSSOSession(ctx, sid)
@@ -477,6 +490,9 @@ func (s *OAuthGrantService) RevokeOtherSSOSessions(ctx context.Context, userID u
 	keepSID = strings.TrimSpace(keepSID)
 	revoked := 0
 	for _, sess := range sessions {
+		if !sessionInTenant(ctx, sess) {
+			continue
+		}
 		if sess.UserID != userID || sess.SessionID == keepSID {
 			continue
 		}

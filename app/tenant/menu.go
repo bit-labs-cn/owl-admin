@@ -7,10 +7,6 @@ import (
 
 // platformMenuNames lists menu directories and leaf components reserved for platform administrators.
 var platformMenuNames = map[string]bool{
-	"UnifiedIdentity":     true,
-	"SystemOAuthClient":   true,
-	"SystemOAuthGrant":    true,
-	"SystemSSOSession":    true,
 	"Tenant":              true,
 	"SystemTenant":        true,
 	"TenantManager":       true,

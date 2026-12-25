@@ -134,7 +134,7 @@ func TestAdminPlatformCatalogWritePermissions(t *testing.T) {
 	for _, query := range []string{
 		"UPDATE admin_setting SET value = 'changed'",
 		"DELETE FROM admin_menu",
-		"WITH purge AS (DELETE FROM admin_oauth_client RETURNING id) SELECT * FROM purge",
+		"WITH purge AS (DELETE FROM admin_setting RETURNING id) SELECT * FROM purge",
 	} {
 		if _, _, err := rw.Rewrite(tenantCtx, query, nil); !errors.Is(err, ErrUnsupportedSQL) {
 			t.Errorf("tenant platform write %q error = %v; want ErrUnsupportedSQL", query, err)

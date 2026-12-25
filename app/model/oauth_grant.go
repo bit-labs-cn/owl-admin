@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"bit-labs.cn/owl-admin/app/tenant"
 	"bit-labs.cn/owl/provider/db"
 )
 
@@ -16,6 +17,7 @@ const (
 // OAuthGrant 用户对 OAuth 客户端应用的授权记录（Consent & Grant）。
 type OAuthGrant struct {
 	db.BaseModel
+	tenant.Owned
 	UserID           uint       `gorm:"column:user_id;not null;index:idx_oauth_grant_user_client,priority:1;comment:用户ID" json:"user_id"`
 	ClientID         string     `gorm:"column:client_id;type:varchar(128);not null;index:idx_oauth_grant_user_client,priority:2;index;comment:客户端ID" json:"client_id"`
 	Scope            string     `gorm:"column:scope;type:varchar(512);not null;comment:已授权Scope(空格分隔)" json:"scope"`

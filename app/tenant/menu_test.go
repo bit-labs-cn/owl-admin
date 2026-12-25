@@ -52,12 +52,16 @@ func TestFilterMenusForTenantAndCollectPermissions(t *testing.T) {
 	}
 
 	tenantVisible := FilterMenusForTenant(menus, false)
-	if len(tenantVisible) != 1 || tenantVisible[0].Name != "SystemRbac" {
-		t.Fatalf("tenant admin should only see SystemRbac (empty platform dirs removed), got %+v", tenantVisible)
+	if len(tenantVisible) != 2 || tenantVisible[0].Name != "UnifiedIdentity" || tenantVisible[1].Name != "SystemRbac" {
+		t.Fatalf("tenant admin should see UnifiedIdentity and SystemRbac (empty platform dirs removed), got %+v", tenantVisible)
 	}
 
+	global := FilterMenusForPlatformMode(menus)
+	if len(global) != 2 || global[0].Name != "Tenant" || global[1].Name != "System" {
+		t.Fatalf("platform menus: %+v", global)
+	}
 	perms := CollectMenuPermissions(tenantVisible)
-	if len(perms) != 2 || perms[0] != "admin:user:Retrieve" || perms[1] != "admin:user:Create" {
-		t.Fatalf("CollectMenuPermissions = %+v; want [admin:user:Retrieve admin:user:Create]", perms)
+	if len(perms) != 3 || perms[0] != "admin:oauthClient:Retrieve" || perms[1] != "admin:user:Retrieve" || perms[2] != "admin:user:Create" {
+		t.Fatalf("CollectMenuPermissions = %+v; want [admin:oauthClient:Retrieve admin:user:Retrieve admin:user:Create]", perms)
 	}
 }

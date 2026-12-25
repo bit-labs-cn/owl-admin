@@ -4,6 +4,8 @@ import (
 	"strconv"
 
 	"bit-labs.cn/owl-admin/app/service"
+	"bit-labs.cn/owl-admin/app/ssocookie"
+	"bit-labs.cn/owl-admin/app/tenant"
 	"bit-labs.cn/owl/provider/router"
 	"github.com/gin-gonic/gin"
 )
@@ -166,7 +168,7 @@ func (h *OAuthGrantHandle) MySessions(c *gin.Context) {
 		router.Fail(c, err)
 		return
 	}
-	sid, _ := c.Cookie(service.SSOSessionCookieName)
+	sid := ownSessionCookie(c, userID)
 	list, err := h.grantSvc.ListMySSOSessions(c.Request.Context(), userID, sid)
 	if err != nil {
 		router.Fail(c, err)
@@ -200,7 +202,7 @@ func (h *OAuthGrantHandle) RevokeOtherSessions(c *gin.Context) {
 		router.Fail(c, err)
 		return
 	}
-	sid, _ := c.Cookie(service.SSOSessionCookieName)
+	sid := ownSessionCookie(c, userID)
 	revoked, err := h.grantSvc.RevokeOtherSSOSessions(c.Request.Context(), userID, sid)
 	if err != nil {
 		router.Fail(c, err)
@@ -225,4 +227,14 @@ func (h *OAuthGrantHandle) RevokeMyAuthorization(c *gin.Context) {
 		return
 	}
 	router.Success(c, nil)
+}
+
+// ownSessionCookie 个人设备管理以已认证账号为准，不使用其他账号最近选择的会话。
+func ownSessionCookie(c *gin.Context, userID uint) string {
+	tid, _ := tenant.ID(c.Request.Context())
+	sid, _ := c.Cookie(ssocookie.Name(tid, userID))
+	if sid == "" {
+		sid, _ = c.Cookie(service.SSOSessionCookieName)
+	}
+	return sid
 }

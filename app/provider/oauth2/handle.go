@@ -16,6 +16,8 @@ import (
 	"bit-labs.cn/owl-admin/app/model"
 	"bit-labs.cn/owl-admin/app/provider/jwt"
 	"bit-labs.cn/owl-admin/app/service"
+	"bit-labs.cn/owl-admin/app/ssocookie"
+	"bit-labs.cn/owl-admin/app/tenant"
 	errContract "bit-labs.cn/owl/contract/errors"
 	"bit-labs.cn/owl/contract/foundation"
 	"bit-labs.cn/owl/provider/router"
@@ -244,6 +246,7 @@ func (i *Handle) Callback(c *gin.Context) {
 
 	var accessToken string
 	var resolvedUserID uint
+	var resolvedTenant string
 	if i.identitySvc != nil {
 		u, rErr := i.identitySvc.FindExistingBinding(c.Request.Context(), provider, id.SourceID)
 		if rErr == nil && u != nil {
@@ -263,6 +266,7 @@ func (i *Handle) Callback(c *gin.Context) {
 			accessToken = login.AccessToken
 			if login.User != nil {
 				resolvedUserID = login.ID
+				resolvedTenant = login.TenantID
 			}
 		} else if i.pendingSvc != nil {
 			pendingToken, pErr := i.pendingSvc.CreatePending(
@@ -337,14 +341,13 @@ func (i *Handle) Callback(c *gin.Context) {
 		accessToken = generateToken.AccessToken
 		if generateToken.User != nil {
 			resolvedUserID = generateToken.ID
+			resolvedTenant = generateToken.TenantID
 		}
 	}
 
 	if i.oauthServerSvc != nil && resolvedUserID > 0 {
-		if sid, sErr := i.oauthServerSvc.CreateSSOSession(c.Request.Context(), resolvedUserID, c.ClientIP(), c.GetHeader("User-Agent")); sErr == nil {
-			secure := c.Request.TLS != nil || c.GetHeader("X-Forwarded-Proto") == "https"
-			c.SetSameSite(http.SameSiteLaxMode)
-			c.SetCookie(service.SSOSessionCookieName, sid, 7*24*3600, "/", i.oauthServerSvc.CookieDomain(), secure, true)
+		if sid, sErr := i.oauthServerSvc.CreateSSOSession(tenant.WithID(c.Request.Context(), resolvedTenant), resolvedUserID, c.ClientIP(), c.GetHeader("User-Agent")); sErr == nil {
+			ssocookie.Set(c, i.oauthServerSvc, resolvedTenant, resolvedUserID, sid, 7*24*3600)
 		}
 	}
 

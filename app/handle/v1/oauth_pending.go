@@ -4,6 +4,8 @@ import (
 	"time"
 
 	"bit-labs.cn/owl-admin/app/service"
+	"bit-labs.cn/owl-admin/app/ssocookie"
+	"bit-labs.cn/owl-admin/app/tenant"
 	"bit-labs.cn/owl/provider/captcha"
 	"bit-labs.cn/owl/provider/router"
 	"github.com/gin-gonic/gin"
@@ -111,7 +113,7 @@ func (h *OAuthPendingHandle) CreateNew(c *gin.Context) {
 }
 
 func (h *OAuthPendingHandle) setSSOCookie(c *gin.Context, login *service.LoginResp, rememberMe bool) {
-	if h.oauthSvc == nil || login == nil || login.User == nil || login.ID == 0 {
+	if h.oauthSvc == nil || login == nil || login.AccessToken == "" || login.User == nil || login.ID == 0 {
 		return
 	}
 	ttl := 24 * time.Hour
@@ -120,7 +122,7 @@ func (h *OAuthPendingHandle) setSSOCookie(c *gin.Context, login *service.LoginRe
 		ttl = 30 * 24 * time.Hour
 		cookieMaxAge = 30 * 24 * 3600
 	}
-	if sid, err := h.oauthSvc.CreateSSOSessionWithTTL(c.Request.Context(), login.ID, c.ClientIP(), c.GetHeader("User-Agent"), ttl); err == nil {
-		setSSOSessionCookie(c, h.oauthSvc, sid, cookieMaxAge)
+	if sid, err := h.oauthSvc.CreateSSOSessionWithTTL(tenant.WithID(c.Request.Context(), login.TenantID), login.ID, c.ClientIP(), c.GetHeader("User-Agent"), ttl); err == nil {
+		ssocookie.Set(c, h.oauthSvc, login.TenantID, login.ID, sid, cookieMaxAge)
 	}
 }

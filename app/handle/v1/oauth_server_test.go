@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -26,7 +27,7 @@ import (
 	"gorm.io/gorm"
 )
 
-func setupOAuthTestEnv(t *testing.T) (*gin.Engine, *service.OAuthClientService, *service.OAuthServerService, *model.User) {
+func setupOAuthTestEnv(t *testing.T, extraUsers ...*model.User) (*gin.Engine, *service.OAuthClientService, *service.OAuthServerService, *model.User) {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 	if err := utils.InitSnowFlakeWorker(1, 1); err != nil {
@@ -52,6 +53,11 @@ func setupOAuthTestEnv(t *testing.T) (*gin.Engine, *service.OAuthClientService, 
 		t.Fatalf("create user: %v", err)
 	}
 
+	for _, extra := range extraUsers {
+		if err := tx.Create(extra).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
 	clientRepo := repository.NewOAuthClientRepository(tx)
 	grantRepo := repository.NewOAuthGrantRepository(tx)
 	userRepo := repository.NewUserRepository(tx)
@@ -88,6 +94,36 @@ func setupOAuthTestEnv(t *testing.T) (*gin.Engine, *service.OAuthClientService, 
 	}
 
 	return r, clientSvc, serverSvc, user
+}
+
+func readAccountOption(t *testing.T, resp *http.Response, marker string) string {
+	t.Helper()
+	defer resp.Body.Close()
+	body, err := io.ReadAll(resp.Body)
+	if err != nil || resp.StatusCode != http.StatusOK || !strings.Contains(string(body), marker) {
+		t.Fatalf("expected %s, status %d, err %v", marker, resp.StatusCode, err)
+	}
+	matches := regexp.MustCompile(`name="choice" value="([^"]+)"`).FindSubmatch(body)
+	if len(matches) != 2 {
+		t.Fatal("missing account choice")
+	}
+	return string(matches[1])
+}
+
+func selectFirstAccount(t *testing.T, client *http.Client, req *http.Request) (*http.Response, error) {
+	t.Helper()
+	page, err := client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	choice := readAccountOption(t, page, "选择账号")
+	post, err := http.NewRequest(http.MethodPost, req.URL.String(), strings.NewReader(url.Values{"choice": {choice}}.Encode()))
+	if err != nil {
+		return nil, err
+	}
+	post.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	post.Header.Set("Cookie", req.Header.Get("Cookie"))
+	return client.Do(post)
 }
 
 func TestOAuth2_StandardFlow_WithGolangXOAuth2(t *testing.T) {
@@ -150,7 +186,7 @@ func TestOAuth2_StandardFlow_WithGolangXOAuth2(t *testing.T) {
 	}
 	authReq, _ := http.NewRequest(http.MethodGet, authURL, nil)
 	authReq.AddCookie(&http.Cookie{Name: service.SSOSessionCookieName, Value: sid})
-	authResp, err := noRedirectClient.Do(authReq)
+	authResp, err := selectFirstAccount(t, noRedirectClient, authReq)
 	if err != nil {
 		t.Fatalf("authorize request: %v", err)
 	}
@@ -344,7 +380,7 @@ func TestOAuth2_ConsentPageShowsUserInfoAndSwitchAccount(t *testing.T) {
 	req, _ := http.NewRequest(http.MethodGet, authURL, nil)
 	req.AddCookie(&http.Cookie{Name: service.SSOSessionCookieName, Value: sid})
 
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := selectFirstAccount(t, http.DefaultClient, req)
 	if err != nil {
 		t.Fatalf("get authorize: %v", err)
 	}
@@ -354,7 +390,7 @@ func TestOAuth2_ConsentPageShowsUserInfoAndSwitchAccount(t *testing.T) {
 	}
 	bodyBytes, _ := io.ReadAll(resp.Body)
 	body := string(bodyBytes)
-	for _, want := range []string{"Alice", "@alice", "alice@bit-labs.cn", "CICD", "/api/v1/oauth/switch-account"} {
+	for _, want := range []string{"Alice", "@alice", "alice@bit-labs.cn", "CICD", "切换账号"} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("consent page missing %q", want)
 		}
@@ -403,7 +439,7 @@ func TestOAuth2_UnauthenticatedRedirectsToSSOSiteAndSwitchAccount(t *testing.T) 
 		t.Fatalf("expected full redirect back to authorize, got %q", redirParam)
 	}
 
-	// SwitchAccount clears session cookie and redirects to sso-site login
+	// SwitchAccount preserves session cookie and redirects to sso-site login
 	sid, err := serverSvc.CreateSSOSession(context.Background(), user.ID, "127.0.0.1", "test-agent")
 	if err != nil {
 		t.Fatalf("create sso session: %v", err)
@@ -418,8 +454,8 @@ func TestOAuth2_UnauthenticatedRedirectsToSSOSiteAndSwitchAccount(t *testing.T) 
 	if swResp.StatusCode != http.StatusFound {
 		t.Fatalf("expected 302 from switch-account, got %d", swResp.StatusCode)
 	}
-	if _, err := serverSvc.GetSSOSession(context.Background(), sid); err == nil {
-		t.Fatal("expected sso session to be deleted on switch-account")
+	if _, err := serverSvc.GetSSOSession(context.Background(), sid); err != nil {
+		t.Fatal("switching must preserve the original account")
 	}
 }
 
@@ -491,25 +527,18 @@ func TestOAuth2_GrantRecord_ConsentRemember_And_Revoke(t *testing.T) {
 		"&redirect_uri=" + url.QueryEscape(callbackURL) + "&scope=openid+profile+offline_access&state=st1"
 	req1, _ := http.NewRequest(http.MethodGet, authURL, nil)
 	req1.AddCookie(&http.Cookie{Name: service.SSOSessionCookieName, Value: sid})
-	resp1, err := noRedirect.Do(req1)
+	resp1, err := selectFirstAccount(t, noRedirect, req1)
 	if err != nil {
 		t.Fatalf("get authorize 1: %v", err)
 	}
-	resp1.Body.Close()
+	consentChoice := readAccountOption(t, resp1, "同意授权并继续")
 	if resp1.StatusCode != http.StatusOK {
 		t.Fatalf("expected 200 consent page on first authorize, got %d", resp1.StatusCode)
 	}
 
 	// 2. Confirm consent -> 302 with code & creates OAuthGrant
-	form := url.Values{
-		"response_type": {"code"},
-		"client_id":     {client.ClientID},
-		"redirect_uri":  {callbackURL},
-		"scope":         {"openid profile offline_access"},
-		"state":         {"st1"},
-		"decision":      {"allow"},
-	}
-	req2, _ := http.NewRequest(http.MethodPost, srv.URL+"/api/v1/oauth/authorize", strings.NewReader(form.Encode()))
+	form := url.Values{"choice": {consentChoice}, "decision": {"allow"}}
+	req2, _ := http.NewRequest(http.MethodPost, authURL, strings.NewReader(form.Encode()))
 	req2.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req2.AddCookie(&http.Cookie{Name: service.SSOSessionCookieName, Value: sid})
 	resp2, err := noRedirect.Do(req2)
@@ -551,7 +580,7 @@ func TestOAuth2_GrantRecord_ConsentRemember_And_Revoke(t *testing.T) {
 	req3, _ := http.NewRequest(http.MethodGet, srv.URL+"/api/v1/oauth/authorize?response_type=code&client_id="+client.ClientID+
 		"&redirect_uri="+url.QueryEscape(callbackURL)+"&scope=openid+profile", nil)
 	req3.AddCookie(&http.Cookie{Name: service.SSOSessionCookieName, Value: sid})
-	resp3, err := noRedirect.Do(req3)
+	resp3, err := selectFirstAccount(t, noRedirect, req3)
 	if err != nil {
 		t.Fatalf("get authorize 2: %v", err)
 	}
@@ -599,7 +628,7 @@ func TestOAuth2_GrantRecord_ConsentRemember_And_Revoke(t *testing.T) {
 	// 8. Authorize again -> consent page should reappear (200)
 	req4, _ := http.NewRequest(http.MethodGet, authURL, nil)
 	req4.AddCookie(&http.Cookie{Name: service.SSOSessionCookieName, Value: sid})
-	resp4, err := noRedirect.Do(req4)
+	resp4, err := selectFirstAccount(t, noRedirect, req4)
 	if err != nil {
 		t.Fatalf("get authorize after revoke: %v", err)
 	}
@@ -678,7 +707,7 @@ func TestOIDCJWKSAndRS256(t *testing.T) {
 	noRedirect := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	req, _ := http.NewRequest(http.MethodGet, srv.URL+"/api/v1/oauth/authorize?response_type=code&client_id="+client.ClientID+"&redirect_uri="+url.QueryEscape(callbackURL)+"&scope=openid+profile&state=s1&nonce=n1", nil)
 	req.AddCookie(&http.Cookie{Name: service.SSOSessionCookieName, Value: sid})
-	resp, err := noRedirect.Do(req)
+	resp, err := selectFirstAccount(t, noRedirect, req)
 	if err != nil {
 		t.Fatalf("authorize: %v", err)
 	}
@@ -745,7 +774,7 @@ func TestOIDCRPInitiatedAndBackchannelLogout(t *testing.T) {
 	noRedirect := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	req, _ := http.NewRequest(http.MethodGet, srv.URL+"/api/v1/oauth/authorize?response_type=code&client_id="+client.ClientID+"&redirect_uri="+url.QueryEscape(callbackURL)+"&scope=openid", nil)
 	req.AddCookie(&http.Cookie{Name: service.SSOSessionCookieName, Value: sid})
-	resp, err := noRedirect.Do(req)
+	resp, err := selectFirstAccount(t, noRedirect, req)
 	if err != nil {
 		t.Fatalf("authorize: %v", err)
 	}
@@ -812,7 +841,7 @@ func TestOAuthIntrospect(t *testing.T) {
 	noRedirect := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	req, _ := http.NewRequest(http.MethodGet, srv.URL+"/api/v1/oauth/authorize?response_type=code&client_id="+client.ClientID+"&redirect_uri="+url.QueryEscape(callbackURL)+"&scope=openid+profile", nil)
 	req.AddCookie(&http.Cookie{Name: service.SSOSessionCookieName, Value: sid})
-	resp, _ := noRedirect.Do(req)
+	resp, _ := selectFirstAccount(t, noRedirect, req)
 	resp.Body.Close()
 	loc, _ := url.Parse(resp.Header.Get("Location"))
 
@@ -884,15 +913,15 @@ func TestOIDCPromptAndMaxAge(t *testing.T) {
 		t.Fatalf("expected login_required, got %s", resp.Header.Get("Location"))
 	}
 
-	// 2. prompt=none with session but SkipConsent=false -> consent_required
+	// 2. prompt=none with session but SkipConsent=false -> account_selection_required
 	sid, _ := serverSvc.CreateSSOSession(context.Background(), user.ID, "127.0.0.1", "test")
 	req2, _ := http.NewRequest(http.MethodGet, srv.URL+"/api/v1/oauth/authorize?response_type=code&client_id="+client.ClientID+"&redirect_uri="+url.QueryEscape(callbackURL)+"&scope=openid&prompt=none", nil)
 	req2.AddCookie(&http.Cookie{Name: service.SSOSessionCookieName, Value: sid})
 	resp2, _ := noRedirect.Do(req2)
 	resp2.Body.Close()
 	loc2, _ := url.Parse(resp2.Header.Get("Location"))
-	if loc2.Query().Get("error") != "consent_required" {
-		t.Fatalf("expected consent_required, got %s", resp2.Header.Get("Location"))
+	if loc2.Query().Get("error") != "account_selection_required" {
+		t.Fatalf("expected account_selection_required, got %s", resp2.Header.Get("Location"))
 	}
 
 	// 3. prompt=login with login_hint -> redirects to /login with login_hint
@@ -931,7 +960,7 @@ func TestRefreshTokenReuseDetection(t *testing.T) {
 	noRedirect := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	req, _ := http.NewRequest(http.MethodGet, srv.URL+"/api/v1/oauth/authorize?response_type=code&client_id="+client.ClientID+"&redirect_uri="+url.QueryEscape(callbackURL)+"&scope=openid+offline_access", nil)
 	req.AddCookie(&http.Cookie{Name: service.SSOSessionCookieName, Value: sid})
-	resp, _ := noRedirect.Do(req)
+	resp, _ := selectFirstAccount(t, noRedirect, req)
 	resp.Body.Close()
 	loc, _ := url.Parse(resp.Header.Get("Location"))
 

@@ -260,6 +260,9 @@ func registerUserAndRBACRoutes(app foundation.Application, gv1 *gin.RouterGroup,
 			r.Post("/users/me/mfa", router.AccessAuthenticated, userHandle.BeginMFA).Name("开始开启双因素认证").WithoutOperateLog().Build()
 			r.Post("/users/me/mfa/confirm", router.AccessAuthenticated, userHandle.ConfirmMFA).Name("确认开启双因素认证").Build()
 			r.Post("/users/me/mfa/disable", router.AccessAuthenticated, userHandle.DisableMFA).Name("关闭双因素认证").Build()
+			r.Get("/users/login/accounts", router.AccessPublic, userHandle.LoginAccounts).Name("选择登录账号").WithoutOperateLog().Build()
+			r.Use(middleware.RateLimiter(time.Second, 2)).Post("/users/login/account", router.AccessPublic, userHandle.LoginWithAccount).Name("使用已登录账号").WithoutOperateLog().Build()
+			r.Post("/users/me/logout", router.AccessAuthenticated, userHandle.LogoutAccount).Name("退出当前账号").WithoutOperateLog().Build()
 			r.Post("/users/logout", router.AccessPublic, userHandle.Logout).Name("退出登录").WithoutOperateLog().Build()
 
 			r.Use(middleware.RateLimiter(time.Second*1, 2)).

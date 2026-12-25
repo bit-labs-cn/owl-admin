@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"bit-labs.cn/owl-admin/app/model"
+	"bit-labs.cn/owl-admin/app/tenant"
 	"bit-labs.cn/owl/contract"
 	"bit-labs.cn/owl/provider/db"
 	"gorm.io/gorm"
@@ -38,7 +39,7 @@ func NewOAuthGrantRepository(tx *gorm.DB) OAuthGrantRepositoryInterface {
 
 func (r *OAuthGrantRepository) WithContext(ctx context.Context) OAuthGrantRepositoryInterface {
 	return &OAuthGrantRepository{
-		db:             r.db.WithContext(ctx),
+		db:             oauthDB(r.db, ctx),
 		ctx:            ctx,
 		BaseRepository: db.NewBaseRepository[model.OAuthGrant](r.db.WithContext(ctx)),
 	}
@@ -64,6 +65,12 @@ func (r *OAuthGrantRepository) FindActiveByUserAndClient(userID uint, clientID s
 }
 
 func (r *OAuthGrantRepository) Save(grant *model.OAuthGrant) error {
+	if id, ok := tenant.ID(r.ctx); ok {
+		if grant.TenantID != "" && grant.TenantID != id {
+			return gorm.ErrRecordNotFound
+		}
+		grant.TenantID = id
+	}
 	return r.db.Save(grant).Error
 }
 

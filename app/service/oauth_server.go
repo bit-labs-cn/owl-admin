@@ -18,6 +18,7 @@ import (
 	"bit-labs.cn/owl-admin/app/model"
 	"bit-labs.cn/owl-admin/app/provider/jwt"
 	"bit-labs.cn/owl-admin/app/repository"
+	"bit-labs.cn/owl-admin/app/tenant"
 	jwtlib "github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
 )
@@ -324,9 +325,14 @@ func (s *OAuthServerService) IssueAuthorizationCodeWithSession(ctx context.Conte
 	if err != nil {
 		return "", err
 	}
+	ctx = tenant.WithID(ctx, v.Client.TenantID)
 	var grantID uint
 	if s.grantSvc != nil {
-		if grant, gErr := s.grantSvc.RecordAuthorization(ctx, userID, v.Client.ClientID, v.GrantedScope, "authorization_code", ip, ua); gErr == nil && grant != nil {
+		grant, gErr := s.grantSvc.RecordAuthorization(ctx, userID, v.Client.ClientID, v.GrantedScope, "authorization_code", ip, ua)
+		if gErr != nil {
+			return "", gErr
+		}
+		if grant != nil {
 			grantID = grant.ID
 		}
 	}
@@ -367,6 +373,7 @@ func (s *OAuthServerService) ExchangeToken(ctx context.Context, issuer string, r
 		}
 	}
 
+	ctx = tenant.WithID(ctx, client.TenantID)
 	switch strings.TrimSpace(req.GrantType) {
 	case "authorization_code":
 		return s.handleAuthCodeGrant(ctx, issuer, client, req)
@@ -581,13 +588,14 @@ func (s *OAuthServerService) IntrospectToken(ctx context.Context, clientID, clie
 		return nil, newOAuthErr(http.StatusUnauthorized, "invalid_client", "invalid client credentials")
 	}
 
+	ctx = tenant.WithID(ctx, client.TenantID)
 	token := strings.TrimSpace(rawToken)
 	if token == "" {
 		return &IntrospectResponse{Active: false}, nil
 	}
 
 	if hint == "" || hint == "access_token" {
-		if claims, err := s.ParseAccessToken(ctx, token); err == nil {
+		if claims, err := s.ParseAccessToken(ctx, token); err == nil && claims.ClientID == client.ClientID {
 			resp := &IntrospectResponse{
 				Active:    true,
 				Scope:     claims.Scope,
@@ -611,7 +619,7 @@ func (s *OAuthServerService) IntrospectToken(ctx context.Context, clientID, clie
 	}
 
 	if hint == "" || hint == "refresh_token" {
-		if rtData, err := s.store.GetRefreshToken(ctx, hashSecretSHA256(token)); err == nil && rtData != nil {
+		if rtData, err := s.store.GetRefreshToken(ctx, hashSecretSHA256(token)); err == nil && rtData != nil && rtData.ClientID == client.ClientID {
 			if rtData.GrantID == 0 || s.grantSvc == nil || s.grantSvc.IsGrantActive(ctx, rtData.GrantID) {
 				return &IntrospectResponse{
 					Active:    true,
@@ -634,6 +642,11 @@ func (s *OAuthServerService) UserInfo(ctx context.Context, claims *OAuthAccessCl
 	if err != nil {
 		return nil, errors.New("invalid subject")
 	}
+	client, err := s.clientRepo.WithContext(ctx).FindByClientID(claims.ClientID)
+	if err != nil {
+		return nil, err
+	}
+	ctx = tenant.WithID(ctx, client.TenantID)
 	user, err := s.userRepo.WithContext(ctx).FindById(uint(uid))
 	if err != nil {
 		return nil, err
@@ -677,10 +690,13 @@ func (s *OAuthServerService) RevokeToken(ctx context.Context, clientID, clientSe
 	}
 
 	if hint == "" || hint == "refresh_token" {
-		_ = s.store.DeleteRefreshToken(ctx, hashSecretSHA256(strings.TrimSpace(rawToken)))
+		hash := hashSecretSHA256(strings.TrimSpace(rawToken))
+		if rt, err := s.store.GetRefreshToken(ctx, hash); err == nil && rt != nil && rt.ClientID == client.ClientID {
+			_ = s.store.DeleteRefreshToken(ctx, hash)
+		}
 	}
 	if hint == "" || hint == "access_token" {
-		if claims, err := s.ParseAccessToken(ctx, strings.TrimSpace(rawToken)); err == nil && claims.ID != "" && claims.ExpiresAt != nil {
+		if claims, err := s.ParseAccessToken(ctx, strings.TrimSpace(rawToken)); err == nil && claims.ClientID == client.ClientID && claims.ID != "" && claims.ExpiresAt != nil {
 			_ = s.store.RevokeJTI(ctx, claims.ID, time.Until(claims.ExpiresAt.Time))
 		}
 	}
@@ -702,7 +718,9 @@ func (s *OAuthServerService) CreateSSOSessionWithTTL(ctx context.Context, userID
 		return "", err
 	}
 	now := time.Now()
+	tid, _ := tenant.ID(ctx)
 	err = s.store.SaveSSOSession(ctx, &SSOSessionData{
+		TenantID:  tid,
 		SessionID: sid,
 		UserID:    userID,
 		IP:        ip,

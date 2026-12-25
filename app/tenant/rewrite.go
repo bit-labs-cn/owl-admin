@@ -72,6 +72,7 @@ func (r *Rewriter) rewriteSQL(ctx context.Context, sql string, args []any) (stri
 	id, _ := ID(ctx)
 	rw := rewrite{
 		registry:      r,
+		oauthLookup:   ctx != nil && ctx.Value(oauthLookupKey{}) == true,
 		parameter:     int32(len(args) + 1),
 		tenantID:      id,
 		platformAdmin: IsPlatformAdmin(ctx),
@@ -91,7 +92,15 @@ func (r *Rewriter) rewriteSQL(ctx context.Context, sql string, args []any) (stri
 	return sql, args, target, nil
 }
 
+type oauthLookupKey struct{}
+
+// WithOAuthClientLookup 供协议端点根据全局唯一的 client_id 解析所属租户。
+func WithOAuthClientLookup(ctx context.Context) context.Context {
+	return context.WithValue(ctx, oauthLookupKey{}, true)
+}
+
 type rewrite struct {
+	oauthLookup   bool
 	registry      *Rewriter
 	parameter     int32
 	tenantID      string
@@ -352,6 +361,9 @@ func (rw *rewrite) source(node *pg.Node, ctes map[string]bool) ([]*pg.Node, erro
 			return []*pg.Node{filter}, nil
 		}
 		if !owned {
+			return nil, nil
+		}
+		if rw.oauthLookup && rw.tenantID == "" && ref.Relname == "admin_oauth_client" {
 			return nil, nil
 		}
 		if rw.globalUser && rw.tenantID == "" && rw.registry.globalReadableTables[ref.Relname] {
