@@ -13,6 +13,7 @@ import (
 
 	"bit-labs.cn/owl-admin/app/event"
 	"bit-labs.cn/owl-admin/app/model"
+	"bit-labs.cn/owl-admin/app/tenant"
 	errContract "bit-labs.cn/owl/contract/errors"
 	contractEvent "bit-labs.cn/owl/contract/event"
 	"bit-labs.cn/owl/utils"
@@ -41,6 +42,7 @@ type MFAConfirmResult struct {
 }
 
 type mfaTicket struct {
+	TenantID   string `json:"tenantId,omitempty"`
 	UserID     uint   `json:"userId"`
 	RememberMe bool   `json:"rememberMe"`
 	IP         string `json:"ip"`
@@ -92,6 +94,12 @@ func (i *UserService) VerifyMFA(ctx context.Context, req *VerifyMFAReq) (*LoginR
 	var ticket mfaTicket
 	if err = json.Unmarshal([]byte(raw), &ticket); err != nil {
 		return nil, err
+	}
+	if tid, ok := tenant.ID(ctx); ok && tid != ticket.TenantID {
+		return nil, ErrLogin
+	}
+	if ticket.TenantID != "" {
+		ctx = tenant.WithID(ctx, ticket.TenantID)
 	}
 	user, err := i.userRepo.WithContext(ctx).FindById(ticket.UserID)
 	if err != nil {
@@ -211,7 +219,8 @@ func (i *UserService) issueMFATicket(ctx context.Context, user *model.User, reme
 		return "", err
 	}
 	ticket := hex.EncodeToString(buf)
-	payload := mfaTicket{UserID: user.ID, RememberMe: remember, DeviceID: deviceID}
+	tid, _ := tenant.ID(ctx)
+	payload := mfaTicket{TenantID: tid, UserID: user.ID, RememberMe: remember, DeviceID: deviceID}
 	if loginCtx != nil {
 		payload.IP = loginCtx.IP
 		payload.UserAgent = loginCtx.UserAgent
