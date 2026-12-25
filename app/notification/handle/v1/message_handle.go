@@ -1,8 +1,10 @@
 package v1
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
+	"strconv"
 	"time"
 
 	"bit-labs.cn/owl-admin/app/notification/service"
@@ -105,18 +107,27 @@ func (h *MessageHandle) Read(ctx *gin.Context) {
 	}
 
 	var req struct {
-		IDs []any `json:"ids"`
+		IDs []json.Number `json:"ids"`
 	}
 	if err := ctx.ShouldBindJSON(&req); err != nil {
 		router.Fail(ctx, err)
 		return
 	}
+	if len(req.IDs) == 0 {
+		router.Fail(ctx, service.Invalid("请先选择消息"))
+		return
+	}
+
 	recipientIDs := make([]uint, 0, len(req.IDs))
 	for _, id := range req.IDs {
-		if u := cast.ToUint(id); u > 0 {
-			recipientIDs = append(recipientIDs, u)
+		value, err := strconv.ParseUint(id.String(), 10, strconv.IntSize)
+		if err != nil || value == 0 {
+			router.Fail(ctx, service.Invalid("所选消息无效"))
+			return
 		}
+		recipientIDs = append(recipientIDs, uint(value))
 	}
+
 	if err := h.svc.MarkRead(ctx.Request.Context(), uid, recipientIDs); err != nil {
 		router.Fail(ctx, err)
 		return

@@ -2,7 +2,7 @@
 import { computed, h, ref } from "vue";
 import { message } from "@bit-labs.cn/owl-ui/utils/message";
 import { useRenderIcon } from "@bit-labs.cn/owl-ui/components/ReIcon/src/hooks";
-import { labelOf } from "../../labels";
+import { channelOptions, labelOf } from "../../labels";
 import { KindTodo } from "../../constants";
 import { NOTIFY_PERMS } from "../../../../permissions";
 import { dialogService } from "@bit-labs.cn/owl-ui/components/ReDialog";
