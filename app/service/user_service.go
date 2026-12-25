@@ -13,6 +13,7 @@ import (
 	"github.com/redis/go-redis/v9"
 	"github.com/spf13/cast"
 
+	"bit-labs.cn/owl-admin/app/datascope"
 	"bit-labs.cn/owl-admin/app/event"
 	"bit-labs.cn/owl-admin/app/model"
 	"bit-labs.cn/owl-admin/app/provider/jwt"
@@ -781,7 +782,7 @@ func (i *UserService) CreateUser(ctx context.Context, req *CreateUserReq) error 
 	defer l.Unlock()
 
 	// 归属部门必须可见；受限用户不能建无部门的用户，否则自己看不到。
-	if err := i.ensureDeptVisible(ctx, req.DeptID, true); err != nil {
+	if err := i.ensureDeptVisible(ctx, req.DeptID); err != nil {
 		return err
 	}
 
@@ -797,7 +798,7 @@ func (i *UserService) CreateUser(ctx context.Context, req *CreateUserReq) error 
 	}
 	user.SetPassword(req.Password)
 
-	if req.DeptID != "" {
+	if strings.TrimSpace(req.DeptID) != "" && strings.TrimSpace(req.DeptID) != "0" {
 		user.Depts = db.GetModelsByIDs[model.Dept]([]string{req.DeptID})
 	}
 
@@ -1268,7 +1269,7 @@ func (i *UserService) UpdateUser(ctx context.Context, req *UpdateUserReq) error 
 	}
 	defer l.Unlock()
 
-	if err := i.ensureDeptVisible(ctx, req.DeptID, true); err != nil {
+	if err := i.ensureDeptVisible(ctx, req.DeptID); err != nil {
 		return err
 	}
 
@@ -1298,7 +1299,7 @@ func (i *UserService) UpdateUser(ctx context.Context, req *UpdateUserReq) error 
 		user.Status = model.UserStatusEnabled
 	}
 
-	if req.DeptID != "" {
+	if strings.TrimSpace(req.DeptID) != "" && strings.TrimSpace(req.DeptID) != "0" {
 		user.Depts = db.GetModelsByIDs[model.Dept]([]string{req.DeptID})
 	} else {
 		user.Depts = []model.Dept{}
@@ -1409,11 +1410,12 @@ func visibleUserError(err error) error {
 
 // ensureDeptVisible 校验用户填写的归属部门存在且对当前用户可见。
 // 数据范围由插件过滤，这里只是一次普通的业务存在性查询。
-// deptID 为空时：requireDept=true 则拒绝，避免建出范围内看不到的用户。
-func (i *UserService) ensureDeptVisible(ctx context.Context, deptID string, requireDept bool) error {
+// 只有明确拥有全部数据范围的用户可以不指定部门。
+func (i *UserService) ensureDeptVisible(ctx context.Context, deptID string) error {
 	trimmed := strings.TrimSpace(deptID)
 	if trimmed == "" || trimmed == "0" {
-		if requireDept {
+		scope, ok := datascope.ScopeFromContext(ctx)
+		if !ok || !scope.Unrestricted {
 			return DataScopeDenied()
 		}
 		return nil
