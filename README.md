@@ -2,6 +2,10 @@
 
 基于 Go + Gin 的后台管理服务（RBAC 权限体系），采用 `bit-labs.cn/owl` 应用框架组织子应用、依赖注入与配置管理。提供用户/角色/菜单/接口权限、组织架构、字典、地区、日志、文件上传、APP 升级检查与第三方 OAuth 登录等能力。
 
+## 自动化回归测试
+
+通过 Owl Launcher 启动后台管理前后端后，在仓库根目录运行 `npm --prefix tests/regression run api` 检查接口，或运行 `npm --prefix tests/regression test` 先验收接口再录制浏览器操作。首次安装、人工验证和报告说明见 [回归测试 README](tests/regression/README.md)。
+
 收件箱按项已读接口只接受非空的有效消息标识列表。全部已读请使用单独的 `read-all` 接口。
 
 ## 目录结构

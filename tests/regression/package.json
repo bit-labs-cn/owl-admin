@@ -1,0 +1,14 @@
+{
+  "name": "owl-admin-regression",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "api": "node run.mjs api",
+    "test": "node run.mjs all",
+    "mfa": "node run.mjs mfa",
+    "github": "node run.mjs github"
+  },
+  "devDependencies": {
+    "playwright": "1.66.1"
+  }
+}
