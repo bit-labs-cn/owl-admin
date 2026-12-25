@@ -753,6 +753,7 @@ func registerTenantAndOAuthAdminRoutes(app foundation.Application, gv1 *gin.Rout
 				Icon:          "ri:key-2-line",
 			})
 			r.Get("/oauth-grants", router.AccessAuthorized, oauthGrantHandle.Retrieve).Name("授权记录列表").WithoutOperateLog().Build()
+			r.Delete("/oauth-grants/revoked", router.AccessAuthorized, oauthGrantHandle.ClearRevoked).Name("清除失效授权记录").Build()
 			r.Post("/oauth-grants/:id/revoke", router.AccessAuthorized, oauthGrantHandle.Revoke).Name("撤销OAuth授权").Build()
 			oauthGrantMenu = r.GetMenu()
 		}

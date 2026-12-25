@@ -61,6 +61,16 @@ func (h *OAuthGrantHandle) Retrieve(c *gin.Context) {
 	})
 }
 
+// ClearRevoked 物理清除已撤销授权，返回实际删除条数。
+func (h *OAuthGrantHandle) ClearRevoked(c *gin.Context) {
+	count, err := h.grantSvc.ClearRevoked(c.Request.Context(), c.Query("keyword"), c.Query("client_id"))
+	if err != nil {
+		router.Fail(c, err)
+		return
+	}
+	router.Success(c, gin.H{"deleted": count})
+}
+
 type revokeGrantReq struct {
 	Reason string `json:"reason"`
 }

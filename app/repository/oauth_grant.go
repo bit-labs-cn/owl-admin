@@ -11,6 +11,7 @@ import (
 )
 
 type OAuthGrantRepositoryInterface interface {
+	DeleteRevoked(filter func(*gorm.DB)) (int64, error)
 	FindByID(id uint) (*model.OAuthGrant, error)
 	FindActiveByUserAndClient(userID uint, clientID string) (*model.OAuthGrant, error)
 	Save(grant *model.OAuthGrant) error
@@ -133,4 +134,15 @@ func (r *OAuthGrantRepository) CountActiveByClientIDs(clientIDs []string) (map[s
 		res[item.ClientID] = item.Total
 	}
 	return res, nil
+}
+
+// DeleteRevoked 物理删除可见的已撤销记录，删除时再次约束授权状态。
+func (r *OAuthGrantRepository) DeleteRevoked(filter func(*gorm.DB)) (int64, error) {
+	if _, ok := tenant.ID(r.ctx); !ok {
+		return 0, tenant.ErrMissingID
+	}
+	query := r.db.Unscoped().Where("status = ? AND deleted_at IS NULL", model.OAuthGrantStatusRevoked)
+	filter(query)
+	result := query.Delete(&model.OAuthGrant{})
+	return result.RowsAffected, result.Error
 }

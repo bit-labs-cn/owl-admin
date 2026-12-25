@@ -158,6 +158,28 @@ func (s *OAuthGrantService) Retrieve(ctx context.Context, q *OAuthGrantQuery) (i
 		q.PageSize = 20
 	}
 
+	filter, err := s.grantFilter(ctx, q)
+	if err != nil {
+		return 0, nil, err
+	}
+	count, list, err := s.grantRepo.WithContext(ctx).Retrieve(q.Page, q.PageSize, filter)
+	if err != nil {
+		return 0, nil, err
+	}
+	return count, s.enrichGrants(ctx, list), nil
+}
+
+// ClearRevoked 清除当前租户和数据范围内符合筛选条件的已撤销记录。
+func (s *OAuthGrantService) ClearRevoked(ctx context.Context, keyword, clientID string) (int64, error) {
+	filter, err := s.grantFilter(ctx, &OAuthGrantQuery{Keyword: keyword, ClientID: clientID})
+	if err != nil {
+		return 0, err
+	}
+	return s.grantRepo.WithContext(ctx).DeleteRevoked(filter)
+}
+
+// 列表和清除共用筛选条件，关键词查询失败时不执行删除。
+func (s *OAuthGrantService) grantFilter(ctx context.Context, q *OAuthGrantQuery) (func(*gorm.DB), error) {
 	var matchedUserIDs []uint
 	var matchedClientIDs []string
 	keyword := strings.TrimSpace(q.Keyword)
@@ -165,24 +187,28 @@ func (s *OAuthGrantService) Retrieve(ctx context.Context, q *OAuthGrantQuery) (i
 		like := "%" + keyword + "%"
 		if _, users, err := s.userRepo.WithContext(ctx).Retrieve(0, 0, func(db *gorm.DB) {
 			db.Where("username LIKE ? OR nickname LIKE ? OR email LIKE ?", like, like, like)
-		}); err == nil {
+		}); err != nil {
+			return nil, err
+		} else {
 			for _, u := range users {
 				matchedUserIDs = append(matchedUserIDs, u.ID)
 			}
 		}
 		if _, clients, err := s.clientRepo.WithContext(ctx).Retrieve(0, 0, func(db *gorm.DB) {
 			db.Where("name LIKE ? OR client_id LIKE ?", like, like)
-		}); err == nil {
+		}); err != nil {
+			return nil, err
+		} else {
 			for _, c := range clients {
 				matchedClientIDs = append(matchedClientIDs, c.ClientID)
 			}
 		}
 		if len(matchedUserIDs) == 0 && len(matchedClientIDs) == 0 {
-			return 0, []OAuthGrantVO{}, nil
+			return func(db *gorm.DB) { db.Where("1 = 0") }, nil
 		}
 	}
 
-	count, list, err := s.grantRepo.WithContext(ctx).Retrieve(q.Page, q.PageSize, func(db *gorm.DB) {
+	return func(db *gorm.DB) {
 		if cid := strings.TrimSpace(q.ClientID); cid != "" {
 			db.Where("client_id = ?", cid)
 		}
@@ -195,18 +221,14 @@ func (s *OAuthGrantService) Retrieve(ctx context.Context, q *OAuthGrantQuery) (i
 		if keyword != "" {
 			switch {
 			case len(matchedUserIDs) > 0 && len(matchedClientIDs) > 0:
-				db.Where("user_id IN ? OR client_id IN ?", matchedUserIDs, matchedClientIDs)
+				db.Where("(user_id IN ? OR client_id IN ?)", matchedUserIDs, matchedClientIDs)
 			case len(matchedUserIDs) > 0:
 				db.Where("user_id IN ?", matchedUserIDs)
 			default:
 				db.Where("client_id IN ?", matchedClientIDs)
 			}
 		}
-	})
-	if err != nil {
-		return 0, nil, err
-	}
-	return count, s.enrichGrants(ctx, list), nil
+	}, nil
 }
 
 // ListMyAuthorizations 返回当前用户所有有效授权记录。
