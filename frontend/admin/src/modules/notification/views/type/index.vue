@@ -1,11 +1,6 @@
 <script setup lang="ts">
 import { h, ref } from "vue";
-import { message } from "@bit-labs.cn/owl-ui/utils/message";
-import { dialogService } from "@bit-labs.cn/owl-ui/components/ReDialog";
-import { PureTableBar } from "@bit-labs.cn/owl-ui/components/RePureTableBar";
-import { useRenderIcon } from "@bit-labs.cn/owl-ui/components/ReIcon/src/hooks";
-import Refresh from "@iconify-icons/ep/refresh";
-import Plus from "@iconify-icons/ep/plus";
+import { message, useDialog, useRenderIcon } from "@bit-labs.cn/owl-ui/ui";
 import { typeAPI } from "../../api/notify";
 import { confirmAction } from "../../confirm";
 import { parseJson, tableHeaderStyle } from "../../format";
@@ -16,12 +11,22 @@ import { createTypeColumns } from "./columns";
 import { emptyTypeForm, type TypeFormData, type TypeRow } from "./types";
 import { useTypeList } from "./useTypeList";
 
+const dialogService = useDialog();
+
 defineOptions({ name: "NotifyType" });
 
 const formRef = ref();
 const typeFormRef = ref();
-const { form, loading, dataList, pagination, onSearch, resetForm, handleSizeChange, handleCurrentChange } =
-  useTypeList();
+const {
+  form,
+  loading,
+  dataList,
+  pagination,
+  onSearch,
+  resetForm,
+  handleSizeChange,
+  handleCurrentChange
+} = useTypeList();
 const columns = createTypeColumns();
 
 function toForm(row?: TypeRow): TypeFormData {
@@ -47,14 +52,17 @@ function openDialog(title = "新增", row?: TypeRow) {
     closeOnPressEscape: false,
     alignCenter: true,
     props: { formInline: toForm(row) },
-    contentRenderer: ({ options }) => h(TypeForm, { ref: typeFormRef, formInline: options.props.formInline }),
+    contentRenderer: ({ options }) =>
+      h(TypeForm, { ref: typeFormRef, formInline: options.props.formInline }),
     beforeSure: done => {
       const FormRef = typeFormRef.value.getRef();
-      FormRef.validate((valid: boolean) => {
+      return FormRef.validate((valid: boolean) => {
         if (!valid) return;
         const curData = typeFormRef.value.getFormData();
-        const request = curData.id ? typeAPI.update(curData.id, curData) : typeAPI.create(curData);
-        request.then(() => {
+        const request = curData.id
+          ? typeAPI.update(curData.id, curData)
+          : typeAPI.create(curData);
+        return request.then(() => {
           message(`${title}成功`, { type: "success" });
           done();
           onSearch();
@@ -65,7 +73,8 @@ function openDialog(title = "新增", row?: TypeRow) {
 }
 
 async function handleDelete(row: TypeRow) {
-  if (!(await confirmAction(`确认删除「${row.name}」吗？`, "删除消息类型"))) return;
+  if (!(await confirmAction(`确认删除「${row.name}」吗？`, "删除消息类型")))
+    return;
   await typeAPI.remove(row.id);
   message("已删除", { type: "success" });
   onSearch();
@@ -73,40 +82,64 @@ async function handleDelete(row: TypeRow) {
 </script>
 
 <template>
-  <div class="main">
-    <el-form
-      ref="formRef"
-      :inline="true"
-      :model="form"
-      class="search-form bg-bg_color w-[99/100] pl-8 pt-[12px] overflow-auto"
-    >
-      <el-form-item label="名称：" prop="name">
-        <el-input v-model="form.name" clearable class="!w-[200px]" />
-      </el-form-item>
-      <el-form-item label="状态：" prop="status">
-        <el-select v-model="form.status" clearable placeholder="全部" class="!w-[140px]">
-          <el-option v-for="item in typeStatusOptions" :key="item.value" :label="item.label" :value="item.value" />
-        </el-select>
-      </el-form-item>
-      <el-form-item>
-        <el-button type="primary" :icon="useRenderIcon('ri:search-line')" :loading="loading" @click="onSearch">
-          搜索
-        </el-button>
-        <el-button :icon="useRenderIcon(Refresh)" @click="resetForm(formRef)">重置</el-button>
-      </el-form-item>
-    </el-form>
-    <PureTableBar title="消息类型" :columns="columns" @refresh="onSearch">
+  <div class="owl-list-page">
+    <OwlTableBar title="消息类型" :loading="loading" :total="pagination.total" :columns="columns" @refresh="onSearch">
+      <template #filters>
+        <OwlSearchBar
+          @submit.prevent="onSearch"
+          ref="formRef"
+          :inline="true"
+          :model="form"
+          class="search-form"
+        >
+          <el-form-item prop="name">
+            <el-input
+              aria-label="名称"
+              placeholder="搜索名称"
+              :prefix-icon="useRenderIcon('ri:search-line')"
+              v-model="form.name"
+              clearable
+              class="!w-[180px]"
+            />
+          </el-form-item>
+          <el-form-item prop="status">
+            <el-select
+              aria-label="状态"
+              placeholder="全部状态"
+              v-model="form.status"
+              clearable
+              class="!w-[138px]"
+            >
+              <el-option
+                v-for="item in typeStatusOptions"
+                :key="item.value"
+                :label="item.label"
+                :value="item.value"
+              />
+            </el-select>
+          </el-form-item>
+          <el-form-item>
+            <OwlButton intent="search" type="primary" plain :loading="loading" native-type="submit">
+              搜索
+            </OwlButton>
+            <OwlButton intent="reset" plain @click="resetForm(formRef)">重置</OwlButton>
+          </el-form-item>
+        </OwlSearchBar>
+      </template>
       <template #buttons>
         <Perms :value="NOTIFY_PERMS.type.create">
-          <el-button type="primary" :icon="useRenderIcon(Plus)" @click="openDialog('新增')">新增类型</el-button>
+          <OwlButton
+            intent="add"
+            type="primary"
+            @click="openDialog('新增')"
+            >新增类型</OwlButton
+          >
         </Perms>
       </template>
       <template #default="{ size, dynamicColumns }">
-        <pure-table
-          border
-          adaptive
-          :adaptiveConfig="{ offsetBottom: 108 }"
-          align-whole="center"
+        <OwlTable
+          height="100%"
+          align-whole="left"
           row-key="id"
           showOverflowTooltip
           :loading="loading"
@@ -114,28 +147,27 @@ async function handleDelete(row: TypeRow) {
           :data="dataList"
           :columns="dynamicColumns"
           :pagination="{ ...pagination, size }"
-          :header-cell-style="tableHeaderStyle"
           @page-size-change="handleSizeChange"
           @page-current-change="handleCurrentChange"
         >
           <template #operation="{ row }">
             <Perms :value="NOTIFY_PERMS.type.update">
-              <el-button link type="primary" :size="size" @click="openDialog('编辑', row)">编辑</el-button>
+              <OwlAction
+                action="edit"
+                label="编辑"
+                @click="openDialog('编辑', row)"
+              />
             </Perms>
             <Perms :value="NOTIFY_PERMS.type.delete">
-              <el-button link type="danger" :size="size" @click="handleDelete(row)">删除</el-button>
+              <OwlAction
+                action="delete"
+                label="删除"
+                @click="handleDelete(row)"
+              />
             </Perms>
           </template>
-        </pure-table>
+        </OwlTable>
       </template>
-    </PureTableBar>
+    </OwlTableBar>
   </div>
 </template>
-
-<style lang="scss" scoped>
-.search-form {
-  :deep(.el-form-item) {
-    margin-bottom: 12px;
-  }
-}
-</style>

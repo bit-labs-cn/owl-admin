@@ -1,6 +1,6 @@
 import { onMounted, reactive, ref } from "vue";
 import type { PaginationProps } from "@pureadmin/table";
-import { message } from "@bit-labs.cn/owl-ui/utils/message";
+import { DEFAULT_PAGE_SIZE, message } from "@bit-labs.cn/owl-ui/ui";
 import { scheduleAPI } from "../../api/notify";
 import { applyPageResult, useLatestRequest, usePaginationHandlers } from "../../../../views/latestRequest";
 import type { ScheduleRow } from "./types";
@@ -12,7 +12,7 @@ export function useScheduleList() {
   });
   const dataList = ref<ScheduleRow[]>([]);
   const loading = ref(true);
-  const pagination = reactive<PaginationProps>({ total: 0, pageSize: 10, currentPage: 1, background: true });
+  const pagination = reactive<PaginationProps>({ total: 0, pageSize: DEFAULT_PAGE_SIZE, currentPage: 1, background: true });
 
   const runSearch = useLatestRequest(loading);
   async function onSearch() {

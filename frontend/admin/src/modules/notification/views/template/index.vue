@@ -1,19 +1,20 @@
 <script setup lang="ts">
 import { h, ref } from "vue";
-import { message } from "@bit-labs.cn/owl-ui/utils/message";
-import { dialogService } from "@bit-labs.cn/owl-ui/components/ReDialog";
-import { PureTableBar } from "@bit-labs.cn/owl-ui/components/RePureTableBar";
-import { useRenderIcon } from "@bit-labs.cn/owl-ui/components/ReIcon/src/hooks";
-import Refresh from "@iconify-icons/ep/refresh";
-import Plus from "@iconify-icons/ep/plus";
+import { message, useDialog } from "@bit-labs.cn/owl-ui/ui";
 import { templateAPI } from "../../api/notify";
 import { confirmAction } from "../../confirm";
 import { tableHeaderStyle } from "../../format";
 import { NOTIFY_PERMS } from "../../../../permissions";
 import TemplateForm from "./TemplateForm.vue";
 import { createTemplateColumns } from "./columns";
-import { emptyTemplateForm, type TemplateFormData, type TemplateRow } from "./types";
+import {
+  emptyTemplateForm,
+  type TemplateFormData,
+  type TemplateRow
+} from "./types";
 import { useTemplateList } from "./useTemplateList";
+
+const dialogService = useDialog();
 
 defineOptions({ name: "NotifyTemplate" });
 
@@ -35,7 +36,14 @@ const columns = createTemplateColumns(() => typeOptions.value);
 function toForm(row?: TemplateRow): TemplateFormData {
   const base = emptyTemplateForm();
   if (!row) return base;
-  return { ...base, id: row.id, typeCode: row.typeCode, title: row.title, body: row.body, link: row.link };
+  return {
+    ...base,
+    id: row.id,
+    typeCode: row.typeCode,
+    title: row.title,
+    body: row.body,
+    link: row.link
+  };
 }
 
 function openDialog(title = "新增", row?: TemplateRow) {
@@ -55,7 +63,7 @@ function openDialog(title = "新增", row?: TemplateRow) {
       }),
     beforeSure: done => {
       const FormRef = templateFormRef.value.getRef();
-      FormRef.validate((valid: boolean) => {
+      return FormRef.validate((valid: boolean) => {
         if (!valid) return;
         const curData = templateFormRef.value.getFormData();
         const payload = {
@@ -64,8 +72,10 @@ function openDialog(title = "新增", row?: TemplateRow) {
           body: curData.body,
           link: curData.link
         };
-        const request = curData.id ? templateAPI.update(curData.id, payload) : templateAPI.create(payload);
-        request.then(() => {
+        const request = curData.id
+          ? templateAPI.update(curData.id, payload)
+          : templateAPI.create(payload);
+        return request.then(() => {
           message(`${title}成功`, { type: "success" });
           done();
           onSearch();
@@ -76,8 +86,11 @@ function openDialog(title = "新增", row?: TemplateRow) {
 }
 
 async function handleDelete(row: TemplateRow) {
-  const name = typeOptions.value.find(item => item.code === row.typeCode)?.name || row.typeCode;
-  if (!(await confirmAction(`确认删除「${name}」的模板吗？`, "删除消息模板"))) return;
+  const name =
+    typeOptions.value.find(item => item.code === row.typeCode)?.name ||
+    row.typeCode;
+  if (!(await confirmAction(`确认删除「${name}」的模板吗？`, "删除消息模板")))
+    return;
   await templateAPI.remove(row.id);
   message("已删除", { type: "success" });
   onSearch();
@@ -85,37 +98,54 @@ async function handleDelete(row: TemplateRow) {
 </script>
 
 <template>
-  <div class="main">
-    <el-form
-      ref="formRef"
-      :inline="true"
-      :model="form"
-      class="search-form bg-bg_color w-[99/100] pl-8 pt-[12px] overflow-auto"
-    >
-      <el-form-item label="消息类型：" prop="typeCode">
-        <el-select v-model="form.typeCode" clearable placeholder="全部" class="!w-[180px]">
-          <el-option v-for="item in typeOptions" :key="item.code" :label="item.name" :value="item.code" />
-        </el-select>
-      </el-form-item>
-      <el-form-item>
-        <el-button type="primary" :icon="useRenderIcon('ri:search-line')" :loading="loading" @click="onSearch">
-          搜索
-        </el-button>
-        <el-button :icon="useRenderIcon(Refresh)" @click="resetForm(formRef)">重置</el-button>
-      </el-form-item>
-    </el-form>
-    <PureTableBar title="消息模板" :columns="columns" @refresh="onSearch">
+  <div class="owl-list-page">
+    <OwlTableBar title="消息模板" :loading="loading" :total="pagination.total" :columns="columns" @refresh="onSearch">
+      <template #filters>
+        <OwlSearchBar
+          @submit.prevent="onSearch"
+          ref="formRef"
+          :inline="true"
+          :model="form"
+          class="search-form"
+        >
+          <el-form-item prop="typeCode">
+            <el-select
+              aria-label="消息类型"
+              placeholder="全部消息类型"
+              v-model="form.typeCode"
+              clearable
+              class="!w-[170px]"
+            >
+              <el-option
+                v-for="item in typeOptions"
+                :key="item.code"
+                :label="item.name"
+                :value="item.code"
+              />
+            </el-select>
+          </el-form-item>
+          <el-form-item>
+            <OwlButton intent="search" type="primary" plain :loading="loading" native-type="submit">
+              搜索
+            </OwlButton>
+            <OwlButton intent="reset" plain @click="resetForm(formRef)">重置</OwlButton>
+          </el-form-item>
+        </OwlSearchBar>
+      </template>
       <template #buttons>
         <Perms :value="NOTIFY_PERMS.template.create">
-          <el-button type="primary" :icon="useRenderIcon(Plus)" @click="openDialog('新增')">新增模板</el-button>
+          <OwlButton
+            intent="add"
+            type="primary"
+            @click="openDialog('新增')"
+            >新增模板</OwlButton
+          >
         </Perms>
       </template>
       <template #default="{ size, dynamicColumns }">
-        <pure-table
-          border
-          adaptive
-          :adaptiveConfig="{ offsetBottom: 108 }"
-          align-whole="center"
+        <OwlTable
+          height="100%"
+          align-whole="left"
           row-key="id"
           showOverflowTooltip
           :loading="loading"
@@ -123,28 +153,27 @@ async function handleDelete(row: TemplateRow) {
           :data="dataList"
           :columns="dynamicColumns"
           :pagination="{ ...pagination, size }"
-          :header-cell-style="tableHeaderStyle"
           @page-size-change="handleSizeChange"
           @page-current-change="handleCurrentChange"
         >
           <template #operation="{ row }">
             <Perms :value="NOTIFY_PERMS.template.update">
-              <el-button link type="primary" :size="size" @click="openDialog('编辑', row)">编辑</el-button>
+              <OwlAction
+                action="edit"
+                label="编辑"
+                @click="openDialog('编辑', row)"
+              />
             </Perms>
             <Perms :value="NOTIFY_PERMS.template.delete">
-              <el-button link type="danger" :size="size" @click="handleDelete(row)">删除</el-button>
+              <OwlAction
+                action="delete"
+                label="删除"
+                @click="handleDelete(row)"
+              />
             </Perms>
           </template>
-        </pure-table>
+        </OwlTable>
       </template>
-    </PureTableBar>
+    </OwlTableBar>
   </div>
 </template>
-
-<style lang="scss" scoped>
-.search-form {
-  :deep(.el-form-item) {
-    margin-bottom: 12px;
-  }
-}
-</style>

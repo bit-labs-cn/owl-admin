@@ -1,3 +1,4 @@
+import { DEFAULT_PAGE_SIZE } from "@bit-labs.cn/owl-ui/ui";
 import { onMounted, reactive, ref } from "vue";
 import type { PaginationProps } from "@pureadmin/table";
 import { inboxAPI, typeAPI } from "../../api/notify";
@@ -21,7 +22,7 @@ export function useInboxList() {
     todo: 0,
     message: 0
   });
-  const pagination = reactive<PaginationProps>({ total: 0, pageSize: 10, currentPage: 1, background: true });
+  const pagination = reactive<PaginationProps>({ total: 0, pageSize: DEFAULT_PAGE_SIZE, currentPage: 1, background: true });
 
   async function loadCounts() {
     const res = await inboxAPI.counts();

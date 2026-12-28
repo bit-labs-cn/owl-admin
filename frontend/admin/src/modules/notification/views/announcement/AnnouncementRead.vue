@@ -21,7 +21,7 @@ function recipientName(row: AnnouncementReadRecipient) {
 
 <template>
   <div v-if="view" class="ann-read">
-    <div class="summary">
+    <div class="owl-detail-summary">
       <div class="summary-row">
         <span class="label">受众范围</span>
         <span>{{ labelOf(scopeOptions, view.targetScope) }}</span>
@@ -94,15 +94,6 @@ function recipientName(row: AnnouncementReadRecipient) {
   gap: 12px;
 }
 
-.summary {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 18px;
-  padding: 10px 14px;
-  border-radius: 8px;
-  background: var(--el-fill-color-light);
-  font-size: 13px;
-}
 
 .summary-row {
   display: flex;

@@ -32,7 +32,7 @@ function canRetry(row: DeliveryRow) {
 
 <template>
   <div class="delivery-detail">
-    <div class="summary">
+    <div class="owl-detail-summary">
       <span class="item">记录 {{ summary.total }}</span>
       <span class="item ok">成功 {{ summary.success }}</span>
       <span class="item danger">失败 {{ summary.failed }}</span>
@@ -40,7 +40,7 @@ function canRetry(row: DeliveryRow) {
       <span class="item muted">跳过 {{ summary.skipped }}</span>
     </div>
 
-    <pure-table
+    <OwlTable
       border
       size="small"
       row-key="id"
@@ -56,13 +56,13 @@ function canRetry(row: DeliveryRow) {
       </template>
       <template #operation="{ row }">
         <Perms :value="NOTIFY_PERMS.delivery.retry">
-          <el-button v-if="canRetry(row)" link type="primary" size="small" @click="emit('retry', row)">
+          <OwlButton intent="retry" v-if="canRetry(row)" link type="primary" size="small" @click="emit('retry', row)">
             重试
-          </el-button>
+          </OwlButton>
         </Perms>
         <span v-if="!canRetry(row)" class="muted">{{ labelOf(deliveryStatusOptions, row.status) }}</span>
       </template>
-    </pure-table>
+    </OwlTable>
   </div>
 </template>
 
@@ -73,15 +73,6 @@ function canRetry(row: DeliveryRow) {
   gap: 12px;
 }
 
-.summary {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 16px;
-  padding: 10px 14px;
-  border-radius: 8px;
-  background: var(--el-fill-color-light);
-  font-size: 13px;
-}
 
 .ok {
   color: var(--el-color-success);

@@ -1,3 +1,4 @@
+import { DEFAULT_PAGE_SIZE } from "@bit-labs.cn/owl-ui/ui";
 import { onMounted, reactive, ref } from "vue";
 import type { PaginationProps } from "@pureadmin/table";
 import { messageAPI, typeAPI } from "../../api/notify";
@@ -13,7 +14,7 @@ export function useMessageList() {
   const dataList = ref<MessageRow[]>([]);
   const loading = ref(true);
   const detail = ref<MessageDetail>();
-  const pagination = reactive<PaginationProps>({ total: 0, pageSize: 10, currentPage: 1, background: true });
+  const pagination = reactive<PaginationProps>({ total: 0, pageSize: DEFAULT_PAGE_SIZE, currentPage: 1, background: true });
 
   async function loadTypes() {
     try {

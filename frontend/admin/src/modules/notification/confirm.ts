@@ -1,8 +1,8 @@
-import { ElMessageBox } from "element-plus";
+import { confirmation } from "@bit-labs.cn/owl-ui/ui";
 
 export async function confirmAction(content: string, title: string) {
   try {
-    await ElMessageBox.confirm(content, title, {
+    await confirmation.confirm(content, title, {
       confirmButtonText: "确定",
       cancelButtonText: "取消",
       type: "warning",

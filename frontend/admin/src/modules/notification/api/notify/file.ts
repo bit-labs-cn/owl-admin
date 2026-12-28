@@ -1,4 +1,4 @@
-import { http } from "@bit-labs.cn/owl-ui/utils/http";
+import { http } from "@bit-labs.cn/owl-ui/core";
 
 class FileAPI {
   /** 单文件上传；FormData 必须放在 Axios 的 data 字段，不能直接传给 http.post */

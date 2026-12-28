@@ -18,7 +18,7 @@ function recipientName(row: MessageRecipient) {
 
 <template>
   <div v-if="detail" class="message-detail">
-    <div class="summary">
+    <div class="owl-detail-summary">
       <div class="summary-row">
         <span class="label">接收人</span>
         <span>{{ detail.recipientCount }}</span>
@@ -107,15 +107,6 @@ function recipientName(row: MessageRecipient) {
   gap: 12px;
 }
 
-.summary {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 18px;
-  padding: 10px 14px;
-  border-radius: 8px;
-  background: var(--el-fill-color-light);
-  font-size: 13px;
-}
 
 .summary-row {
   display: flex;

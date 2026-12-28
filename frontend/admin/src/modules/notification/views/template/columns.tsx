@@ -14,6 +14,6 @@ export function createTemplateColumns(typeOptions: () => TypeOption[]): TableCol
     },
     { label: "标题模板", prop: "title", minWidth: 220 },
     { label: "跳转链接模板", prop: "link", minWidth: 200 },
-    { label: "操作", fixed: "right", width: 160, slot: "operation" }
+    { label: "操作", fixed: "right", width: 180, slot: "operation" }
   ];
 }

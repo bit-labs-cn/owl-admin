@@ -1,4 +1,4 @@
-import { http } from "@bit-labs.cn/owl-ui/utils/http";
+import { http } from "@bit-labs.cn/owl-ui/core";
 
 /**
  * 系统用户接口。接收人选择弹窗直接复用系统用户列表，不另开通知专用接口。

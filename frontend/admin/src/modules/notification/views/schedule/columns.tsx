@@ -102,6 +102,6 @@ export function createScheduleColumns(): TableColumnList {
         );
       }
     },
-    { label: "操作", fixed: "right", width: 190, slot: "operation" }
+    { label: "操作", fixed: "right", width: 220, slot: "operation" }
   ];
 }

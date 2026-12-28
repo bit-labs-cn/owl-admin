@@ -1,7 +1,8 @@
 <script setup lang="ts">
+import Bell from "@iconify-icons/ri/notification-3-line";
 import { computed, ref } from "vue";
 import { channelOptions, kindOptions, labelOf, tagOf } from "../../labels";
-import { ChannelEmail, ChannelInApp, ChannelSMS, ChannelDingTalk, ChannelWeCom, KindTodo } from "../../constants";
+import { ChannelEmail, ChannelInApp, ChannelWeCom, KindTodo } from "../../constants";
 import { hasRichContent, richToText } from "../../format";
 import RichContentView from "../../components/RichContentView.vue";
 
@@ -37,8 +38,6 @@ const currentChannel = computed(() =>
   selectedChannels.value.includes(activeChannel.value) ? activeChannel.value : selectedChannels.value[0]
 );
 
-const notConnected = computed(() => currentChannel.value === ChannelSMS || currentChannel.value === ChannelDingTalk);
-
 const kindLabel = computed(() => labelOf(kindOptions, props.kind));
 const kindTag = computed(() => tagOf(kindOptions, props.kind));
 
@@ -48,28 +47,17 @@ const hasContent = computed(() => hasRichContent(props.form.content));
 const contentText = computed(() => richToText(props.form.content));
 const recipientText = computed(() => (props.recipientCount > 0 ? `发给 ${props.recipientCount} 位接收人` : "尚未选择接收人"));
 
-const channelNote = computed(() => {
-  if (notConnected.value) {
-    return `${labelOf(channelOptions, currentChannel.value)}暂未接入发送器，实际发送记录会标记为跳过。`;
-  }
-  if (currentChannel.value === ChannelWeCom) {
-    return "发到企业微信群机器人，整个群共用一条消息。";
-  }
-  if (currentChannel.value === ChannelEmail) {
-    return "站内用户使用账号邮箱；外部人员使用填写的邮箱。";
-  }
-  return "写入收件箱并实时推送到在线浏览器。";
-});
 </script>
 
 <template>
   <div class="preview-body">
-    <div class="channel-tabs">
+    <div v-if="selectedChannels.length > 1" class="channel-tabs">
       <button
         v-for="code in selectedChannels"
         :key="code"
         type="button"
         class="channel-tab"
+        :aria-pressed="code === currentChannel"
         :class="{ 'is-active': code === currentChannel }"
         @click="activeChannel = code"
       >
@@ -82,12 +70,11 @@ const channelNote = computed(() => {
       <button type="button" :class="{ 'is-active': viewMode === 'detail' }" @click="viewMode = 'detail'">详情</button>
     </div>
 
-    <div v-if="notConnected" class="device-note">{{ channelNote }}</div>
 
     <div class="preview-stage">
       <template v-if="currentChannel === ChannelInApp">
         <div v-if="viewMode === 'card'" class="inapp-card">
-          <span class="bell">铃</span>
+          <span class="bell" aria-hidden="true"><IconifyIconOffline :icon="Bell" width="18" /></span>
           <div class="inapp-card-main">
             <div class="inapp-title">{{ titleText }}</div>
             <div class="meta">
@@ -116,7 +103,6 @@ const channelNote = computed(() => {
             :content="form.content"
             :keep-line-break="false"
           />
-          <div v-else class="inapp-body is-empty">正文会在这里实时预览，左侧输入后立即更新。</div>
           <div v-if="form.link" class="inapp-link">查看详情 &rsaquo;</div>
         </div>
       </template>
@@ -140,7 +126,6 @@ const channelNote = computed(() => {
             :content="form.content"
             :keep-line-break="false"
           />
-          <div v-else class="mail-text is-empty">正文会在这里实时预览，左侧输入后立即更新。</div>
           <div v-if="form.link" class="mail-button">前往处理</div>
         </div>
       </div>
@@ -152,25 +137,18 @@ const channelNote = computed(() => {
         </div>
         <div class="wecom-body">
           <div class="wecom-h1">{{ titleText }}</div>
-          <div class="wecom-text">{{ contentText || "正文会在这里实时预览。" }}</div>
+          <div v-if="contentText" class="wecom-text">{{ contentText }}</div>
           <div v-if="form.link" class="wecom-link">点击前往处理</div>
         </div>
       </div>
 
       <div v-else class="sms-bubble">
         <div class="sms-text">{{ titleText }}</div>
-        <div class="sms-text">{{ contentText || "正文会在这里实时预览。" }}</div>
+        <div v-if="contentText" class="sms-text">{{ contentText }}</div>
         <div v-if="form.link" class="sms-link">{{ form.link }}</div>
       </div>
     </div>
 
-    <div class="safety">
-      <span class="safety-icon">!</span>
-      <span>
-        <b>发送前请再核对</b><br />
-        标题、链接和接收范围确认无误后再发送。站内信写入后无法撤回；外部渠道失败可在「发送记录」里重试。
-      </span>
-    </div>
   </div>
 </template>
 
@@ -237,14 +215,6 @@ const channelNote = computed(() => {
   }
 }
 
-.device-note {
-  padding: 6px 10px;
-  border-radius: 6px;
-  background: var(--el-color-warning-light-9);
-  color: var(--el-color-warning-dark-2);
-  font-size: 12px;
-  line-height: 1.5;
-}
 
 .preview-stage {
   display: flex;
@@ -485,30 +455,5 @@ const channelNote = computed(() => {
   color: var(--el-color-primary);
   font-size: 12px;
   word-break: break-all;
-}
-
-.safety {
-  display: flex;
-  gap: 9px;
-  padding: 11px 12px;
-  border: 1px solid var(--el-color-warning-light-7);
-  border-radius: 9px;
-  background: var(--el-color-warning-light-9);
-  color: var(--el-color-warning-dark-2);
-  font-size: 12px;
-  line-height: 1.55;
-}
-
-.safety-icon {
-  display: grid;
-  place-items: center;
-  flex: 0 0 auto;
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
-  background: var(--el-color-warning);
-  color: var(--el-color-white);
-  font-size: 11px;
-  font-weight: 700;
 }
 </style>

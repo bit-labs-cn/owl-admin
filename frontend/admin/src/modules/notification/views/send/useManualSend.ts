@@ -1,5 +1,5 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
-import { message } from "@bit-labs.cn/owl-ui/utils/message";
+import { message } from "@bit-labs.cn/owl-ui/ui";
 import { sendAPI, typeAPI } from "../../api/notify";
 import {
   ChannelDingTalk,

@@ -1,3 +1,4 @@
+import { DEFAULT_PAGE_SIZE } from "@bit-labs.cn/owl-ui/ui";
 import { onMounted, reactive, ref } from "vue";
 import type { PaginationProps } from "@pureadmin/table";
 import { templateAPI, typeAPI } from "../../api/notify";
@@ -9,7 +10,7 @@ export function useTemplateList() {
   const dataList = ref<TemplateRow[]>([]);
   const typeOptions = ref<TypeOption[]>([]);
   const loading = ref(true);
-  const pagination = reactive<PaginationProps>({ total: 0, pageSize: 10, currentPage: 1, background: true });
+  const pagination = reactive<PaginationProps>({ total: 0, pageSize: DEFAULT_PAGE_SIZE, currentPage: 1, background: true });
 
   async function loadTypes() {
     const res = await typeAPI.options();

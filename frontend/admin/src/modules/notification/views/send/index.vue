@@ -1,15 +1,25 @@
 <script setup lang="ts">
+import PreviewIcon from "@iconify-icons/ri/eye-line";
+import TimeIcon from "@iconify-icons/ri/time-line";
+import ChannelIcon from "@iconify-icons/ri/send-plane-line";
+import Article from "@iconify-icons/ri/article-line";
+import Recipients from "@iconify-icons/ri/group-line";
 import { computed, h, ref } from "vue";
-import { message } from "@bit-labs.cn/owl-ui/utils/message";
-import { useRenderIcon } from "@bit-labs.cn/owl-ui/components/ReIcon/src/hooks";
+import { message, useDialog } from "@bit-labs.cn/owl-ui/ui";
 import { channelOptions, labelOf } from "../../labels";
-import { KindTodo } from "../../constants";
+import { ChannelInApp, ChannelSMS, ChannelWeCom, KindTodo } from "../../constants";
 import { NOTIFY_PERMS } from "../../../../permissions";
-import { dialogService } from "@bit-labs.cn/owl-ui/components/ReDialog";
 import RichTextEditor from "../../components/RichTextEditor.vue";
 import PreviewPanel from "./PreviewPanel.vue";
 import RecipientPicker from "./RecipientPicker.vue";
-import { delayPresets, useManualSend, type AudienceMode, type AudienceOption } from "./useManualSend";
+import {
+  delayPresets,
+  useManualSend,
+  type AudienceMode,
+  type AudienceOption
+} from "./useManualSend";
+
+const dialogService = useDialog();
 
 defineOptions({ name: "NotifySend" });
 
@@ -43,18 +53,9 @@ const {
 
 const isTodo = computed(() => kind.value === KindTodo);
 const isScheduled = computed(() => form.sendMode === "scheduled");
-const selectedTypeName = computed(() => typeOptions.value.find(item => item.code === form.typeCode)?.name);
-
-/** 种类和默认渠道都由消息类型决定，这里把结果说清楚。 */
-const typeHint = computed(() => {
-  if (isTodo.value) {
-    return `「${selectedTypeName.value}」是待办类型，需要填写截止时间；右侧渠道按该类型的默认渠道带入，不能取消。`;
-  }
-  if (selectedTypeName.value) {
-    return `「${selectedTypeName.value}」决定右侧的默认渠道（不能取消）；正文以本页填写为准，不套用类型模板。`;
-  }
-  return "不选消息类型时按普通通知发送，渠道全部由本页勾选；正文以本页填写为准。";
-});
+const selectedTypeName = computed(
+  () => typeOptions.value.find(item => item.code === form.typeCode)?.name
+);
 
 const audienceModes: { value: AudienceMode; label: string }[] = [
   { value: "user", label: "指定用户" },
@@ -69,33 +70,22 @@ const totalText = computed(() => estimate.value.total.toLocaleString("zh-CN"));
 
 const lockedChannels = computed(() => new Set(typeChannels.value));
 
-/** 渠道最终用哪几个：类型自带的不可取消，再加上额外勾选的。 */
-const channelSummary = computed(() => {
-  const count = effectiveChannels.value.length;
-  if (count === 0) return "站内信";
-  if (typeChannels.value.length > 0 && effectiveChannels.value.length === typeChannels.value.length) {
-    return `类型默认 ${count} 个`;
-  }
-  return `${count} 个`;
-});
-
-const audienceReady = computed(() => estimate.value.total > 0);
-const contentReady = computed(() => form.title.trim() !== "");
-// 渠道可以只靠类型自带的默认值，没有任何渠道时才把这项算作没完成
-const strategyReady = computed(() => effectiveChannels.value.length > 0);
-/** 三项都齐了才允许发送，这里折成百分比给投递策略卡看。 */
-const readyPercent = computed(() => {
-  const done = [audienceReady.value, contentReady.value, strategyReady.value].filter(Boolean).length;
-  return Math.round((done / 3) * 100);
-});
-
+const includesInbox = computed(() =>
+  !effectiveChannels.value.length || effectiveChannels.value.includes(ChannelInApp)
+);
+const unavailable = computed(() =>
+  channelRows.value
+    .filter(item => effectiveChannels.value.includes(item.value) && !item.connected)
+    .map(item => item.label)
+    .join("、")
+);
 const audienceHintText = computed(() => {
   if (estimateError.value) return estimateError.value;
-  if (estimateLoading.value) return "正在估算接收人数…";
-  if (estimate.value.total > 0) return "多条件已按人合并去重，发送当刻再按组织关系解析";
-  if (form.externals.some(item => !item.email && item.phone)) return "外部人员要填邮箱才会实际投递，只有手机号会被跳过";
-  if (audienceCount() > 0) return "当前条件没有匹配到启用用户，换个条件试试";
-  return "点「选择接收人」筛选并勾选站内用户，外部人员也在同一个弹窗里导入";
+  if (estimateLoading.value) return "";
+  if (form.externals.some(item => !item.email && item.phone))
+    return "未填邮箱的外部人员将被跳过";
+  if (audienceCount() > 0 && !estimate.value.total) return "没有匹配的有效接收人";
+  return "";
 });
 
 interface AudienceChip {
@@ -248,58 +238,60 @@ function openRecipientPicker() {
 </script>
 
 <template>
-  <div class="main send-workbench">
+  <div class="owl-sticky-page">
+    <header class="owl-page-heading">
+      <div class="owl-page-intro">
+        <h2>发送通知</h2>
+      </div>
+    </header>
     <div class="workbench-grid">
       <section class="stack">
         <el-card shadow="never" class="panel">
           <template #header>
             <div class="panel-head">
-              <div class="panel-title"><span class="panel-icon">人</span>接收范围</div>
-              <div class="hint"><span class="status-dot" />人数为实时预估</div>
+              <div class="panel-title">
+                <span class="panel-icon"
+                  ><IconifyIconOffline :icon="Recipients" width="18" /></span
+                >接收范围
+              </div>
+              <span v-if="audienceCount() && !estimateLoading && !estimateError" class="hint" title="按有效账号去重，排除停用账号">
+                站内 {{ estimate.userCount }} · 外部 {{ estimate.externalCount }}
+              </span>
             </div>
           </template>
 
-          <div class="mode-tabs">
-            <button
-              v-for="item in audienceModes"
-              :key="item.value"
-              type="button"
-              class="mode-tab"
-              :class="{ 'is-active': audienceMode === item.value }"
-              @click="audienceMode = item.value"
+          <div class="audience-toolbar">
+            <div class="mode-tabs">
+              <button
+                v-for="item in audienceModes"
+                :key="item.value"
+                type="button"
+                class="mode-tab"
+                :aria-pressed="audienceMode === item.value"
+                :class="{ 'is-active': audienceMode === item.value }"
+                @click="audienceMode = item.value"
+              >
+                {{ item.label }}
+              </button>
+            </div>
+            <OwlButton
+              intent="members"
+              v-if="audienceMode === 'user'"
+              @click="openRecipientPicker"
             >
-              {{ item.label }}
-            </button>
+              选择接收人
+            </OwlButton>
           </div>
-
-          <div class="audience-body">
-            <template v-if="audienceMode === 'user'">
-              <div class="picker-box">
-                <div class="picker-box-head">
-                  <div class="picker-box-title">
-                    <span class="picker-count">{{ form.userIds.length }}</span>
-                    <span class="picker-unit">位站内用户</span>
-                    <span v-if="form.externals.length > 0" class="picker-extra">+ {{ form.externals.length }} 位外部人员</span>
-                  </div>
-                  <div class="picker-box-actions">
-                    <el-button type="primary" plain :icon="useRenderIcon('ri:user-add-line')" @click="openRecipientPicker">
-                      选择接收人
-                    </el-button>
-                  </div>
-                </div>
-                <div v-if="targetChips.length > 0" class="chips picker-chips">
-                  <span v-for="chip in targetChips" :key="chip.key" class="chip">
-                    {{ chip.label }}
-                    <button type="button" :aria-label="`移除 ${chip.label}`" @click="chip.remove()">×</button>
-                  </span>
-                </div>
-                <p v-else class="picker-empty">还没有选择接收人，点「选择接收人」筛选、勾选或导入外部人员。</p>
-              </div>
-              <p class="form-note">已禁用的账号不可选；同一个人被多个条件命中时只发一条。</p>
-            </template>
-
-            <template v-else-if="audienceMode === 'role'">
-              <el-select v-model="form.roleIds" multiple filterable collapse-tags class="w-full" placeholder="选择角色">
+          <div v-if="audienceMode !== 'user'" class="audience-body">
+            <template v-if="audienceMode === 'role'">
+              <el-select
+                v-model="form.roleIds"
+                multiple
+                filterable
+                collapse-tags
+                class="w-full"
+                placeholder="选择角色"
+              >
                 <el-option
                   v-for="item in audience.roles"
                   :key="item.id"
@@ -308,7 +300,6 @@ function openRecipientPicker() {
                   :disabled="item.disabled"
                 />
               </el-select>
-              <p class="form-note">按角色圈人时，只发给角色下处于启用状态的用户。</p>
             </template>
 
             <template v-else-if="audienceMode === 'dept'">
@@ -321,15 +312,28 @@ function openRecipientPicker() {
                 check-strictly
                 collapse-tags
                 collapse-tags-tooltip
-                :props="{ label: 'name', children: 'children', disabled: 'disabled' }"
+                :props="{
+                  label: 'name',
+                  children: 'children',
+                  disabled: 'disabled'
+                }"
                 class="w-full"
                 placeholder="选择部门"
               />
-              <el-checkbox v-model="form.includeDeptChild" class="include-child">同时发送给下级部门</el-checkbox>
+              <el-checkbox v-model="form.includeDeptChild" class="include-child"
+                >同时发送给下级部门</el-checkbox
+              >
             </template>
 
             <template v-else-if="audienceMode === 'group'">
-              <el-select v-model="form.groupIds" multiple filterable collapse-tags class="w-full" placeholder="选择用户组">
+              <el-select
+                v-model="form.groupIds"
+                multiple
+                filterable
+                collapse-tags
+                class="w-full"
+                placeholder="选择用户组"
+              >
                 <el-option
                   v-for="item in audience.groups"
                   :key="item.id"
@@ -338,70 +342,92 @@ function openRecipientPicker() {
                   :disabled="item.disabled"
                 />
               </el-select>
-              <p class="form-note">用户组成员按发送当刻的名单解析，成员变动会影响实际收件人。</p>
             </template>
           </div>
 
-          <div class="audience-summary">
-            <div class="summary-left">
-              <div class="count">{{ totalText }}</div>
-              <div class="count-label">预计有效接收人（已自动去重）</div>
-              <div v-if="conditionChips.length > 0" class="chips">
-                <span v-for="chip in conditionChips" :key="chip.key" class="chip">
-                  {{ chip.label }}
-                  <button type="button" :aria-label="`移除 ${chip.label}`" @click="chip.remove()">×</button>
-                </span>
-              </div>
-              <p class="form-note summary-note">{{ audienceHintText }}</p>
-            </div>
-            <div class="summary-meta">
-              <span>站内用户 {{ estimate.userCount }} 人</span>
-              <span>外部人员 {{ estimate.externalCount }} 人</span>
-              <span>已自动排除停用账号</span>
-              <b v-if="estimateLoading">正在估算…</b>
-              <b v-else-if="estimate.total > 0">可以发送</b>
-              <b v-else class="is-muted">尚未选择接收人</b>
-            </div>
+          <div v-if="targetChips.length || conditionChips.length" class="chips picker-chips">
+            <span v-for="chip in [...targetChips, ...conditionChips]" :key="chip.key" class="chip">
+              {{ chip.label }}
+              <button type="button" :aria-label="'移除' + chip.label" @click="chip.remove()">×</button>
+            </span>
           </div>
+          <p v-if="audienceHintText" class="form-note" role="status">{{ audienceHintText }}</p>
         </el-card>
 
         <el-card shadow="never" class="panel">
           <template #header>
             <div class="panel-head">
-              <div class="panel-title"><span class="panel-icon">文</span>通知内容</div>
-              <div class="hint">内容将在右侧实时预览</div>
+              <div class="panel-title">
+                <span class="panel-icon"
+                  ><IconifyIconOffline :icon="Article" width="18" /></span
+                >通知内容
+              </div>
             </div>
           </template>
 
-          <el-form ref="formRef" :model="form" :rules="rules" label-width="96px" class="content-form">
+          <el-form
+            label-position="top"
+            ref="formRef"
+            :model="form"
+            :rules="rules"
+            class="content-form"
+          >
             <el-form-item label="消息类型" prop="typeCode">
-              <el-select v-model="form.typeCode" clearable filterable placeholder="不选则按普通通知发送" class="w-full">
-                <el-option v-for="item in typeOptions" :key="item.code" :label="item.name" :value="item.code">
+              <el-select
+                v-model="form.typeCode"
+                clearable
+                filterable
+                placeholder="不选则按普通通知发送"
+                class="w-full"
+              >
+                <el-option
+                  v-for="item in typeOptions"
+                  :key="item.code"
+                  :label="item.name"
+                  :value="item.code"
+                >
                   <span>{{ item.name }}</span>
-                  <span v-if="item.kind === KindTodo" class="option-side">待办</span>
-                  <span v-else-if="item.defaultChannels.length > 0" class="option-side">
-                    {{ item.defaultChannels.map(code => labelOf(channelOptions, code)).join("、") }}
+                  <span v-if="item.kind === KindTodo" class="option-side"
+                    >待办</span
+                  >
+                  <span
+                    v-else-if="item.defaultChannels.length > 0"
+                    class="option-side"
+                  >
+                    {{
+                      item.defaultChannels
+                        .map(code => labelOf(channelOptions, code))
+                        .join("、")
+                    }}
                   </span>
                 </el-option>
               </el-select>
-              <p class="form-note">{{ typeHint }}</p>
+              <p v-if="form.typeCode" class="form-note">使用本次填写的正文，不套用模板。</p>
             </el-form-item>
 
             <el-form-item label="标题" prop="title">
-              <el-input v-model="form.title" maxlength="255" show-word-limit clearable placeholder="请输入标题" />
-              <p class="form-note">接收人先在收件箱里看到标题，一句话说清要做什么。</p>
+              <el-input
+                v-model="form.title"
+                maxlength="255"
+                show-word-limit
+                clearable
+                placeholder="通知标题"
+              />
             </el-form-item>
 
             <el-form-item label="正文" prop="content">
-              <RichTextEditor v-model="form.content" :height="260" />
-              <p class="form-note">
-                正文支持富文本，站内信和邮件按 HTML 显示；企业微信和短信会自动转成纯文本。图片走系统文件上传。
+              <RichTextEditor v-model="form.content" :height="320" />
+              <p v-if="effectiveChannels.some(code => [ChannelWeCom, ChannelSMS].includes(code))" class="form-note">
+                企业微信和短信仅发送纯文本。
               </p>
             </el-form-item>
 
             <el-form-item label="跳转链接" prop="link">
-              <el-input v-model="form.link" clearable placeholder="例如 /system/notify/inbox/index" />
-              <p class="form-note">接收人点击通知后跳转到这个路径，留空则不显示入口。</p>
+              <el-input
+                v-model="form.link"
+                clearable
+                placeholder="例如 /system/notify/inbox/index"
+              />
             </el-form-item>
 
             <el-form-item v-if="isTodo" label="截止时间" prop="dueAt">
@@ -409,10 +435,9 @@ function openRecipientPicker() {
                 v-model="form.dueAt"
                 type="datetime"
                 value-format="YYYY-MM-DD HH:mm:ss"
-                placeholder="待办需要填写截止时间"
+                placeholder="选择截止时间"
                 class="w-full"
               />
-              <p class="form-note">超过截止时间未完成的待办会被标记为已过期。</p>
             </el-form-item>
           </el-form>
         </el-card>
@@ -422,10 +447,12 @@ function openRecipientPicker() {
         <el-card shadow="never" class="panel">
           <template #header>
             <div class="panel-head">
-              <div class="panel-title"><span class="panel-icon">渠</span>发送渠道</div>
-              <div class="hint">
-                {{ typeChannels.length > 0 ? `类型自带 ${typeChannels.length} 个，可再补充` : "可多选" }}
+              <div class="panel-title">
+                <span class="panel-icon"
+                  ><IconifyIconOffline :icon="ChannelIcon" width="18" /></span
+                >发送渠道
               </div>
+              <span class="hint" v-if="!effectiveChannels.length">默认站内信</span>
             </div>
           </template>
 
@@ -440,41 +467,48 @@ function openRecipientPicker() {
               :value="item.value"
               :disabled="lockedChannels.has(item.value)"
               class="channel"
+              :class="{ 'is-selected': effectiveChannels.includes(item.value) }"
+              :title="item.desc"
+              :aria-description="item.desc"
             >
               <span class="channel-main">
                 <span class="channel-name">{{ item.label }}</span>
-                <span class="channel-desc">{{ item.desc }}</span>
               </span>
-              <span v-if="lockedChannels.has(item.value)" class="channel-tag is-locked">类型默认</span>
-              <span v-else class="channel-tag" :class="{ 'is-muted': !item.connected }">{{ item.tag }}</span>
+              <span
+                v-if="lockedChannels.has(item.value)"
+                class="channel-tag is-locked"
+                >类型默认</span
+              >
+              <span
+                v-else-if="!item.connected"
+                class="channel-tag is-muted"
+                >{{ item.tag }}</span
+              >
             </el-checkbox>
           </el-checkbox-group>
 
-          <p class="form-note">
-            {{
-              typeChannels.length > 0
-                ? `「${selectedTypeName}」自带的渠道不能取消，可以在上面再勾选额外的渠道；都不勾也按该类型的渠道发送。`
-                : "未选消息类型时可以勾选渠道；都不勾只发站内信。"
-            }}
-            短信与钉钉暂未接入发送器，选中后会记为跳过。
+          <p v-if="unavailable" class="channel-warning" role="status">
+            {{ unavailable }}不可用，发送时将跳过。
           </p>
         </el-card>
 
         <el-card shadow="never" class="panel">
           <template #header>
             <div class="panel-head">
-              <div class="panel-title"><span class="panel-icon">时</span>投递策略</div>
+              <div class="panel-title">
+                <span class="panel-icon"
+                  ><IconifyIconOffline :icon="TimeIcon" width="18" /></span
+                >发送时间
+              </div>
             </div>
           </template>
 
           <el-radio-group v-model="form.sendMode" class="radio-row">
             <el-radio value="now" border class="radio-card">
               <strong>立即发送</strong>
-              <small>确认后立刻进入投递流程</small>
             </el-radio>
             <el-radio value="scheduled" border class="radio-card">
               <strong>定时发送</strong>
-              <small>到点由后台调度发送</small>
             </el-radio>
           </el-radio-group>
 
@@ -483,12 +517,13 @@ function openRecipientPicker() {
               v-model="form.planAt"
               type="datetime"
               value-format="YYYY-MM-DD HH:mm:ss"
-              placeholder="选择到点发送的时间"
+              placeholder="选择日期和时间"
               :disabled-date="disablePastDate"
               class="w-full"
             />
             <div class="preset-row">
-              <el-button
+              <OwlButton
+                intent="time"
                 v-for="item in delayPresets"
                 :key="item.minutes"
                 link
@@ -497,30 +532,29 @@ function openRecipientPicker() {
                 @click="applyDelay(item.minutes)"
               >
                 {{ item.label }}
-              </el-button>
-              <el-button link type="primary" size="small" @click="applyTomorrowMorning">明天 9:00</el-button>
+              </OwlButton>
+              <OwlButton
+                intent="time"
+                link
+                type="primary"
+                size="small"
+                @click="applyTomorrowMorning"
+                >明天 9:00</OwlButton
+              >
             </div>
-            <p class="form-note">{{ planHint || "到点由后台调度发送，可在「定时发送」里查看、取消或立即发送。" }}</p>
-          </div>
-
-          <div class="batch-box">
-            <div class="batch-row"><span>投递方式</span><b>{{ isScheduled ? "后台定时调度" : "站内信即时 + 外部渠道异步" }}</b></div>
-            <div class="batch-row"><span>站内用户</span><b>{{ estimate.userCount }} 人</b></div>
-            <div class="batch-row"><span>外部人员</span><b>{{ estimate.externalCount }} 人</b></div>
-            <div class="batch-row"><span>失败处理</span><b>发送记录里可重试</b></div>
-            <div class="ready-line">
-              <span>准备完成度</span>
-              <b>{{ readyPercent }}%</b>
-            </div>
-            <div class="progress"><span :style="{ width: `${readyPercent}%` }" /></div>
+            <p v-if="planHint" class="form-note">{{ planHint }}</p>
+            <p v-if="conditionChips.length" class="form-note">按发送时的组织成员名单投递。</p>
           </div>
         </el-card>
 
         <el-card shadow="never" class="panel">
           <template #header>
             <div class="panel-head">
-              <div class="panel-title"><span class="panel-icon">预</span>实时预览</div>
-              <div class="hint">随输入更新</div>
+              <div class="panel-title">
+                <span class="panel-icon"
+                  ><IconifyIconOffline :icon="PreviewIcon" width="18" /></span
+                >实时预览
+              </div>
             </div>
           </template>
           <PreviewPanel
@@ -536,21 +570,23 @@ function openRecipientPicker() {
 
     <footer class="send-footer">
       <div class="footer-left">
-        <span>预计接收 <b>{{ totalText }} 人</b></span>
-        <span>渠道 <b>{{ channelSummary }}</b></span>
-        <span>方式 <b>{{ isScheduled ? `定时 · ${form.planAt || "待选时间"}` : "立即发送" }}</b></span>
+        <span v-if="!estimateError" aria-live="polite">
+          {{ estimateLoading ? "正在估算…" : `预计接收 ${totalText} 人` }}
+        </span>
+        <span v-if="isScheduled && form.planAt">{{ form.planAt }}</span>
+        <span v-if="includesInbox" class="send-warning">站内信送达后不可撤回</span>
       </div>
       <div class="footer-actions">
-        <el-button :disabled="sending" @click="reset">清空</el-button>
+        <OwlButton intent="clear" text :disabled="sending" @click="reset">清空</OwlButton>
         <Perms :value="NOTIFY_PERMS.send.send">
-          <el-button
+          <OwlButton
+            :intent="isScheduled ? 'schedule' : 'send'"
             type="primary"
             :loading="sending"
-            :icon="useRenderIcon(isScheduled ? 'ri:timer-line' : 'ri:send-plane-line')"
             @click="submit"
           >
             {{ isScheduled ? "定时发送" : "立即发送" }}
-          </el-button>
+          </OwlButton>
         </Perms>
       </div>
     </footer>
@@ -558,11 +594,6 @@ function openRecipientPicker() {
 </template>
 
 <style lang="scss" scoped>
-.send-workbench {
-  // 底部发送条用 fixed 贴住视口，留出空间避免最后一屏内容被盖住
-  padding-bottom: 92px;
-}
-
 .workbench-grid {
   display: grid;
   grid-template-columns: minmax(0, 1.65fr) minmax(340px, 0.75fr);
@@ -624,12 +655,12 @@ function openRecipientPicker() {
   font-size: 12px;
 }
 
-.status-dot {
-  width: 8px;
-  height: 8px;
-  margin-right: 6px;
-  border-radius: 50%;
-  background: var(--el-color-warning);
+.audience-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
 }
 
 .mode-tabs {
@@ -637,7 +668,6 @@ function openRecipientPicker() {
   gap: 6px;
   width: max-content;
   max-width: 100%;
-  margin-bottom: 16px;
   padding: 4px;
   overflow: auto;
   border-radius: 9px;
@@ -669,6 +699,7 @@ function openRecipientPicker() {
 }
 
 .audience-body {
+  margin-top: 12px;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -678,93 +709,10 @@ function openRecipientPicker() {
   margin-left: 0;
 }
 
-.picker-box {
-  padding: 12px 14px;
-  border: 1px solid var(--el-border-color-lighter);
-  border-radius: 9px;
-  background: var(--el-fill-color-lighter);
-}
-
-.picker-box-head {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.picker-box-title {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  align-items: baseline;
-}
-
-.picker-count {
-  color: var(--el-color-primary);
-  font-size: 20px;
-  font-weight: 800;
-  line-height: 1;
-}
-
-.picker-unit {
-  color: var(--el-text-color-regular);
-  font-size: 12px;
-}
-
-.picker-extra {
-  color: var(--el-text-color-secondary);
-  font-size: 12px;
-}
-
 .picker-chips {
   margin-top: 10px;
   max-height: 96px;
   overflow-y: auto;
-}
-
-.picker-empty {
-  margin: 8px 0 0;
-  color: var(--el-text-color-secondary);
-  font-size: 12px;
-  line-height: 1.5;
-}
-
-.external-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) minmax(0, 1fr) auto;
-  gap: 8px;
-  align-items: center;
-}
-
-.audience-summary {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 18px;
-  align-items: center;
-  margin-top: 16px;
-  padding: 14px 16px;
-  border: 1px solid var(--el-color-primary-light-8);
-  border-radius: 10px;
-  background: var(--el-color-primary-light-9);
-}
-
-.summary-left {
-  min-width: 0;
-}
-
-.count {
-  color: var(--el-color-primary);
-  font-size: 25px;
-  font-weight: 800;
-  letter-spacing: -0.5px;
-  line-height: 1.1;
-}
-
-.count-label {
-  margin-top: 2px;
-  color: var(--el-text-color-secondary);
-  font-size: 12px;
 }
 
 .chips {
@@ -800,26 +748,6 @@ function openRecipientPicker() {
   }
 }
 
-.summary-note {
-  margin: 8px 0 0;
-}
-
-.summary-meta {
-  display: grid;
-  gap: 6px;
-  color: var(--el-text-color-regular);
-  font-size: 12px;
-  text-align: right;
-
-  b {
-    color: var(--el-color-success);
-  }
-
-  b.is-muted {
-    color: var(--el-text-color-secondary);
-  }
-}
-
 .content-form {
   :deep(.el-form-item) {
     margin-bottom: 18px;
@@ -847,16 +775,17 @@ function openRecipientPicker() {
 
 .channel-list {
   display: grid;
-  gap: 10px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 172px), 1fr));
+  gap: 8px;
 }
 
 .channel {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   width: 100%;
   height: auto;
   margin-right: 0;
-  padding: 11px 12px;
+  padding: 9px 10px;
   border: 1px solid var(--el-border-color-lighter);
   border-radius: 9px;
   transition: all 0.15s ease;
@@ -866,7 +795,7 @@ function openRecipientPicker() {
   }
 
   // 类型自带的渠道勾选框被禁用，但要看起来是「已锁定」而不是「不可用」
-  &.is-disabled {
+  &.is-disabled, &.is-selected {
     border-color: var(--el-color-primary-light-8);
     background: var(--el-color-primary-light-9);
 
@@ -877,14 +806,10 @@ function openRecipientPicker() {
     .channel-name {
       color: var(--el-text-color-primary);
     }
-
-    .channel-desc {
-      color: var(--el-text-color-secondary);
-    }
   }
 
   :deep(.el-checkbox__input) {
-    margin-top: 3px;
+    margin-top: 0;
   }
 
   :deep(.el-checkbox__label) {
@@ -911,12 +836,11 @@ function openRecipientPicker() {
   font-weight: 600;
 }
 
-.channel-desc {
-  margin-top: 2px;
-  color: var(--el-text-color-secondary);
-  font-size: 12px;
-  line-height: 1.5;
+.channel-warning, .send-warning {
+  color: var(--el-color-warning);
+  font-size: var(--owl-text-sm);
 }
+.channel-warning { margin-top: 10px; }
 
 .channel-tag {
   flex: 0 0 auto;
@@ -942,7 +866,7 @@ function openRecipientPicker() {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 9px;
-  margin-bottom: 12px;
+  margin-bottom: 0;
 }
 
 .radio-card {
@@ -964,13 +888,10 @@ function openRecipientPicker() {
     font-weight: 600;
   }
 
-  small {
-    color: var(--el-text-color-secondary);
-    font-size: 12px;
-  }
 }
 
 .plan-box {
+  margin-top: 12px;
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -983,81 +904,22 @@ function openRecipientPicker() {
   gap: 4px;
 }
 
-.batch-box {
-  display: grid;
-  gap: 8px;
-  padding: 13px;
-  border-radius: 9px;
-  background: var(--el-fill-color-light);
-}
-
-.batch-row,
-.ready-line {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  color: var(--el-text-color-secondary);
-  font-size: 12px;
-
-  b {
-    color: var(--el-text-color-primary);
-    text-align: right;
-  }
-}
-
-.progress {
-  height: 6px;
-  overflow: hidden;
-  border-radius: 99px;
-  background: var(--el-border-color-lighter);
-
-  span {
-    display: block;
-    height: 100%;
-    border-radius: 99px;
-    background: linear-gradient(90deg, var(--el-color-primary), var(--el-color-primary-light-3));
-    transition: width 0.6s;
-  }
-}
-
 // 发送条固定贴住视口底部，不随内容滚动。
-// 页面滚在框架的 .el-scrollbar 里，sticky 会被其中 overflow:hidden 的祖先限制成随内容走，
-// 所以这里用 fixed；底部不留缝隙，左侧按侧边栏宽度让出空间，避免盖住菜单。
 .send-footer {
-  position: fixed;
-  right: 0;
-  bottom: 0;
-  left: 210px;
-  z-index: 900;
+  position: sticky;
+  bottom: 8px;
+  z-index: 10;
   display: flex;
   flex-wrap: wrap;
   gap: 12px;
   align-items: center;
   justify-content: space-between;
-  padding: 12px 24px;
-  border-top: 1px solid var(--owl-border-color, rgba(0, 0, 0, 0.06));
+  padding: 14px 20px;
+  margin-top: 12px;
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: 14px;
   background: var(--el-bg-color);
-  box-shadow: 0 -6px 24px -18px rgba(16, 24, 40, 0.4);
-  backdrop-filter: blur(8px);
-}
-
-// 侧边栏折叠后只剩 54px 轨道
-:global(.app-wrapper.hideSidebar) .send-footer {
-  left: 54px;
-}
-
-// 横向布局没有左侧栏，底部条贴满宽度
-:global(body[layout="horizontal"]) .send-footer {
-  left: 0;
-}
-
-@media (max-width: 760px) {
-  .send-footer {
-    right: 0;
-    bottom: 0;
-    left: 0;
-    padding: 12px 16px;
-  }
+  box-shadow: 0 -4px 20px rgb(0 0 0 / 5%);
 }
 
 .footer-left {
@@ -1092,26 +954,13 @@ function openRecipientPicker() {
     flex: 1;
   }
 
-  .audience-summary {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .summary-meta {
-    text-align: left;
-  }
-
-  .radio-row {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
+  .mode-tabs { width: 100%; }
+  .mode-tab { flex: 1; padding-inline: 6px; }
+  .audience-toolbar { gap: 8px; }
+  .audience-toolbar > .el-button { width: 100%; }
   .send-footer {
     flex-direction: column;
     align-items: stretch;
-  }
-
-  .send-workbench {
-    // 窄屏底部条会折成两行，留更高的空间
-    padding-bottom: 152px;
   }
 
   .footer-left {

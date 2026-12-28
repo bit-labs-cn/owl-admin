@@ -1,3 +1,4 @@
+import { DEFAULT_PAGE_SIZE } from "@bit-labs.cn/owl-ui/ui";
 import { onMounted, reactive, ref } from "vue";
 import type { PaginationProps } from "@pureadmin/table";
 import { typeAPI } from "../../api/notify";
@@ -8,7 +9,7 @@ export function useTypeList() {
   const form = reactive<{ name: string; status?: number }>({ name: "", status: undefined });
   const dataList = ref<TypeRow[]>([]);
   const loading = ref(true);
-  const pagination = reactive<PaginationProps>({ total: 0, pageSize: 10, currentPage: 1, background: true });
+  const pagination = reactive<PaginationProps>({ total: 0, pageSize: DEFAULT_PAGE_SIZE, currentPage: 1, background: true });
 
   const runSearch = useLatestRequest(loading);
   async function onSearch() {

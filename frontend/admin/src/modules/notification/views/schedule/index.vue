@@ -1,15 +1,9 @@
 <script setup lang="ts">
 import { ref } from "vue";
-import { message as toast } from "@bit-labs.cn/owl-ui/utils/message";
-import { PureTableBar } from "@bit-labs.cn/owl-ui/components/RePureTableBar";
-import { useRenderIcon } from "@bit-labs.cn/owl-ui/components/ReIcon/src/hooks";
-import Refresh from "@iconify-icons/ep/refresh";
+import { message as toast, useRenderIcon } from "@bit-labs.cn/owl-ui/ui";
 import { scheduleAPI } from "../../api/notify";
 import { confirmAction } from "../../confirm";
-import {
-  ScheduleStatusFailed,
-  ScheduleStatusPending
-} from "../../constants";
+import { ScheduleStatusFailed, ScheduleStatusPending } from "../../constants";
 import { tableHeaderStyle } from "../../format";
 import { scheduleStatusOptions } from "../../labels";
 import { NOTIFY_PERMS } from "../../../../permissions";
@@ -35,7 +29,13 @@ const columns = createScheduleColumns();
 const busyId = ref("");
 
 async function cancel(row: ScheduleRow) {
-  if (!(await confirmAction(`确认取消「${row.title}」的定时发送吗？`, "取消定时发送"))) return;
+  if (
+    !(await confirmAction(
+      `确认取消「${row.title}」的定时发送吗？`,
+      "取消定时发送"
+    ))
+  )
+    return;
   busyId.value = row.id;
   try {
     await scheduleAPI.cancel(row.id);
@@ -47,7 +47,13 @@ async function cancel(row: ScheduleRow) {
 }
 
 async function sendNow(row: ScheduleRow) {
-  if (!(await confirmAction(`确认立刻发送「${row.title}」吗？不再等到计划时间。`, "立即发送"))) return;
+  if (
+    !(await confirmAction(
+      `确认立刻发送「${row.title}」吗？不再等到计划时间。`,
+      "立即发送"
+    ))
+  )
+    return;
   busyId.value = row.id;
   try {
     await scheduleAPI.sendNow(row.id);
@@ -70,7 +76,9 @@ async function retry(row: ScheduleRow) {
 }
 
 function canCancel(row: ScheduleRow) {
-  return row.status === ScheduleStatusPending || row.status === ScheduleStatusFailed;
+  return (
+    row.status === ScheduleStatusPending || row.status === ScheduleStatusFailed
+  );
 }
 
 function canSendNow(row: ScheduleRow) {
@@ -83,41 +91,54 @@ function canRetry(row: ScheduleRow) {
 </script>
 
 <template>
-  <div class="main">
-    <el-form
-      ref="formRef"
-      :inline="true"
-      :model="form"
-      class="search-form bg-bg_color w-[99/100] pl-8 pt-[12px] overflow-auto"
-    >
-      <el-form-item label="标题：" prop="keyword">
-        <el-input v-model="form.keyword" clearable class="!w-[200px]" />
-      </el-form-item>
-      <el-form-item label="状态：" prop="status">
-        <el-select v-model="form.status" clearable placeholder="全部" class="!w-[140px]">
-          <el-option v-for="item in scheduleStatusOptions" :key="item.value" :label="item.label" :value="item.value" />
-        </el-select>
-      </el-form-item>
-      <el-form-item>
-        <el-button type="primary" :icon="useRenderIcon('ri:search-line')" :loading="loading" @click="onSearch">
-          搜索
-        </el-button>
-        <el-button :icon="useRenderIcon(Refresh)" @click="resetForm(formRef)">重置</el-button>
-      </el-form-item>
-    </el-form>
-
-    <PureTableBar title="定时发送" :columns="columns" @refresh="onSearch">
-      <template #buttons>
-        <span class="record-hint">
-          到点由后台调度发送；接收人在发送当刻按组织关系重新解析。失败的任务可以重试。
-        </span>
+  <div class="owl-list-page">
+    <OwlTableBar title="定时发送" :loading="loading" :total="pagination.total" :columns="columns" @refresh="onSearch">
+      <template #filters>
+        <OwlSearchBar
+          @submit.prevent="onSearch"
+          ref="formRef"
+          :inline="true"
+          :model="form"
+          class="search-form"
+        >
+          <el-form-item prop="keyword">
+            <el-input
+              aria-label="标题"
+              placeholder="搜索标题"
+              :prefix-icon="useRenderIcon('ri:search-line')"
+              v-model="form.keyword"
+              clearable
+              class="!w-[180px]"
+            />
+          </el-form-item>
+          <el-form-item prop="status">
+            <el-select
+              aria-label="状态"
+              placeholder="全部状态"
+              v-model="form.status"
+              clearable
+              class="!w-[138px]"
+            >
+              <el-option
+                v-for="item in scheduleStatusOptions"
+                :key="item.value"
+                :label="item.label"
+                :value="item.value"
+              />
+            </el-select>
+          </el-form-item>
+          <el-form-item>
+            <OwlButton intent="search" type="primary" plain :loading="loading" native-type="submit">
+              搜索
+            </OwlButton>
+            <OwlButton intent="reset" plain @click="resetForm(formRef)">重置</OwlButton>
+          </el-form-item>
+        </OwlSearchBar>
       </template>
       <template #default="{ size, dynamicColumns }">
-        <pure-table
-          border
-          adaptive
-          :adaptiveConfig="{ offsetBottom: 108 }"
-          align-whole="center"
+        <OwlTable
+          height="100%"
+          align-whole="left"
           row-key="id"
           showOverflowTooltip
           :loading="loading"
@@ -125,16 +146,18 @@ function canRetry(row: ScheduleRow) {
           :data="dataList"
           :columns="dynamicColumns"
           :pagination="{ ...pagination, size }"
-          :header-cell-style="tableHeaderStyle"
           @page-size-change="handleSizeChange"
           @page-current-change="handleCurrentChange"
         >
           <template #empty>
-            <el-empty description="还没有定时任务，去「发送通知」选定时发送试试。" />
+            <el-empty
+              description="暂无定时任务"
+            />
           </template>
           <template #operation="{ row }">
             <Perms :value="NOTIFY_PERMS.schedule.sendNow">
-              <el-button
+              <OwlButton
+                intent="send"
                 v-if="canSendNow(row)"
                 link
                 type="primary"
@@ -143,10 +166,11 @@ function canRetry(row: ScheduleRow) {
                 @click="sendNow(row)"
               >
                 立即发送
-              </el-button>
+              </OwlButton>
             </Perms>
             <Perms :value="NOTIFY_PERMS.schedule.retry">
-              <el-button
+              <OwlButton
+                intent="retry"
                 v-if="canRetry(row)"
                 link
                 type="warning"
@@ -155,10 +179,11 @@ function canRetry(row: ScheduleRow) {
                 @click="retry(row)"
               >
                 重试
-              </el-button>
+              </OwlButton>
             </Perms>
             <Perms :value="NOTIFY_PERMS.schedule.cancel">
-              <el-button
+              <OwlButton
+                intent="cancelTask"
                 v-if="canCancel(row)"
                 link
                 type="danger"
@@ -167,26 +192,16 @@ function canRetry(row: ScheduleRow) {
                 @click="cancel(row)"
               >
                 取消
-              </el-button>
+              </OwlButton>
             </Perms>
           </template>
-        </pure-table>
+        </OwlTable>
       </template>
-    </PureTableBar>
+    </OwlTableBar>
   </div>
 </template>
 
 <style lang="scss" scoped>
-.search-form {
-  :deep(.el-form-item) {
-    margin-bottom: 12px;
-  }
-}
-
-.record-hint {
-  color: var(--el-text-color-secondary);
-  font-size: 12px;
-}
 
 .schedule-title {
   display: flex;

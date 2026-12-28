@@ -63,7 +63,7 @@ async function onPopupBeforeClose(done: () => void) {
       <span v-if="item.content" class="announce-banner-content">{{ item.content }}</span>
       <button type="button" class="announce-banner-close" @click="closeBanner(item.id)">关闭</button>
     </div>
-    <el-dialog
+    <OwlDialog
       :model-value="popupOpen"
       :title="currentPopup?.title || '公告'"
       width="520px"
@@ -75,9 +75,9 @@ async function onPopupBeforeClose(done: () => void) {
     >
       <div class="announce-popup-body">{{ currentPopup?.content || "无正文" }}</div>
       <template #footer>
-        <el-button type="primary" @click="acknowledgePopup">知道了</el-button>
+        <OwlButton intent="confirm" type="primary" @click="acknowledgePopup">知道了</OwlButton>
       </template>
-    </el-dialog>
+    </OwlDialog>
   </div>
 </template>
 

@@ -56,6 +56,6 @@ export function createAnnouncementColumns(): TableColumnList {
       minWidth: 160,
       cellRenderer: ({ row }) => formatTime((row as AnnouncementRow).endAt) || "永久"
     },
-    { label: "操作", fixed: "right", width: 240, slot: "operation" }
+    { label: "操作", fixed: "right", width: 340, slot: "operation" }
   ];
 }

@@ -34,30 +34,54 @@ defineExpose({ getRef, getFormData });
 </script>
 
 <template>
-  <el-form ref="ruleFormRef" :model="newFormInline" :rules="rules" label-width="96px">
+  <el-form
+    ref="ruleFormRef"
+    :model="newFormInline"
+    :rules="rules"
+    label-position="top"
+  >
     <el-form-item label="公告标题" prop="title">
-      <el-input v-model="newFormInline.title" clearable placeholder="请输入公告标题" />
+      <el-input
+        v-model="newFormInline.title"
+        clearable
+        placeholder="请输入公告标题"
+      />
     </el-form-item>
 
     <el-row :gutter="16">
       <el-col :span="12">
         <el-form-item label="级别" prop="level">
           <el-select v-model="newFormInline.level" class="w-full">
-            <el-option v-for="item in levelOptions" :key="item.value" :label="item.label" :value="item.value" />
+            <el-option
+              v-for="item in levelOptions"
+              :key="item.value"
+              :label="item.label"
+              :value="item.value"
+            />
           </el-select>
         </el-form-item>
       </el-col>
       <el-col :span="12">
         <el-form-item label="展示方式" prop="displayMode">
           <el-select v-model="newFormInline.displayMode" class="w-full">
-            <el-option v-for="item in displayModeOptions" :key="item.value" :label="item.label" :value="item.value" />
+            <el-option
+              v-for="item in displayModeOptions"
+              :key="item.value"
+              :label="item.label"
+              :value="item.value"
+            />
           </el-select>
         </el-form-item>
       </el-col>
       <el-col :span="12">
         <el-form-item label="受众范围" prop="targetScope">
           <el-select v-model="newFormInline.targetScope" class="w-full">
-            <el-option v-for="item in scopeOptions" :key="item.value" :label="item.label" :value="item.value" />
+            <el-option
+              v-for="item in scopeOptions"
+              :key="item.value"
+              :label="item.label"
+              :value="item.value"
+            />
           </el-select>
         </el-form-item>
       </el-col>

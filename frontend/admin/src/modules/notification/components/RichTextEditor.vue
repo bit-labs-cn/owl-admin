@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import "@wangeditor/editor/dist/css/style.css";
 import { onBeforeUnmount, shallowRef } from "vue";
-import { message } from "@bit-labs.cn/owl-ui/utils/message";
+import { message } from "@bit-labs.cn/owl-ui/ui";
 import { Editor, Toolbar } from "@wangeditor/editor-for-vue";
 import type { IDomEditor, IEditorConfig, IToolbarConfig } from "@wangeditor/editor";
 import { uploadNotifyImage } from "../api/notify";

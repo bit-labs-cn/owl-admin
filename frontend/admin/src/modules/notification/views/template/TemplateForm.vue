@@ -1,13 +1,16 @@
 <script setup lang="ts">
 import { ref } from "vue";
-import { message } from "@bit-labs.cn/owl-ui/utils/message";
+import { message } from "@bit-labs.cn/owl-ui/ui";
 import { templateAPI } from "../../api/notify";
 import { NOTIFY_PERMS } from "../../../../permissions";
 import RichTextEditor from "../../components/RichTextEditor.vue";
 import RichContentView from "../../components/RichContentView.vue";
 import type { TemplateFormData, TypeOption } from "./types";
 
-const props = defineProps<{ formInline: TemplateFormData; typeOptions: TypeOption[] }>();
+const props = defineProps<{
+  formInline: TemplateFormData;
+  typeOptions: TypeOption[];
+}>();
 const ruleFormRef = ref();
 const newFormInline = ref<TemplateFormData>({ ...props.formInline });
 const preview = ref<{ title: string; body: string; link: string }>();
@@ -30,7 +33,9 @@ function getFormData() {
 async function runPreview() {
   let vars: Record<string, unknown> = {};
   try {
-    vars = newFormInline.value.sample ? JSON.parse(newFormInline.value.sample) : {};
+    vars = newFormInline.value.sample
+      ? JSON.parse(newFormInline.value.sample)
+      : {};
   } catch {
     message("示例变量不是合法 JSON", { type: "warning" });
     return;
@@ -41,46 +46,83 @@ async function runPreview() {
     link: newFormInline.value.link,
     vars
   });
-  preview.value = (res?.data ?? {}) as { title: string; body: string; link: string };
+  preview.value = (res?.data ?? {}) as {
+    title: string;
+    body: string;
+    link: string;
+  };
 }
 
 defineExpose({ getRef, getFormData });
 </script>
 
 <template>
-  <el-form ref="ruleFormRef" :model="newFormInline" :rules="rules" label-width="96px">
+  <el-form
+    ref="ruleFormRef"
+    :model="newFormInline"
+    :rules="rules"
+    label-position="top"
+  >
     <el-form-item label="消息类型" prop="typeCode">
-      <el-select v-model="newFormInline.typeCode" :disabled="!!newFormInline.id" class="w-full" filterable>
-        <el-option v-for="item in typeOptions" :key="item.code" :label="item.name" :value="item.code" />
+      <el-select
+        v-model="newFormInline.typeCode"
+        :disabled="!!newFormInline.id"
+        class="w-full"
+        filterable
+      >
+        <el-option
+          v-for="item in typeOptions"
+          :key="item.code"
+          :label="item.name"
+          :value="item.code"
+        />
       </el-select>
-      <p class="form-note">一个类型只有一条模板；发往哪些渠道由发送时决定，模板不用选渠道。</p>
+      <p class="form-note">
+        每种消息类型限一个模板。
+      </p>
     </el-form-item>
     <el-form-item label="标题模板" prop="title">
-      <el-input v-model="newFormInline.title" clearable placeholder="例如 单号 {{.OrderNo}}" />
-      <p class="form-note">变量写成 {{ varHint }}；标题在所有渠道共用一个。</p>
+      <el-input
+        v-model="newFormInline.title"
+        clearable
+        placeholder="例如 单号 {{.OrderNo}}"
+      />
+      <p class="form-note">各渠道共用标题。变量示例：{{ varHint }}</p>
     </el-form-item>
     <el-form-item label="正文模板" prop="body">
-      <RichTextEditor v-model="newFormInline.body" :height="200" placeholder="请输入正文模板，支持富文本" />
+      <RichTextEditor
+        v-model="newFormInline.body"
+        :height="200"
+        placeholder="请输入正文模板，支持富文本"
+      />
       <p class="form-note">
-        正文是富文本：站内信和邮件按 HTML 显示，企业微信、短信自动转纯文本。
+        企业微信和短信仅发送纯文本。
       </p>
     </el-form-item>
     <el-form-item label="链接模板" prop="link">
-      <el-input v-model="newFormInline.link" clearable placeholder="/order/{{.OrderNo}}" />
+      <el-input
+        v-model="newFormInline.link"
+        clearable
+        placeholder="/order/{{.OrderNo}}"
+      />
     </el-form-item>
-    <el-form-item label="示例变量" prop="sample">
+    <el-form-item label="示例变量（JSON）" prop="sample">
       <el-input v-model="newFormInline.sample" type="textarea" :rows="3" />
-      <p class="form-note">填一份 JSON 示例，用「预览」检查变量替换后的效果。</p>
     </el-form-item>
     <el-form-item>
       <Perms :value="NOTIFY_PERMS.template.preview">
-        <el-button @click="runPreview">预览</el-button>
+        <OwlButton intent="preview" type="info" plain @click="runPreview">预览</OwlButton>
       </Perms>
     </el-form-item>
     <el-form-item v-if="preview" label="预览结果">
       <div class="preview">
         <div>标题：{{ preview.title || "（空）" }}</div>
-        <RichContentView class="preview-body" :content="preview.body" empty-text="（空）" :keep-line-break="false" />
+        <RichContentView
+          class="preview-body"
+          :content="preview.body"
+          empty-text="（空）"
+          :keep-line-break="false"
+        />
         <div>链接：{{ preview.link || "（空）" }}</div>
       </div>
     </el-form-item>

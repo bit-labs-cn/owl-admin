@@ -1,13 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from "vue";
 import type { UploadFile } from "element-plus";
-import { message } from "@bit-labs.cn/owl-ui/utils/message";
-import { useRenderIcon } from "@bit-labs.cn/owl-ui/components/ReIcon/src/hooks";
-import Refresh from "@iconify-icons/ep/refresh";
-import Delete from "@iconify-icons/ep/delete";
-import Plus from "@iconify-icons/ep/plus";
-import Upload from "@iconify-icons/ep/upload";
-import Download from "@iconify-icons/ep/download";
+import { message } from "@bit-labs.cn/owl-ui/ui";
 import { systemUserAPI } from "../../api/system";
 import {
   downloadExternalTemplate,
@@ -287,19 +281,17 @@ onMounted(load);
         check-strictly
         clearable
         :props="{ label: 'name', children: 'children' }"
-        placeholder="部门"
+        placeholder="部门（含下级）"
         class="filter"
       />
 
-      <el-button type="primary" :icon="useRenderIcon('ri:search-line')" :loading="loading" @click="search">
+      <OwlButton intent="search" type="primary" plain :loading="loading" @click="search">
         筛选
-      </el-button>
-      <el-button :icon="useRenderIcon(Refresh)" @click="resetFilters">重置</el-button>
+      </OwlButton>
+      <OwlButton intent="reset" plain @click="resetFilters">重置</OwlButton>
     </div>
 
-    <div class="picker-hint">
-      关键词匹配登录名和昵称，部门含下级；已禁用的账号不能选。共 {{ total }} 人符合条件。
-    </div>
+    <div v-if="total <= PAGE_SIZE && total > 0" class="picker-hint">共 {{ total }} 人</div>
 
     <div class="picker-body">
       <div class="picker-left">
@@ -362,15 +354,14 @@ onMounted(load);
         <div class="right-block">
           <div class="block-title">
             <span>站内用户 {{ selectedUsers.length }}</span>
-            <el-button v-if="selectedUsers.length > 0" link type="danger" size="small" @click="clearUsers">
+            <OwlButton intent="delete" v-if="selectedUsers.length > 0" link type="danger" size="small" @click="clearUsers">
               清空
-            </el-button>
+            </OwlButton>
           </div>
-          <div v-if="selectedUsers.length === 0" class="block-empty">在左侧勾选用户</div>
-          <div v-else class="chip-list">
+          <div v-if="selectedUsers.length" class="chip-list">
             <span v-for="user in selectedUsers" :key="user.id" class="chip">
               {{ recipientLabel(user) }}
-              <button type="button" @click="removeUser(user.id)">×</button>
+              <button type="button" :aria-label="`移除 ${recipientLabel(user)}`" @click="removeUser(user.id)">×</button>
             </span>
           </div>
         </div>
@@ -379,21 +370,21 @@ onMounted(load);
           <div class="block-title">
             <span>外部人员 {{ validExternals.length }}</span>
             <span class="block-actions">
-              <el-button link type="primary" size="small" :icon="useRenderIcon(Plus)" @click="addExternal">添加</el-button>
-              <el-button link type="primary" size="small" :icon="useRenderIcon(Upload)" @click="importVisible = !importVisible">
+              <OwlButton intent="add" link type="primary" size="small" @click="addExternal">添加</OwlButton>
+              <OwlButton intent="import" link type="primary" size="small" @click="importVisible = !importVisible">
                 导入 Excel
-              </el-button>
+              </OwlButton>
             </span>
           </div>
 
           <div v-if="importVisible" class="import-box">
             <p class="import-note">
-              模板列：{{ externalTemplateHeaders.join(" / ") }}，邮箱必填，称呼和手机号可省。仅支持 .xlsx。
+              仅支持 .xlsx，邮箱必填。模板列：{{ externalTemplateHeaders.join(" / ") }}。
             </p>
             <div class="import-actions">
-              <el-button link type="primary" size="small" :icon="useRenderIcon(Download)" @click="downloadTemplate">
+              <OwlButton intent="download" link type="primary" size="small" @click="downloadTemplate">
                 下载模板
-              </el-button>
+              </OwlButton>
               <el-upload
                 :show-file-list="false"
                 :auto-upload="false"
@@ -401,7 +392,7 @@ onMounted(load);
                 :disabled="importing"
                 @change="onImportFile"
               >
-                <el-button size="small" type="primary" :loading="importing">选择 Excel 导入</el-button>
+                <OwlButton intent="import" size="small" type="primary" :loading="importing">选择 Excel 导入</OwlButton>
               </el-upload>
             </div>
             <div v-if="importErrors.length > 0" class="import-errors">
@@ -413,19 +404,19 @@ onMounted(load);
             </div>
           </div>
 
-          <div v-if="externals.length === 0" class="block-empty">外部人员没有系统账号，只按邮箱投递</div>
+          <div v-if="externals.length === 0" class="block-empty">外部人员仅接收邮件</div>
           <div v-else class="external-list">
             <div v-for="(item, index) in externals" :key="index" class="external-row">
               <el-input v-model="item.name" size="small" placeholder="称呼" />
               <el-input v-model="item.email" size="small" placeholder="邮箱（必填）" />
               <el-input v-model="item.phone" size="small" placeholder="手机号" />
-              <el-button link type="danger" :icon="useRenderIcon(Delete)" @click="removeExternal(index)" />
+              <OwlButton intent="delete" link type="danger" aria-label="移除外部接收人" @click="removeExternal(index)" />
             </div>
           </div>
         </div>
 
         <div class="right-foot">
-          <el-button link size="small" :disabled="targetCount === 0" @click="clearTargets">清空全部目标</el-button>
+          <OwlButton intent="delete" type="danger" link size="small" :disabled="targetCount === 0" @click="clearTargets">清空全部目标</OwlButton>
         </div>
       </div>
     </div>
@@ -470,7 +461,7 @@ onMounted(load);
   align-items: start;
 }
 
-@media (max-width: 900px) {
+@container (max-width: 800px) {
   .picker-body {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -654,5 +645,22 @@ onMounted(load);
   justify-content: flex-end;
   padding-top: 6px;
   border-top: 1px dashed var(--el-border-color);
+}
+
+.picker-toolbar :deep(.el-button + .el-button) { margin-left: 0; }
+@container (max-width: 560px) {
+  .picker-toolbar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    .keyword { width: 100%; grid-column: 1 / -1; }
+    .filter { width: 100%; }
+    :deep(.el-button) { padding-inline: 10px; }
+  }
+  .picker-right { min-width: 0; }
+  .external-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    > .el-input { grid-column: 1; }
+    > .el-button { grid-column: 2; grid-row: 1; }
+  }
 }
 </style>

@@ -151,7 +151,7 @@ onMounted(async () => {
       </div>
     </template>
   </el-dropdown>
-  <el-dialog
+  <OwlDialog
     v-model="detailOpen"
     :title="detail?.title || '公告'"
     width="520px"
@@ -162,9 +162,9 @@ onMounted(async () => {
   >
     <div class="announce-detail">{{ detail?.content || "无正文" }}</div>
     <template #footer>
-      <el-button type="primary" @click="acknowledgeAnnouncement">知道了</el-button>
+      <OwlButton intent="confirm" type="primary" @click="acknowledgeAnnouncement">知道了</OwlButton>
     </template>
-  </el-dialog>
+  </OwlDialog>
 </template>
 
 <style lang="scss" scoped>

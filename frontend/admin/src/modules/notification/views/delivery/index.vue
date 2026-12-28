@@ -1,21 +1,23 @@
 <script setup lang="ts">
 import { h, ref } from "vue";
-import { message } from "@bit-labs.cn/owl-ui/utils/message";
-import { dialogService } from "@bit-labs.cn/owl-ui/components/ReDialog";
-import { PureTableBar } from "@bit-labs.cn/owl-ui/components/RePureTableBar";
-import { useRenderIcon } from "@bit-labs.cn/owl-ui/components/ReIcon/src/hooks";
-import Refresh from "@iconify-icons/ep/refresh";
+import { message, useDialog } from "@bit-labs.cn/owl-ui/ui";
 import { deliveryAPI } from "../../api/notify";
 import { confirmAction } from "../../confirm";
 import { DeliveryStatusFailed } from "../../constants";
 import { tableHeaderStyle } from "../../format";
-import { channelOptions, deliveryStatusOptions, recipientTypeOptions } from "../../labels";
+import {
+  channelOptions,
+  deliveryStatusOptions,
+  recipientTypeOptions
+} from "../../labels";
 import { NOTIFY_PERMS } from "../../../../permissions";
 import DeliveryDetail from "./DeliveryDetail.vue";
 import { createDeliveryColumns } from "./columns";
 import { createDeliveryDetailColumns } from "./detailColumns";
 import type { DeliveryBatchRow, DeliveryRow } from "./types";
 import { useDeliveryList } from "./useDeliveryList";
+
+const dialogService = useDialog();
 
 defineOptions({ name: "NotifyDelivery" });
 
@@ -58,7 +60,13 @@ async function openDetail(row: DeliveryBatchRow) {
 }
 
 async function retryOne(row: DeliveryRow) {
-  if (!(await confirmAction(`确认重试「${row.title}」到 ${row.userName} 吗？`, "重试发送"))) return;
+  if (
+    !(await confirmAction(
+      `确认重试「${row.title}」到 ${row.userName} 吗？`,
+      "重试发送"
+    ))
+  )
+    return;
 
   await deliveryAPI.retry(row.id);
   message("已重新提交", { type: "success" });
@@ -67,53 +75,76 @@ async function retryOne(row: DeliveryRow) {
 </script>
 
 <template>
-  <div class="main">
-    <el-form
-      ref="formRef"
-      :inline="true"
-      :model="form"
-      class="search-form bg-bg_color w-[99/100] pl-8 pt-[12px] overflow-auto"
-    >
-      <el-form-item label="渠道：" prop="channel">
-        <el-select v-model="form.channel" clearable placeholder="全部" class="!w-[140px]">
-          <el-option v-for="item in channelOptions" :key="item.value" :label="item.label" :value="item.value" />
-        </el-select>
-      </el-form-item>
-      <el-form-item label="状态：" prop="status">
-        <el-select v-model="form.status" clearable placeholder="全部" class="!w-[140px]">
-          <el-option v-for="item in deliveryStatusOptions" :key="item.value" :label="item.label" :value="item.value" />
-        </el-select>
-      </el-form-item>
-      <el-form-item label="接收人类型：" prop="recipientType">
-        <el-select v-model="form.recipientType" clearable placeholder="全部" class="!w-[140px]">
-          <el-option
-            v-for="item in recipientTypeOptions"
-            :key="item.value"
-            :label="item.label"
-            :value="item.value"
-          />
-        </el-select>
-      </el-form-item>
-      <el-form-item>
-        <el-button type="primary" :icon="useRenderIcon('ri:search-line')" :loading="loading" @click="onSearch">
-          搜索
-        </el-button>
-        <el-button :icon="useRenderIcon(Refresh)" @click="resetForm(formRef)">重置</el-button>
-      </el-form-item>
-    </el-form>
-
-    <PureTableBar title="发送记录" :columns="columns" @refresh="onSearch">
-      <template #buttons>
-        <span class="record-hint">
-          一次发送一行，点击「明细」查看该次发送的全部渠道记录。筛选条件作用于明细。
-        </span>
+  <div class="owl-list-page">
+    <OwlTableBar title="发送记录" :loading="loading" :total="pagination.total" :columns="columns" @refresh="onSearch">
+      <template #filters>
+        <OwlSearchBar
+          @submit.prevent="onSearch"
+          ref="formRef"
+          :inline="true"
+          :model="form"
+          class="search-form"
+        >
+          <el-form-item prop="channel">
+            <el-select
+              aria-label="渠道"
+              placeholder="全部渠道"
+              v-model="form.channel"
+              clearable
+              class="!w-[138px]"
+            >
+              <el-option
+                v-for="item in channelOptions"
+                :key="item.value"
+                :label="item.label"
+                :value="item.value"
+              />
+            </el-select>
+          </el-form-item>
+          <el-form-item prop="status">
+            <el-select
+              aria-label="状态"
+              placeholder="全部状态"
+              v-model="form.status"
+              clearable
+              class="!w-[138px]"
+            >
+              <el-option
+                v-for="item in deliveryStatusOptions"
+                :key="item.value"
+                :label="item.label"
+                :value="item.value"
+              />
+            </el-select>
+          </el-form-item>
+          <el-form-item prop="recipientType">
+            <el-select
+              aria-label="接收人类型"
+              placeholder="全部接收人类型"
+              v-model="form.recipientType"
+              clearable
+              class="!w-[170px]"
+            >
+              <el-option
+                v-for="item in recipientTypeOptions"
+                :key="item.value"
+                :label="item.label"
+                :value="item.value"
+              />
+            </el-select>
+          </el-form-item>
+          <el-form-item>
+            <OwlButton intent="search" type="primary" plain :loading="loading" native-type="submit">
+              搜索
+            </OwlButton>
+            <OwlButton intent="reset" plain @click="resetForm(formRef)">重置</OwlButton>
+          </el-form-item>
+        </OwlSearchBar>
       </template>
       <template #default="{ size, dynamicColumns }">
-        <pure-table
-          border
-          adaptive
-          :adaptiveConfig="{ offsetBottom: 108 }"
-          align-whole="center"
+        <OwlTable
+          height="100%"
+          align-whole="left"
           row-key="messageId"
           showOverflowTooltip
           :loading="loading"
@@ -121,35 +152,31 @@ async function retryOne(row: DeliveryRow) {
           :data="dataList"
           :columns="dynamicColumns"
           :pagination="{ ...pagination, size }"
-          :header-cell-style="tableHeaderStyle"
           @page-size-change="handleSizeChange"
           @page-current-change="handleCurrentChange"
         >
           <template #empty>
-            <el-empty description="还没有发送记录，发一条通知后再来看。" />
+            <el-empty description="暂无发送记录" />
           </template>
           <template #operation="{ row }">
             <Perms :value="NOTIFY_PERMS.delivery.detail">
-              <el-button link type="primary" :size="size" @click="openDetail(row)">明细</el-button>
+              <OwlButton
+                intent="view"
+                link
+                type="primary"
+                :size="size"
+                @click="openDetail(row)"
+                >明细</OwlButton
+              >
             </Perms>
           </template>
-        </pure-table>
+        </OwlTable>
       </template>
-    </PureTableBar>
+    </OwlTableBar>
   </div>
 </template>
 
 <style lang="scss" scoped>
-.search-form {
-  :deep(.el-form-item) {
-    margin-bottom: 12px;
-  }
-}
-
-.record-hint {
-  color: var(--el-text-color-secondary);
-  font-size: 12px;
-}
 
 .batch-title {
   display: flex;
