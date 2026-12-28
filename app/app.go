@@ -182,9 +182,7 @@ func (i *SubAppAdmin) RegisterMenus() []*router.Menu {
 }
 
 func (i *SubAppAdmin) RegisterConfigs() setting.Catalog {
-	catalog := service.AdminSettingCatalog()
-	catalog.Groups = append(catalog.Groups, notification.SettingCatalog().Groups...)
-	return catalog
+	return service.AdminSettingCatalog()
 }
 
 func (i *SubAppAdmin) RegisterCommands() []*cobra.Command {
