@@ -1,20 +1,33 @@
-import { applyPageResult, useLatestRequest, usePaginationHandlers } from "../latestRequest";
-import "./reset.css";
-import { type Ref, h, ref, toRaw, watch, reactive, computed, onMounted } from "vue";
-import type { PaginationProps } from "@pureadmin/table";
-import type { UserFormData, RoleFormItemProps, UserSourceOption } from "./types";
 import {
-  ElForm,
-  ElInput,
-  ElFormItem,
-  ElProgress,
-  ElMessageBox
-} from "element-plus";
-import { handleTree } from "@bit-labs.cn/owl-ui/utils/tree";
-import { message } from "@bit-labs.cn/owl-ui/utils/message";
-import userAvatar from "@bit-labs.cn/owl-ui/assets/user.jpg";
-import { dialogService } from "@bit-labs.cn/owl-ui/components/ReDialog";
-import ReCropperPreview from "@bit-labs.cn/owl-ui/components/ReCropperPreview";
+  applyPageResult,
+  useLatestRequest,
+  usePaginationHandlers
+} from "../latestRequest";
+import "./reset.css";
+import {
+  type Ref,
+  h,
+  ref,
+  watch,
+  reactive,
+  computed,
+  onMounted
+} from "vue";
+import type { PaginationProps } from "@pureadmin/table";
+import type {
+  UserFormData,
+  RoleFormItemProps,
+  UserSourceOption
+} from "./types";
+import { ElForm, ElInput, ElFormItem, ElProgress } from "element-plus";
+import {
+  DEFAULT_PAGE_SIZE,
+  confirmation,
+  message,
+  defaultAvatar,
+  useDialog
+} from "@bit-labs.cn/owl-ui/ui";
+import { handleTree } from "@bit-labs.cn/owl-ui/core";
 import { getKeyList, isAllEmpty, deviceDetection } from "@pureadmin/utils";
 import { zxcvbn } from "@zxcvbn-ts/core";
 import { deptAPI } from "@bit-labs.cn/owl-admin-ui/api/dept";
@@ -27,7 +40,11 @@ import UserIdentityList from "./UserIdentityList.vue";
 import BatchRoleForm from "./BatchRoleForm.vue";
 import BatchDeptForm from "./BatchDeptForm.vue";
 
+import { resolveComponent } from "vue";
+
 export function useUserList(tableRef: Ref, treeRef: Ref) {
+  const dialogService = useDialog();
+  const ReCropperPreview = resolveComponent("ReCropperPreview");
   const form = reactive({
     deptId: "",
     username: "",
@@ -55,18 +72,10 @@ export function useUserList(tableRef: Ref, treeRef: Ref) {
   const selectedNum = ref(0);
   const pagination = reactive<PaginationProps>({
     total: 0,
-    pageSize: 10,
+    pageSize: DEFAULT_PAGE_SIZE,
     currentPage: 1,
     background: true
   });
-
-  const buttonClass = computed(() => [
-    "!h-[20px]",
-    "reset-margin",
-    "!text-gray-500",
-    "dark:!text-white",
-    "dark:hover:!text-primary"
-  ]);
 
   const pwdForm = reactive({ newPwd: "" });
   const pwdProgress = [
@@ -80,19 +89,20 @@ export function useUserList(tableRef: Ref, treeRef: Ref) {
   const roleOptions = ref([]);
 
   function onChange({ row, index }) {
-    ElMessageBox.confirm(
-      `确认要<strong>${row.status === 2 ? "停用" : "启用"}</strong><strong style='color:var(--el-color-primary)'>${row.username}</strong>用户吗?`,
-      "系统提示",
-      {
-        confirmButtonText: "确定",
-        cancelButtonText: "取消",
-        type: "warning",
-        dangerouslyUseHTMLString: true,
-        draggable: true,
-        closeOnClickModal: false,
-        closeOnPressEscape: false
-      }
-    )
+    confirmation
+      .confirm(
+        `确认要<strong>${row.status === 2 ? "停用" : "启用"}</strong><strong style='color:var(--el-color-primary)'>${row.username}</strong>用户吗?`,
+        "系统提示",
+        {
+          confirmButtonText: "确定",
+          cancelButtonText: "取消",
+          type: "warning",
+          dangerouslyUseHTMLString: true,
+          draggable: true,
+          closeOnClickModal: false,
+          closeOnPressEscape: false
+        }
+      )
       .then(() => {
         switchLoadMap.value[index] = Object.assign(
           {},
@@ -115,13 +125,32 @@ export function useUserList(tableRef: Ref, treeRef: Ref) {
       });
   }
 
-  function handleDelete(row) {
+  async function handleDelete(row) {
+    try {
+      await confirmation.confirm(
+        `确认删除用户「${row.nickname || row.username}」吗？`,
+        "删除用户",
+        {
+          type: "warning",
+          confirmButtonText: "删除",
+          confirmButtonClass: "el-button--danger",
+          cancelButtonText: "取消",
+          closeOnClickModal: false,
+          closeOnPressEscape: false
+        }
+      );
+    } catch {
+      return;
+    }
     userAPI.deleteUser(row.id).then(() => {
       onSearch();
     });
   }
 
-  const { handleSizeChange, handleCurrentChange } = usePaginationHandlers(pagination, onSearch);
+  const { handleSizeChange, handleCurrentChange } = usePaginationHandlers(
+    pagination,
+    onSearch
+  );
 
   function handleSelectionChange(val) {
     selectedNum.value = val.length;
@@ -154,7 +183,7 @@ export function useUserList(tableRef: Ref, treeRef: Ref) {
       return;
     }
     try {
-      await ElMessageBox.confirm(
+      await confirmation.confirm(
         `确认删除选中的 ${ids.length} 个用户吗？删除后不可恢复。`,
         "批量删除",
         {
@@ -181,7 +210,7 @@ export function useUserList(tableRef: Ref, treeRef: Ref) {
     }
     const action = status === 1 ? "启用" : "停用";
     try {
-      await ElMessageBox.confirm(
+      await confirmation.confirm(
         `确认${action}选中的 ${ids.length} 个用户吗？`,
         `批量${action}`,
         {
@@ -228,7 +257,7 @@ export function useUserList(tableRef: Ref, treeRef: Ref) {
         }),
       beforeSure: done => {
         const curData = formRefLocal.value.getFormData();
-        userAPI.batchAssignRoles(ids, curData.ids ?? []).then(() => {
+        return userAPI.batchAssignRoles(ids, curData.ids ?? []).then(() => {
           done();
           clearSelectionAndRefresh();
         });
@@ -264,39 +293,49 @@ export function useUserList(tableRef: Ref, treeRef: Ref) {
         }),
       beforeSure: done => {
         const curData = formRefLocal.value.getFormData();
-        userAPI
-          .batchAssignDept(ids, curData.parentId ?? "")
-          .then(() => {
-            done();
-            clearSelectionAndRefresh();
-          });
+        return userAPI.batchAssignDept(ids, curData.parentId ?? "").then(() => {
+          done();
+          clearSelectionAndRefresh();
+        });
       }
     });
   }
 
+  const department = ref("");
+  const appliedDepartment = ref("");
+  const applied = ref({ ...form });
   const runSearch = useLatestRequest(loading);
   async function onSearch() {
+    const query = { ...form };
+    const selectedDepartment = department.value;
     const params: Record<string, unknown> = {
-      ...toRaw(form),
+      ...query,
       page: pagination.currentPage,
       pageSize: pagination.pageSize
     };
     if (!params.source) delete params.source;
-    await runSearch(() => userAPI.getUserList(params), res => {
-      applyPageResult(pagination, res as any, dataList);
-    });
+    await runSearch(
+      () => userAPI.getUserList(params),
+      res => {
+        appliedDepartment.value = selectedDepartment;
+        applied.value = query;
+        applyPageResult(pagination, res as any, dataList);
+      }
+    );
   }
 
   function resetForm(formEl) {
     if (!formEl) return;
     formEl.resetFields();
+    department.value = "";
     form.deptId = "";
     pagination.currentPage = 1;
     treeRef.value.onTreeReset();
     onSearch();
   }
 
-  function onTreeSelect({ id, selected }) {
+  function onTreeSelect({ id, name, selected }) {
+    department.value = selected ? name : "";
     form.deptId = selected ? id : "";
     pagination.currentPage = 1;
     onSearch();
@@ -334,42 +373,36 @@ export function useUserList(tableRef: Ref, treeRef: Ref) {
           openCropDialog
         }
       },
-      width: "46%",
+      width: "min(760px, 94vw)",
       draggable: true,
       fullscreen: deviceDetection(),
       fullscreenIcon: true,
       closeOnClickModal: false,
       contentRenderer: () => h(UserForm, { ref: formRef, formInline: null }),
-      beforeSure: (done, { options }) => {
-        const FormRef = formRef.value.getRef();
-        const curData = options.props.formInline as UserFormData;
-        function chores() {
-          done();
-          onSearch();
-        }
-        FormRef.validate(valid => {
-          if (valid) {
-            if (title === "新增") {
-              userAPI.createUser(curData).then(() => chores());
-            } else {
-              userAPI.updateUser(curData).then(() => {
-                if (curData.avatar && curData.id) {
-                  return userAPI
-                    .changeAvatar(String(curData.id), curData.avatar)
-                    .then(() => chores());
-                }
-                chores();
-              });
-            }
+      beforeSure: async (done, { options }) => {
+        const valid = await formRef.value.getRef().validate().catch(() => false);
+        if (!valid) return;
+        const data = options.props.formInline as UserFormData;
+        if (title === "新增") {
+          await userAPI.createUser(data);
+        } else {
+          await userAPI.updateUser(data);
+          if (data.avatar && data.id) {
+            await userAPI.changeAvatar(String(data.id), data.avatar);
           }
-        });
+        }
+        done();
+        await onSearch();
       }
     });
   }
 
   const cropRef = ref();
   /** 打开裁剪头像弹窗，用于修改用户表单内更换头像 */
-  function openCropDialog(initialAvatar: string, onDone: (url: string) => void) {
+  function openCropDialog(
+    initialAvatar: string,
+    onDone: (url: string) => void
+  ) {
     dialogService.open({
       title: "裁剪、上传头像",
       width: "40%",
@@ -378,7 +411,7 @@ export function useUserList(tableRef: Ref, treeRef: Ref) {
       contentRenderer: () =>
         h(ReCropperPreview, {
           ref: cropRef,
-          imgSrc: initialAvatar || userAvatar,
+          imgSrc: initialAvatar || defaultAvatar(),
           onCropper: ({ base64 }: { base64: string }) =>
             (avatarInfo.value = base64)
         }),
@@ -449,9 +482,9 @@ export function useUserList(tableRef: Ref, treeRef: Ref) {
       ),
       closeCallBack: () => (pwdForm.newPwd = ""),
       beforeSure: done => {
-        ruleFormRef.value.validate(valid => {
+        return ruleFormRef.value.validate(valid => {
           if (valid) {
-            userAPI.resetPassword(row.id, pwdForm.newPwd).then(() => {
+            return userAPI.resetPassword(row.id, pwdForm.newPwd).then(() => {
               done();
               onSearch();
             });
@@ -481,7 +514,7 @@ export function useUserList(tableRef: Ref, treeRef: Ref) {
       contentRenderer: () => h(UserRoleForm),
       beforeSure: (done, { options }) => {
         const curData = options.props.formInline as RoleFormItemProps;
-        userAPI
+        return userAPI
           .assignRoleToUser({ id: row.id, roleIDs: curData.ids })
           .then(() => {
             done();
@@ -551,6 +584,8 @@ export function useUserList(tableRef: Ref, treeRef: Ref) {
   });
 
   return {
+    appliedDepartment,
+    applied,
     form,
     sourceOptions,
     sourceLabelMap,
@@ -561,7 +596,6 @@ export function useUserList(tableRef: Ref, treeRef: Ref) {
     selectedNum,
     pagination,
     switchLoadMap,
-    buttonClass,
     deviceDetection,
     onSearch,
     resetForm,

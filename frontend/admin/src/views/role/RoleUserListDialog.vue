@@ -18,7 +18,6 @@ const pagination = reactive<PaginationProps>({
 });
 
 const columns = [
-  { label: "用户编号", prop: "id",width: 180},
   { label: "账号", prop: "username", minWidth: 100 },
   { label: "用户昵称", prop: "nickname", minWidth: 120 },
   { label: "手机号码", prop: "phone", minWidth: 120 },
@@ -65,8 +64,8 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="role-user-list-dialog">
-    <div class="table-wrap">
+  <div class="owl-member-list">
+    <div class="owl-member-table">
       <el-table :data="dataList" v-loading="loading" border>
         <el-table-column
           v-for="column in columns"
@@ -88,24 +87,3 @@ onMounted(() => {
     </div>
   </div>
 </template>
-
-<style scoped>
-.role-user-list-dialog {
-  padding: 12px 4px;
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-}
-
-.table-wrap {
-  max-height: min(60vh, 480px);
-  overflow: auto;
-  flex: 1 1 auto;
-  min-height: 0;
-}
-
-.table-wrap :deep(.el-table) {
-  --el-table-border-color: var(--el-border-color-lighter);
-}
-</style>
-

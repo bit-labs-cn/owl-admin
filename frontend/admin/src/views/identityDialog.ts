@@ -1,4 +1,4 @@
-import { ElMessageBox } from "element-plus";
+import { confirmation } from "@bit-labs.cn/owl-ui/ui";
 import "./identityDialog.scss";
 
 export async function confirmIdentityAction(
@@ -8,7 +8,7 @@ export async function confirmIdentityAction(
   reason = false
 ): Promise<string | null> {
   try {
-    const result = await ElMessageBox({
+    const result = await confirmation.open({
       title, message, type: "warning",
       customClass: "identity-confirm",
       appendTo: document.body,

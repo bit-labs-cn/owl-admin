@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { message } from "@bit-labs.cn/owl-ui/utils/message";
+import { message } from "@bit-labs.cn/owl-ui/ui";
 
 const props = defineProps<{
   provider?: string;
@@ -36,7 +36,8 @@ async function copyJson() {
         <span v-if="provider">平台：{{ provider }}</span>
         <span v-if="nickname" class="ml-3">第三方昵称：{{ nickname }}</span>
       </div>
-      <el-button
+      <OwlButton
+        intent="copy"
         v-if="formattedJson"
         size="small"
         type="primary"
@@ -44,7 +45,7 @@ async function copyJson() {
         @click="copyJson"
       >
         复制 JSON
-      </el-button>
+      </OwlButton>
     </div>
 
     <pre v-if="formattedJson" class="json-code">{{ formattedJson }}</pre>

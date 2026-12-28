@@ -1,5 +1,8 @@
 import dayjs from "dayjs";
-import { tableIndexColumn, type TablePaginationInput } from "@bit-labs.cn/owl-ui/utils/tableIndexColumn";
+import {
+  tableIndexColumn,
+  type TablePaginationInput
+} from "@bit-labs.cn/owl-ui/ui";
 
 export function statusTagType(status: number) {
   if (status >= 200 && status < 300) return "success";
@@ -35,10 +38,11 @@ export function formatOperateTime(value: unknown) {
   return formatted.isValid() ? formatted.format("YYYY-MM-DD HH:mm:ss") : "—";
 }
 
-export function createColumns(pagination?: TablePaginationInput): TableColumnList {
+export function createColumns(
+  pagination?: TablePaginationInput
+): TableColumnList {
   return [
     tableIndexColumn(pagination),
-    { label: "ID", prop: "id", width: 90 },
     {
       label: "所属租户",
       prop: "tenantName",
@@ -51,11 +55,7 @@ export function createColumns(pagination?: TablePaginationInput): TableColumnLis
             </el-tag>
           );
         }
-        return (
-          <span>
-            {row.tenantName ? `${row.tenantName} (${row.tenantId})` : row.tenantId}
-          </span>
-        );
+        return row.tenantName || "未知租户";
       }
     },
     { label: "操作人", prop: "userName", minWidth: 120 },

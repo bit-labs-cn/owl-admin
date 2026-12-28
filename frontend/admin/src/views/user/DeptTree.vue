@@ -1,11 +1,10 @@
 <script setup lang="ts">
-import { useRenderIcon } from "@bit-labs.cn/owl-ui/components/ReIcon/src/hooks";
+import { useRenderIcon } from "@bit-labs.cn/owl-ui/ui";
 import { ref, computed, watch, getCurrentInstance } from "vue";
 
-import Dept from "@iconify-icons/ri/git-branch-line";
+import Folder from "@iconify-icons/ri/folder-3-line";
+import Building from "@iconify-icons/ri/building-4-line";
 import More2Fill from "@iconify-icons/ri/more-2-fill";
-import OfficeBuilding from "@iconify-icons/ep/office-building";
-import LocationCompany from "@iconify-icons/ep/add-location";
 import ExpandIcon from "./svg/expand.svg?component";
 import UnExpandIcon from "./svg/unexpand.svg?component";
 
@@ -24,6 +23,8 @@ defineProps({
 const emit = defineEmits(["tree-select"]);
 
 const treeRef = ref();
+const directoryOpen = ref(false);
+const selectedDepartment = ref("");
 const isExpand = ref(true);
 const searchValue = ref("");
 const highlightMap = ref({});
@@ -35,10 +36,7 @@ const defaultProps = {
 const buttonClass = computed(() => [
   "!h-[20px]",
   "!text-sm",
-  "reset-margin",
-  "!text-[var(--el-text-color-regular)]",
-  "dark:!text-white",
-  "dark:hover:!text-primary"
+  "reset-margin"
 ]);
 
 const filterNode = (value: string, data: Tree) => {
@@ -60,6 +58,8 @@ function nodeClick(value) {
       v.highlight = false;
     }
   });
+  selectedDepartment.value = highlightMap.value[nodeId]?.highlight ? value.name : "";
+  directoryOpen.value = false;
   emit(
     "tree-select",
     highlightMap.value[nodeId]?.highlight
@@ -77,6 +77,7 @@ function toggleRowExpansionAll(status) {
 }
 
 function onTreeReset() {
+  selectedDepartment.value = "";
   highlightMap.value = {};
   searchValue.value = "";
   toggleRowExpansionAll(true);
@@ -90,17 +91,23 @@ defineExpose({ onTreeReset });
 </script>
 
 <template>
-  <div
-    v-loading="treeLoading"
-    class="h-full bg-bg_color overflow-hidden relative"
-    :style="{ minHeight: `calc(100vh - 141px)` }"
-  >
+  <div v-loading="treeLoading" class="department-tree owl-surface">
+    <h3>部门目录</h3>
+    <button
+      class="directory-toggle"
+      type="button"
+      :aria-expanded="directoryOpen"
+      @click="directoryOpen = !directoryOpen"
+    >
+      <IconifyIconOffline :icon="Building" />
+      <span>{{ selectedDepartment || "全部部门" }}</span>
+      {{ directoryOpen ? "收起" : "选择部门" }}
+    </button>
     <div class="flex items-center h-[34px]">
       <el-input
         v-model="searchValue"
-        class="ml-2"
-        size="small"
-        placeholder="请输入部门名称"
+        aria-label="部门名称"
+        placeholder="搜索部门"
         clearable
       >
         <template #suffix>
@@ -121,7 +128,8 @@ defineExpose({ onTreeReset });
         <template #dropdown>
           <el-dropdown-menu>
             <el-dropdown-item>
-              <el-button
+              <OwlButton
+                :intent="isExpand ? 'collapse' : 'expand'"
                 :class="buttonClass"
                 link
                 type="primary"
@@ -129,19 +137,18 @@ defineExpose({ onTreeReset });
                 @click="toggleRowExpansionAll(isExpand ? false : true)"
               >
                 {{ isExpand ? "折叠全部" : "展开全部" }}
-              </el-button>
+              </OwlButton>
             </el-dropdown-item>
           </el-dropdown-menu>
         </template>
       </el-dropdown>
     </div>
     <el-divider />
-    <el-scrollbar height="calc(90vh - 88px)">
+    <el-scrollbar class="department-nodes">
       <el-tree
         ref="treeRef"
         :data="treeData"
         node-key="id"
-        size="small"
         :props="defaultProps"
         default-expand-all
         :expand-on-click-node="false"
@@ -158,7 +165,7 @@ defineExpose({ onTreeReset });
               'hover:text-primary',
               searchValue.trim().length > 0 &&
                 node.label.includes(searchValue) &&
-                'text-red-500',
+                'text-primary',
               highlightMap[node.id]?.highlight ? 'dark:text-primary' : ''
             ]"
             :style="{
@@ -166,17 +173,16 @@ defineExpose({ onTreeReset });
                 ? 'var(--el-color-primary)'
                 : '',
               background: highlightMap[node.id]?.highlight
-                ? 'var(--el-color-primary-light-7)'
+                ? 'var(--el-color-primary-light-9)'
                 : 'transparent'
             }"
           >
             <IconifyIconOffline
+              :class="data.type === 1 || node.level === 1 ? 'department-icon' : 'folder-icon'"
               :icon="
-                data.type === 1
-                  ? OfficeBuilding
-                  : data.type === 2
-                    ? LocationCompany
-                    : Dept
+                data.type === 1 || node.level === 1
+                  ? Building
+                  : Folder
               "
             />
             <span class="!w-[120px] !truncate" :title="node.label">
@@ -190,11 +196,67 @@ defineExpose({ onTreeReset });
 </template>
 
 <style lang="scss" scoped>
+.department-tree {
+  display: flex;
+  flex-direction: column;
+  flex: 0 0 220px;
+  min-width: 0;
+  padding: 18px 14px;
+  h3 {
+    font-size: var(--owl-text-md);
+    font-weight: 600;
+    color: var(--el-text-color-primary);
+  }
+  gap: 12px;
+}
+.department-icon { color: var(--owl-link); }
+.folder-icon { color: var(--owl-stat-warning); }
+.department-nodes {
+  flex: 1;
+  min-height: 0;
+}
+:deep(.el-tree-node__content) {
+  min-height: 34px;
+  border-radius: 7px;
+  svg {
+    margin-right: 6px;
+  }
+}
+
 :deep(.el-divider) {
   margin: 0;
 }
 
 :deep(.el-tree) {
-  --el-tree-node-hover-bg-color: transparent;
+  --el-tree-bg-color: var(--owl-surface);
+  --el-tree-node-hover-bg-color: var(--el-fill-color-light);
+}
+.directory-toggle { display: none; }
+@media (max-width: 1000px), (max-height: 660px) {
+  .department-tree {
+    flex: none;
+    h3 { display: none; }
+    .directory-toggle {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      width: 100%;
+      cursor: pointer;
+      font-size: 13px;
+      color: var(--owl-link);
+      span {
+        flex: 1;
+        text-align: left;
+        color: var(--el-text-color-primary);
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        overflow: hidden;
+      }
+    }
+    .directory-toggle[aria-expanded="false"] ~ :not(.el-loading-mask) { display: none; }
+    .department-nodes { flex: none; height: min(200px, 26dvh); }
+    padding-block: 10px;
+    gap: 8px;
+  }
 }
 </style>

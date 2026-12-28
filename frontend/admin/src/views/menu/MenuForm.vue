@@ -1,11 +1,8 @@
 <script setup lang="ts">
 import { ref } from "vue";
-import ReCol from "@bit-labs.cn/owl-ui/components/ReCol";
 import { formRules } from "./rules";
 import type { MenuFormData } from "./types";
-import { transformI18n } from "@bit-labs.cn/owl-ui/plugins/i18n";
-import Segmented from "@bit-labs.cn/owl-ui/components/ReSegmented";
-import ReAnimateSelector from "@bit-labs.cn/owl-ui/components/ReAnimateSelector";
+import { transformI18n } from "@bit-labs.cn/owl-ui/i18n";
 import {
   menuTypeOptions,
   showLinkOptions,
@@ -16,35 +13,32 @@ import {
   frameLoadingOptions
 } from "./enums";
 
-const props = withDefaults(
-  defineProps<{ formInline: MenuFormData }>(),
-  {
-    formInline: () => ({
-      menuType: 0,
-      higherMenuOptions: [],
-      parentId: 0,
-      title: "",
-      name: "",
-      path: "",
-      component: "",
-      rank: 99,
-      redirect: "",
-      icon: "",
-      extraIcon: "",
-      enterTransition: "",
-      leaveTransition: "",
-      activePath: "",
-      auths: "",
-      frameSrc: "",
-      frameLoading: true,
-      keepAlive: false,
-      hiddenTag: false,
-      fixedTag: false,
-      showLink: true,
-      showParent: false
-    })
-  }
-);
+const props = withDefaults(defineProps<{ formInline: MenuFormData }>(), {
+  formInline: () => ({
+    menuType: 0,
+    higherMenuOptions: [],
+    parentId: 0,
+    title: "",
+    name: "",
+    path: "",
+    component: "",
+    rank: 99,
+    redirect: "",
+    icon: "",
+    extraIcon: "",
+    enterTransition: "",
+    leaveTransition: "",
+    activePath: "",
+    auths: "",
+    frameSrc: "",
+    frameLoading: true,
+    keepAlive: false,
+    hiddenTag: false,
+    fixedTag: false,
+    showLink: true,
+    showParent: false
+  })
+});
 
 const ruleFormRef = ref();
 const newFormInline = ref(props.formInline);
@@ -61,9 +55,9 @@ defineExpose({ getRef });
     ref="ruleFormRef"
     :model="newFormInline"
     :rules="formRules"
-    label-width="82px"
+    label-position="top"
   >
-    <el-row :gutter="30">
+    <el-row :gutter="20">
       <re-col>
         <el-form-item label="菜单类型">
           <Segmented
@@ -106,12 +100,7 @@ defineExpose({ getRef });
           />
         </el-form-item>
       </re-col>
-      <re-col
-        v-if="newFormInline.menuType !== 3"
-        :value="12"
-        :xs="24"
-        :sm="24"
-      >
+      <re-col v-if="newFormInline.menuType !== 3" :value="12" :xs="24" :sm="24">
         <el-form-item label="路由名称" prop="name">
           <el-input
             v-model="newFormInline.name"
@@ -121,12 +110,7 @@ defineExpose({ getRef });
         </el-form-item>
       </re-col>
 
-      <re-col
-        v-if="newFormInline.menuType !== 3"
-        :value="12"
-        :xs="24"
-        :sm="24"
-      >
+      <re-col v-if="newFormInline.menuType !== 3" :value="12" :xs="24" :sm="24">
         <el-form-item label="路由路径" prop="path">
           <el-input
             v-model="newFormInline.path"
@@ -201,12 +185,7 @@ defineExpose({ getRef });
         </el-form-item>
       </re-col>
 
-      <re-col
-        v-show="newFormInline.menuType < 2"
-        :value="12"
-        :xs="24"
-        :sm="24"
-      >
+      <re-col v-show="newFormInline.menuType < 2" :value="12" :xs="24" :sm="24">
         <el-form-item label="进场动画">
           <ReAnimateSelector
             v-model="newFormInline.enterTransition"
@@ -214,12 +193,7 @@ defineExpose({ getRef });
           />
         </el-form-item>
       </re-col>
-      <re-col
-        v-show="newFormInline.menuType < 2"
-        :value="12"
-        :xs="24"
-        :sm="24"
-      >
+      <re-col v-show="newFormInline.menuType < 2" :value="12" :xs="24" :sm="24">
         <el-form-item label="离场动画">
           <ReAnimateSelector
             v-model="newFormInline.leaveTransition"
@@ -242,12 +216,7 @@ defineExpose({ getRef });
           />
         </el-form-item>
       </re-col>
-      <re-col
-        v-if="newFormInline.menuType === 3"
-        :value="12"
-        :xs="24"
-        :sm="24"
-      >
+      <re-col v-if="newFormInline.menuType === 3" :value="12" :xs="24" :sm="24">
         <el-form-item label="权限标识" prop="auths">
           <el-input
             v-model="newFormInline.auths"
@@ -271,12 +240,7 @@ defineExpose({ getRef });
           />
         </el-form-item>
       </re-col>
-      <re-col
-        v-if="newFormInline.menuType === 1"
-        :value="12"
-        :xs="24"
-        :sm="24"
-      >
+      <re-col v-if="newFormInline.menuType === 1" :value="12" :xs="24" :sm="24">
         <el-form-item label="加载动画">
           <Segmented
             :modelValue="newFormInline.frameLoading ? 0 : 1"
@@ -327,12 +291,7 @@ defineExpose({ getRef });
         </el-form-item>
       </re-col>
 
-      <re-col
-        v-show="newFormInline.menuType < 2"
-        :value="12"
-        :xs="24"
-        :sm="24"
-      >
+      <re-col v-show="newFormInline.menuType < 2" :value="12" :xs="24" :sm="24">
         <el-form-item label="缓存页面">
           <Segmented
             :modelValue="newFormInline.keepAlive ? 0 : 1"
@@ -346,12 +305,7 @@ defineExpose({ getRef });
         </el-form-item>
       </re-col>
 
-      <re-col
-        v-show="newFormInline.menuType < 2"
-        :value="12"
-        :xs="24"
-        :sm="24"
-      >
+      <re-col v-show="newFormInline.menuType < 2" :value="12" :xs="24" :sm="24">
         <el-form-item label="标签页">
           <Segmented
             :modelValue="newFormInline.hiddenTag ? 1 : 0"
@@ -364,12 +318,7 @@ defineExpose({ getRef });
           />
         </el-form-item>
       </re-col>
-      <re-col
-        v-show="newFormInline.menuType < 2"
-        :value="12"
-        :xs="24"
-        :sm="24"
-      >
+      <re-col v-show="newFormInline.menuType < 2" :value="12" :xs="24" :sm="24">
         <el-form-item label="固定标签页">
           <Segmented
             :modelValue="newFormInline.fixedTag ? 0 : 1"

@@ -5,7 +5,7 @@ import type { TenantManagerGrantView } from "@bit-labs.cn/owl-admin-ui/api/tenan
 import {
   tableIndexColumn,
   type TablePaginationInput
-} from "@bit-labs.cn/owl-ui/utils/tableIndexColumn";
+} from "@bit-labs.cn/owl-ui/ui";
 
 interface CreateColumnsOptions {
   switchLoadMap: Ref<Record<string, boolean>>;
@@ -99,7 +99,7 @@ export function createColumns({
     {
       label: "操作",
       fixed: "right",
-      width: 190,
+      width: 206,
       slot: "operation"
     }
   ];

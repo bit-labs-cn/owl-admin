@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onMounted } from "vue";
-import { ElMessage } from "element-plus";
+import { notify } from "@bit-labs.cn/owl-ui/ui";
 import { useSetting } from "./useSetting";
 import type { SettingItem, SettingTreeNode } from "./types";
 import { ADMIN_PERMS } from "../../permissions";
@@ -55,19 +55,19 @@ function chooseImage(item: SettingItem) {
     const file = input.files?.[0];
     if (!file) return;
     if (file.type && !imageTypes.includes(file.type)) {
-      ElMessage.error("只支持 png、jpeg、gif、webp");
+      notify.error("只支持 png、jpeg、gif、webp");
       return;
     }
     const limit = imageLimit(item);
     if (file.size > limit) {
-      ElMessage.error(`图片不能超过 ${Math.ceil(limit / 1024)}KB`);
+      notify.error(`图片不能超过 ${Math.ceil(limit / 1024)}KB`);
       return;
     }
     const reader = new FileReader();
     reader.onload = () => {
       const text = typeof reader.result === "string" ? reader.result : "";
       if (!/^data:image\/(png|jpeg|gif|webp);base64,/.test(text)) {
-        ElMessage.error("只支持 png、jpeg、gif、webp");
+        notify.error("只支持 png、jpeg、gif、webp");
         return;
       }
       item.value = text;
@@ -80,13 +80,29 @@ function chooseImage(item: SettingItem) {
 
 <template>
   <div class="main">
+    <header class="owl-page-heading">
+      <div class="owl-page-intro">
+        <h2>系统配置</h2>
+      </div>
+    </header>
     <div v-loading="loading" class="setting-shell">
-      <el-empty v-if="!loading && treeData.length === 0" description="还没有可配置项" />
+      <el-empty
+        v-if="!loading && treeData.length === 0"
+        description="暂无配置项"
+      />
 
       <template v-else-if="treeData.length">
-        <aside class="setting-nav" aria-label="配置分组">
-          <section v-for="system in treeData" :key="system.id" class="setting-nav-group">
-            <button type="button" class="setting-system" @click="onNode(system)">
+        <aside class="setting-nav owl-surface" aria-label="配置分组">
+          <section
+            v-for="system in treeData"
+            :key="system.id"
+            class="setting-nav-group"
+          >
+            <button
+              type="button"
+              class="setting-system"
+              @click="onNode(system)"
+            >
               {{ system.label }}
             </button>
             <template v-for="group in systemNodes(system)" :key="group.id">
@@ -101,7 +117,6 @@ function chooseImage(item: SettingItem) {
                 @click="onNode(group)"
               >
                 <span>{{ group.label }}</span>
-                <code v-if="group.key" class="setting-nav-key">{{ group.key }}</code>
               </button>
               <button
                 v-for="child in group.children"
@@ -113,16 +128,18 @@ function chooseImage(item: SettingItem) {
                 @click="onNode(child)"
               >
                 <span>{{ child.label }}</span>
-                <code v-if="child.key" class="setting-nav-key">{{ child.key }}</code>
               </button>
             </template>
           </section>
         </aside>
 
-        <section class="setting-main">
+        <section class="setting-main owl-surface">
           <header v-if="currentGroup" class="setting-head">
             <p class="setting-kicker">
-              {{ currentSubsystem?.title }}<template v-if="currentParentTitle"> / {{ currentParentTitle }}</template>
+              {{ currentSubsystem?.title
+              }}<template v-if="currentParentTitle">
+                / {{ currentParentTitle }}</template
+              >
             </p>
             <h2 class="setting-title">{{ currentGroup.title }}</h2>
           </header>
@@ -136,8 +153,7 @@ function chooseImage(item: SettingItem) {
             >
               <div class="setting-copy">
                 <h3 class="setting-name">
-                  <span>{{ item.title }}</span>
-                  <code class="setting-key">{{ item.key }}</code>
+                  <span :title="item.key">{{ item.title }}</span>
                 </h3>
                 <p v-if="item.hint" class="setting-hint">{{ item.hint }}</p>
               </div>
@@ -157,10 +173,17 @@ function chooseImage(item: SettingItem) {
                   @change="onInt(item, $event)"
                 />
                 <div v-else-if="item.type === 'image'" class="setting-image">
-                  <img v-if="item.value" class="setting-preview" :src="item.value" alt="" />
+                  <img
+                    v-if="item.value"
+                    class="setting-preview"
+                    :src="item.value"
+                    alt=""
+                  />
                   <div class="setting-image-actions">
-                    <el-button @click="chooseImage(item)">选择图片</el-button>
-                    <el-button v-if="item.value" @click="item.value = ''">清除</el-button>
+                    <OwlButton intent="avatar" @click="chooseImage(item)">选择图片</OwlButton>
+                    <OwlButton intent="clear" v-if="item.value" @click="item.value = ''"
+                      >清除</OwlButton
+                    >
                   </div>
                 </div>
                 <el-input
@@ -175,11 +198,17 @@ function chooseImage(item: SettingItem) {
           </div>
 
           <footer class="setting-actions">
-            <el-button :disabled="saving || !currentGroup" @click="currentGroup && restore(currentGroup)">
+            <OwlButton
+              intent="reset"
+              :disabled="saving || !currentGroup"
+              @click="currentGroup && restore(currentGroup)"
+            >
               恢复默认
-            </el-button>
+            </OwlButton>
             <Perms :value="ADMIN_PERMS.setting.update">
-              <el-button type="primary" :loading="saving" @click="save">保存</el-button>
+              <OwlButton intent="save" type="primary" :loading="saving" @click="save"
+                >保存</OwlButton
+              >
             </Perms>
           </footer>
         </section>
@@ -192,18 +221,13 @@ function chooseImage(item: SettingItem) {
 .setting-shell {
   display: flex;
   align-items: stretch;
-  min-height: calc(100vh - 154px);
-  overflow: hidden;
-  background: var(--el-bg-color);
-  border: 1px solid var(--el-border-color-lighter);
-  border-radius: 12px;
+  gap: 12px;
+  min-height: calc(100dvh - 240px);
 }
 
 .setting-nav {
   flex: 0 0 228px;
   padding: 18px 12px 20px;
-  background: var(--el-fill-color-lighter);
-  border-right: 1px solid var(--el-border-color-lighter);
 }
 
 .setting-nav-group + .setting-nav-group {
@@ -244,12 +268,6 @@ function chooseImage(item: SettingItem) {
   line-height: 22px;
 }
 
-.setting-link .setting-nav-key {
-  color: var(--el-text-color-secondary);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 12px;
-  font-weight: 400;
-}
 
 .setting-link--nested {
   width: calc(100% - 36px);
@@ -266,8 +284,8 @@ function chooseImage(item: SettingItem) {
 }
 
 .setting-link.is-current {
-  background: var(--el-color-primary-light-9);
   color: var(--el-color-primary);
+  background: var(--el-color-primary-light-9);
   font-weight: 600;
 }
 
@@ -336,12 +354,6 @@ function chooseImage(item: SettingItem) {
   line-height: 22px;
 }
 
-.setting-key {
-  color: var(--el-text-color-secondary);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 12px;
-  font-weight: 400;
-}
 
 .setting-hint {
   max-width: 52em;

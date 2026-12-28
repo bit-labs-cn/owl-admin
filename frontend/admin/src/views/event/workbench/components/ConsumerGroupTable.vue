@@ -36,7 +36,7 @@ function stalled(row: EventConsumerGroup) {
       show-icon
       class="mb-3"
     />
-    <el-descriptions :column="4" border size="small" class="stream-meta">
+    <el-descriptions :column="4" class="owl-detail stream-meta">
       <el-descriptions-item label="应用">
         <el-tag type="primary" size="small">{{ appName || "—" }}</el-tag>
       </el-descriptions-item>

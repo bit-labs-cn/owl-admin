@@ -1,3 +1,16 @@
+import { onMounted, onBeforeUnmount } from "vue";
+
+export function useChartTheme(render: () => void) {
+  const observer = new MutationObserver(render);
+  onMounted(() =>
+    observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["style"]
+    })
+  );
+  onBeforeUnmount(() => observer.disconnect());
+}
+
 /**
  * 图表配色取自 Element Plus 的主题变量，跟随明暗主题与全局主题色；
  * ECharts 用 canvas 渲染，读不到 CSS 变量，必须在渲染时解析成具体色值。

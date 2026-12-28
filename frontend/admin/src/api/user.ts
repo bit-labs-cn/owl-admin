@@ -1,4 +1,4 @@
-import { http } from "@bit-labs.cn/owl-ui/utils/http";
+import { http, type Result, type ResultTable } from "@bit-labs.cn/owl-ui/core";
 
 export interface ImportUserError {
   row: number;

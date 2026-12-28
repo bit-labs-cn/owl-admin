@@ -18,7 +18,7 @@
 
 | 文件 | 职责 |
 |------|------|
-| `index.vue` | 页面壳：defineOptions({ name })、搜索表单、PureTableBar + pure-table、调用 useXList、打开 addDialog、传 formInline、beforeSure 中取 FormRef.validate 再请求 |
+| `index.vue` | 页面壳：defineOptions({ name })、搜索表单、OwlTableBar + OwlTable、调用 useXList、打开 dialogService.open、传 formInline、beforeSure 中取 FormRef.validate 再请求 |
 | `useXList.ts` 或 `useXList.tsx` | 列表状态：form、dataList、loading、pagination、switchLoadMap、onSearch、resetForm、handleSizeChange、handleCurrentChange、onChange（状态切换），内部调用对应 API |
 | `columns.tsx` | 表格列定义：createColumns({ switchLoadMap, onChange })，返回列数组，含 cellRenderer（如 el-switch）、formatter、slot: "operation" |
 | `Form.vue` | 弹窗表单：props formInline、ref 暴露 getRef() 返回 el-form 引用、rules、提交时由父页在 beforeSure 中校验并调用 API |
@@ -32,7 +32,7 @@
 3. 新增 `useNoticeList.ts`，封装 form、dataList、pagination、onSearch、API 调用。
 4. 新增 `columns.tsx`，`createColumns` 返回列配置。
 5. 新增 `NoticeForm.vue`，接收 `formInline`，暴露 `getRef()`。
-6. 在 `index.vue` 中用 `addDialog` + `contentRenderer: () => h(NoticeForm, ...)`，`beforeSure` 内 `FormRef.validate` 后调用 create/update API。
+6. 在 `index.vue` 中用 `dialogService.open` + `contentRenderer: () => h(NoticeForm, ...)`，`beforeSure` 内 `FormRef.validate` 后调用 create/update API。
 7. 在 `src/api/` 下新增或扩展 API 类（如 notice.ts），使用 `http.request`。
 8. 后端需配置对应菜单（path/component 为 `/system/notice/index`，name 为 `SystemNotice`）。
 

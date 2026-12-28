@@ -1,6 +1,6 @@
-import { reactive, ref, toRaw, computed, onMounted } from "vue";
+import { reactive, ref, computed, onMounted } from "vue";
 import type { PaginationProps } from "@pureadmin/table";
-import { ElMessageBox } from "element-plus";
+import { DEFAULT_PAGE_SIZE, confirmation } from "@bit-labs.cn/owl-ui/ui";
 import { userGroupAPI } from "@bit-labs.cn/owl-admin-ui/api/user-group";
 import { applyPageResult, useLatestRequest, usePaginationHandlers } from "../latestRequest";
 
@@ -11,7 +11,7 @@ export function useUserGroupList() {
   const switchLoadMap = ref({});
   const pagination = reactive<PaginationProps>({
     total: 0,
-    pageSize: 10,
+    pageSize: DEFAULT_PAGE_SIZE,
     currentPage: 1,
     background: true
   });
@@ -27,7 +27,7 @@ export function useUserGroupList() {
   function onBeforeStatusChange({ row, index }): Promise<boolean> {
     const actionText = row.status === 1 ? "停用" : "启用";
     const newStatus = row.status === 1 ? 2 : 1;
-    return ElMessageBox.confirm(
+    return confirmation.confirm(
       `确认要<strong>${actionText}</strong><strong style='color:var(--el-color-primary)'>${row.name}</strong>吗?`,
       "系统提示",
       {
@@ -64,15 +64,18 @@ export function useUserGroupList() {
     });
   }
 
+  const applied = ref({ ...form });
   const runSearch = useLatestRequest(loading);
   async function onSearch() {
+    const query = { ...form };
     await runSearch(
       () => userGroupAPI.getList({
-        ...toRaw(form),
+        ...query,
         page: pagination.currentPage,
         pageSize: pagination.pageSize
       }),
       res => {
+        applied.value = query;
         applyPageResult(pagination, res as any, dataList);
       }
     );
@@ -92,6 +95,7 @@ export function useUserGroupList() {
   });
 
   return {
+    applied,
     form,
     loading,
     dataList,

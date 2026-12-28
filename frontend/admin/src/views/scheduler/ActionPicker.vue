@@ -100,7 +100,7 @@ defineExpose({ open });
 </script>
 
 <template>
-  <el-dialog
+  <OwlDialog
     v-model="visible"
     title="选择要调用的方法"
     width="900px"
@@ -177,27 +177,25 @@ defineExpose({ open });
 
     <template #footer>
       <div class="footer-row">
-        <span class="footer-tip">
-          {{ selectedAction ? `已选择：${selectedAction.name}` : "请在右侧选择一个方法" }}
-        </span>
+        <span v-if="selectedAction" class="footer-tip">{{ selectedAction.name }}</span>
         <span>
-          <el-button @click="visible = false">取消</el-button>
-          <el-button type="primary" :disabled="!selectedAction" @click="confirm">
+          <OwlButton intent="cancel" type="info" plain @click="visible = false">取消</OwlButton>
+          <OwlButton intent="confirm" type="primary" :disabled="!selectedAction" @click="confirm">
             确定
-          </el-button>
+          </OwlButton>
         </span>
       </div>
     </template>
-  </el-dialog>
+  </OwlDialog>
 </template>
 
 <style lang="scss" scoped>
 .action-picker {
   display: flex;
-  height: 420px;
+  height: clamp(280px, 52dvh, 480px);
   overflow: hidden;
   border: 1px solid var(--el-border-color-lighter);
-  border-radius: 6px;
+  border-radius: var(--owl-radius-md);
 }
 
 .app-panel {
@@ -365,6 +363,7 @@ defineExpose({ open });
 }
 
 .footer-row {
+  > :last-child { margin-left: auto; }
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -373,5 +372,19 @@ defineExpose({ open });
 .footer-tip {
   font-size: 12px;
   color: var(--el-text-color-secondary);
+}
+
+@container (max-width: 620px) {
+  .action-picker { flex-direction: column; height: auto; }
+  .app-panel { width: 100%; min-width: 0; border: none; }
+  .app-list { display: flex; gap: 6px; overflow-x: auto; }
+  .app-item { flex: none; width: auto; gap: 8px; }
+  .action-panel { min-width: 0; }
+  .action-list { overflow: visible; }
+  .action-toolbar { flex-wrap: wrap; gap: 8px; }
+}
+@media (max-width: 700px) {
+  .footer-row { justify-content: flex-end; flex-wrap: wrap; }
+  .footer-tip { display: none; }
 }
 </style>

@@ -1,3 +1,4 @@
+import { DEFAULT_PAGE_SIZE } from "@bit-labs.cn/owl-ui/ui";
 import { applyPageResult, useLatestRequest, usePaginationHandlers } from "../latestRequest";
 import { reactive, ref, onMounted, toRaw } from "vue";
 import type { PaginationProps } from "@pureadmin/table";
@@ -15,7 +16,7 @@ export function usePositionList() {
   const switchLoadMap = ref<Record<number, { loading: boolean }>>({});
   const pagination = reactive<PaginationProps>({
     total: 0,
-    pageSize: 10,
+    pageSize: DEFAULT_PAGE_SIZE,
     currentPage: 1,
     background: true
   });

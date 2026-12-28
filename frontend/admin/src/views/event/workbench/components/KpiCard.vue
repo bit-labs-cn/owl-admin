@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { ReNormalCountTo } from "@bit-labs.cn/owl-ui/components/ReCountTo";
 
 const props = defineProps<{
   title: string;

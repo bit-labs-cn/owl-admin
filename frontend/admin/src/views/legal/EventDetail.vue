@@ -21,7 +21,7 @@ const createdAt = computed(() =>
       :closable="false"
       class="mb-3"
     />
-    <el-descriptions :column="2" border>
+    <el-descriptions class="owl-detail" :column="2">
       <el-descriptions-item label="昵称">{{ event.nickname || "—" }}</el-descriptions-item>
       <el-descriptions-item label="账号">{{ event.username || "—" }}</el-descriptions-item>
       <el-descriptions-item label="条款">{{ event.documentName }}</el-descriptions-item>

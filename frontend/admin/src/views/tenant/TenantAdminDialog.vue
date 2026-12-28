@@ -107,13 +107,14 @@ defineExpose({ getRef, getFormData: () => formData.value });
       :closable="false"
       show-icon
       class="mb-4"
-      title="指定后，目标用户将成为本租户唯一的超级管理员（原租户超管将自动取消超管身份）。"
+      title="新超管将替换原超管，原账号失去超管权限。"
     />
     <el-form
+      class="owl-field-grid"
+      label-position="top"
       ref="ruleFormRef"
       :model="formData"
       :rules="rules"
-      label-width="110px"
     >
       <el-form-item label="当前租户">
         <span>{{ tenant.name }}（{{ tenant.code }}）</span>
@@ -127,7 +128,7 @@ defineExpose({ getRef, getFormData: () => formData.value });
           }}
         </span>
       </el-form-item>
-      <el-form-item label="指定方式" prop="mode">
+      <el-form-item class="full-field" label="指定方式" prop="mode">
         <el-radio-group
           v-model="formData.mode"
           @change="val => handleModeChange(val as 'existing' | 'create')"
@@ -137,7 +138,7 @@ defineExpose({ getRef, getFormData: () => formData.value });
         </el-radio-group>
       </el-form-item>
 
-      <el-form-item
+      <el-form-item class="full-field"
         v-if="formData.mode === 'existing'"
         label="选择用户"
         prop="userId"

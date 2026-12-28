@@ -58,7 +58,13 @@ function getFormData() {
   const data = newFormInline.value;
   const items = data.items.map((item, index) => {
     if (data.kind === "reader") {
-      return { documentKey: item.documentKey, required: false, groupKey: "", wording: "", sort: index + 1 };
+      return {
+        documentKey: item.documentKey,
+        required: false,
+        groupKey: "",
+        wording: "",
+        sort: index + 1
+      };
     }
     return { ...item, sort: index + 1 };
   });
@@ -74,23 +80,46 @@ defineExpose({ getRef, getFormData });
 </script>
 
 <template>
-  <el-form ref="ruleFormRef" :model="newFormInline" :rules="rules" label-width="72px">
+  <el-form
+    class="owl-field-grid"
+    ref="ruleFormRef"
+    :model="newFormInline"
+    :rules="rules"
+    label-position="top"
+  >
     <el-form-item label="标识" prop="key">
-      <el-input v-model="newFormInline.key" :disabled="!!newFormInline.id" clearable placeholder="例如 register、site" />
+      <el-input
+        v-model="newFormInline.key"
+        :disabled="!!newFormInline.id"
+        clearable
+        placeholder="例如 register、site"
+      />
     </el-form-item>
     <el-form-item label="名称" prop="name">
-      <el-input v-model="newFormInline.name" clearable placeholder="给人看的名称" />
+      <el-input
+        v-model="newFormInline.name"
+        clearable
+        placeholder="给人看的名称"
+      />
     </el-form-item>
-    <el-form-item label="用途" prop="kind">
+    <el-form-item class="full-field" label="用途" prop="kind">
       <el-radio-group v-model="newFormInline.kind">
         <el-radio value="consent">同意，用来勾选</el-radio>
         <el-radio value="reader">阅读，用来排顶栏</el-radio>
       </el-radio-group>
     </el-form-item>
-    <el-form-item label="条款">
+    <el-form-item class="full-field" label="条款">
       <div class="items">
-        <div v-for="(item, index) in newFormInline.items" :key="index" class="item">
-          <el-select v-model="item.documentKey" placeholder="选择条款" class="doc">
+        <div
+          v-for="(item, index) in newFormInline.items"
+          :key="index"
+          class="item"
+        >
+          <el-select
+            v-model="item.documentKey"
+            placeholder="选择条款"
+            class="doc"
+          >
             <el-option
               v-for="doc in documents.filter(item => item.status === 'enabled')"
               :key="doc.key"
@@ -99,13 +128,23 @@ defineExpose({ getRef, getFormData });
             />
           </el-select>
           <template v-if="newFormInline.kind === 'consent'">
-            <el-input v-model="item.groupKey" placeholder="勾选组，同组一个框" class="group" />
-            <el-input v-model="item.wording" placeholder="勾选文案" class="wording" />
+            <el-input
+              v-model="item.groupKey"
+              placeholder="勾选组，同组一个框"
+              class="group"
+            />
+            <el-input
+              v-model="item.wording"
+              placeholder="勾选文案"
+              class="wording"
+            />
             <el-checkbox v-model="item.required">必选</el-checkbox>
           </template>
-          <el-button link type="danger" @click="removeItem(index)">移除</el-button>
+          <OwlButton intent="remove" link type="danger" @click="removeItem(index)"
+            >移除</OwlButton
+          >
         </div>
-        <el-button type="primary" link @click="addItem">添加条款</el-button>
+        <OwlButton intent="add" type="primary" link @click="addItem">添加条款</OwlButton>
       </div>
     </el-form-item>
   </el-form>
@@ -134,5 +173,9 @@ defineExpose({ getRef, getFormData });
 
 .wording {
   width: 180px;
+}
+@container (max-width: 600px) {
+  .item { padding: 12px; background: var(--owl-heading); border-radius: var(--owl-radius-md); }
+  .doc, .group, .wording { width: 100%; }
 }
 </style>

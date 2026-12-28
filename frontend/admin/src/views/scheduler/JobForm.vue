@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from "vue";
-import { message } from "@bit-labs.cn/owl-ui/utils/message";
+import { message } from "@bit-labs.cn/owl-ui/ui";
 import {
   getSchedulerActionOptions,
   getSchedulerActions
@@ -12,7 +12,10 @@ import {
   scriptTypeOptions
 } from "./constants";
 import { describeCron } from "./cronPreset";
-import { applyActionParamDefaults, buildSchedulerJobPayload } from "./jobPayload";
+import {
+  applyActionParamDefaults,
+  buildSchedulerJobPayload
+} from "./jobPayload";
 import CronBuilder from "./CronBuilder.vue";
 import ActionPicker from "./ActionPicker.vue";
 import type {
@@ -190,9 +193,19 @@ defineExpose({ getRef, getPayload });
 </script>
 
 <template>
-  <el-form ref="ruleFormRef" :model="newFormInline" :rules="rules" label-width="110px">
+  <el-form
+    ref="ruleFormRef"
+    :model="newFormInline"
+    :rules="rules"
+    label-position="top"
+  >
+    <h3 class="owl-section-title">基本信息</h3>
     <el-form-item label="任务名称" prop="name">
-      <el-input v-model="newFormInline.name" clearable placeholder="例如：每天 8 点前台开机" />
+      <el-input
+        v-model="newFormInline.name"
+        clearable
+        placeholder="例如：每天 8 点前台开机"
+      />
     </el-form-item>
     <el-form-item label="任务说明" prop="description">
       <el-input
@@ -203,13 +216,18 @@ defineExpose({ getRef, getPayload });
       />
     </el-form-item>
 
+    <h3 class="owl-section-title">调度规则</h3>
     <el-form-item label="执行时间" prop="cron">
       <div class="cron-field">
         <div class="cron-display">
           <span class="cron-readable">{{ cronReadable }}</span>
-          <code class="cron-expression">{{ newFormInline.cron || "未配置" }}</code>
+          <code class="cron-expression">{{
+            newFormInline.cron || "未配置"
+          }}</code>
         </div>
-        <el-button type="primary" plain @click="openCronBuilder">设置时间</el-button>
+        <OwlButton intent="schedule" type="primary" plain @click="openCronBuilder"
+          >设置时间</OwlButton
+        >
       </div>
     </el-form-item>
 
@@ -223,27 +241,48 @@ defineExpose({ getRef, getPayload });
 
     <div class="inline-row">
       <el-form-item label="超时（秒）" prop="timeoutSeconds">
-        <el-input-number v-model="newFormInline.timeoutSeconds" :min="1" :max="86400" />
+        <el-input-number
+          v-model="newFormInline.timeoutSeconds"
+          :min="1"
+          :max="86400"
+        />
       </el-form-item>
       <el-form-item label="最大尝试" prop="maxAttempts">
-        <el-input-number v-model="newFormInline.maxAttempts" :min="1" :max="10" />
+        <el-input-number
+          v-model="newFormInline.maxAttempts"
+          :min="1"
+          :max="10"
+        />
       </el-form-item>
       <el-form-item label="重试间隔（秒）" prop="retryBackoffSeconds">
-        <el-input-number v-model="newFormInline.retryBackoffSeconds" :min="0" :max="86400" />
+        <el-input-number
+          v-model="newFormInline.retryBackoffSeconds"
+          :min="0"
+          :max="86400"
+        />
       </el-form-item>
     </div>
 
     <el-form-item label="并发策略" prop="overlapPolicy">
       <el-radio-group v-model="newFormInline.overlapPolicy">
-        <el-radio v-for="item in overlapOptions" :key="item.value" :value="item.value">
+        <el-radio
+          v-for="item in overlapOptions"
+          :key="item.value"
+          :value="item.value"
+        >
           {{ item.label }}
         </el-radio>
       </el-radio-group>
     </el-form-item>
 
+    <h3 class="owl-section-title">执行配置</h3>
     <el-form-item label="执行方式" prop="scriptType">
       <el-radio-group v-model="newFormInline.scriptType">
-        <el-radio v-for="item in scriptTypeOptions" :key="item.value" :value="item.value">
+        <el-radio
+          v-for="item in scriptTypeOptions"
+          :key="item.value"
+          :value="item.value"
+        >
           {{ item.label }}
         </el-radio>
       </el-radio-group>
@@ -259,7 +298,9 @@ defineExpose({ getRef, getPayload });
           >
             <template v-if="selectedAction">
               <div class="action-display-head">
-                <span class="action-display-name">{{ selectedAction.name }}</span>
+                <span class="action-display-name">{{
+                  selectedAction.name
+                }}</span>
                 <el-tag size="small" type="info">
                   {{ selectedAction.group || "其它" }}
                 </el-tag>
@@ -269,12 +310,12 @@ defineExpose({ getRef, getPayload });
               </p>
             </template>
             <span v-else class="action-display-placeholder">
-              选择子系统登记的方法（可按系统浏览方法与说明）
+              未选择方法
             </span>
           </div>
-          <el-button :loading="actionsLoading" @click="openActionPicker">
+          <OwlButton intent="select" :loading="actionsLoading" @click="openActionPicker">
             {{ selectedAction ? "更换方法" : "选择方法" }}
-          </el-button>
+          </OwlButton>
         </div>
       </el-form-item>
 
@@ -308,7 +349,11 @@ defineExpose({ getRef, getPayload });
             v-else-if="param.type === 'int'"
             v-model="newFormInline.actionParams[param.name]"
             type="number"
-            :placeholder="param.min != null && param.max != null ? `${param.min} ~ ${param.max}` : '请输入整数'"
+            :placeholder="
+              param.min != null && param.max != null
+                ? `${param.min} ~ ${param.max}`
+                : '请输入整数'
+            "
             @change="onParamChange(param)"
           />
           <el-switch
@@ -325,7 +370,9 @@ defineExpose({ getRef, getPayload });
             :placeholder="param.placeholder"
             clearable
           />
-          <div v-if="param.description" class="param-hint">{{ param.description }}</div>
+          <div v-if="param.description" class="param-hint">
+            {{ param.description }}
+          </div>
         </el-form-item>
       </template>
     </template>
@@ -341,10 +388,18 @@ defineExpose({ getRef, getPayload });
         </el-select>
       </el-form-item>
       <el-form-item label="请求地址" prop="httpURL">
-        <el-input v-model="newFormInline.httpURL" clearable placeholder="https://example.com/hook" />
+        <el-input
+          v-model="newFormInline.httpURL"
+          clearable
+          placeholder="https://example.com/hook"
+        />
       </el-form-item>
       <el-form-item label="Content-Type" prop="httpContentType">
-        <el-input v-model="newFormInline.httpContentType" clearable placeholder="application/json" />
+        <el-input
+          v-model="newFormInline.httpContentType"
+          clearable
+          placeholder="application/json"
+        />
       </el-form-item>
       <el-form-item label="请求头" prop="httpHeaders">
         <el-input
@@ -363,7 +418,11 @@ defineExpose({ getRef, getPayload });
         />
       </el-form-item>
       <el-form-item label="成功状态码" prop="httpSuccessStatus">
-        <el-input v-model="newFormInline.httpSuccessStatus" clearable placeholder="留空表示 2xx 都算成功" />
+        <el-input
+          v-model="newFormInline.httpSuccessStatus"
+          clearable
+          placeholder="留空表示 2xx 都算成功"
+        />
       </el-form-item>
     </template>
 
@@ -377,7 +436,11 @@ defineExpose({ getRef, getPayload });
         />
       </el-form-item>
       <el-form-item label="工作目录" prop="shellWorkingDir">
-        <el-input v-model="newFormInline.shellWorkingDir" clearable placeholder="留空沿用服务进程的工作目录" />
+        <el-input
+          v-model="newFormInline.shellWorkingDir"
+          clearable
+          placeholder="留空沿用服务进程的工作目录"
+        />
       </el-form-item>
     </template>
   </el-form>
@@ -478,9 +541,10 @@ defineExpose({ getRef, getPayload });
 }
 
 .inline-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0 12px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(168px, 100%), 1fr));
+  gap: 0 14px;
+  :deep(.el-input-number) { width: 100%; }
 }
 
 .param-hint {

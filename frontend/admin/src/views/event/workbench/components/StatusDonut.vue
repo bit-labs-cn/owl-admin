@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from "vue";
 import { useDark, useECharts } from "@pureadmin/utils";
-import { eventPalette } from "../../theme";
+import { eventPalette, useChartTheme } from "../../theme";
 import { eventPriorityLabel, eventPriorityTag } from "../../status";
 import { formatDuration, formatUnix } from "../../format";
 import type { EventOldestPending, EventOutboxSummary } from "../../types";
@@ -23,6 +23,8 @@ function percent(value: number) {
   if (!total.value) return "0%";
   return `${((value / total.value) * 100).toFixed(1)}%`;
 }
+
+useChartTheme(render);
 
 function render() {
   const palette = eventPalette();

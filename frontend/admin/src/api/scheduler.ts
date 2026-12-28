@@ -1,4 +1,4 @@
-import { http } from "@bit-labs.cn/owl-ui/utils/http";
+import { http } from "@bit-labs.cn/owl-ui/core";
 
 /** 定时任务列表 */
 export const getSchedulerJobs = (params?: object) => {

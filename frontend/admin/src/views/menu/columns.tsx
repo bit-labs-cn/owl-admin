@@ -1,7 +1,6 @@
 import { h } from "vue";
-import { transformI18n } from "@bit-labs.cn/owl-ui/plugins/i18n";
-import { useRenderIcon } from "@bit-labs.cn/owl-ui/components/ReIcon/src/hooks";
-import { tableIndexColumn } from "@bit-labs.cn/owl-ui/utils/tableIndexColumn";
+import { transformI18n } from "@bit-labs.cn/owl-ui/i18n";
+import { useRenderIcon, tableIndexColumn } from "@bit-labs.cn/owl-ui/ui";
 
 export function createColumns(): TableColumnList {
   return [

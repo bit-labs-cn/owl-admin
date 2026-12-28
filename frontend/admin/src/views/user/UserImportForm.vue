@@ -1,18 +1,15 @@
 <template>
   <div class="user-import">
-    <el-alert
-      type="info"
-      :closable="false"
-      show-icon
-      class="import-tip"
-      title="请先下载模板，按「用户账号 / 用户昵称 / 初始密码」等列填写后上传。归属部门填完整路径（如 总公司/研发部），角色填角色名称（多个用逗号分隔），均可留空表示不绑定。仅支持 .xlsx，单次最多 2000 行。"
-    />
-
-    <div class="import-actions">
+    <div class="owl-import-guide">
+      <p>先下载模板，填写用户账号、昵称和初始密码，再上传 Excel 文件。</p>
+      <p>部门填写完整路径，例如「总公司/研发部」。角色填写名称，多个角色用逗号分隔。两项均可留空。</p>
+      <p>支持 .xlsx 格式，每次最多导入 2000 行。</p>
+    </div>
+    <div class="owl-import-actions">
       <Perms :value="ADMIN_PERMS.user.importTemplate">
-        <el-button :loading="downloading" @click="downloadTemplate">
+        <OwlButton intent="download" :loading="downloading" @click="downloadTemplate">
           下载导入模板
-        </el-button>
+        </OwlButton>
       </Perms>
       <Perms :value="ADMIN_PERMS.user.import">
         <el-upload
@@ -22,7 +19,7 @@
           :disabled="uploading"
           @change="onFileChange"
         >
-          <el-button type="primary" :loading="uploading">选择 Excel 并导入</el-button>
+          <OwlButton intent="import" type="primary" :loading="uploading">选择 Excel 并导入</OwlButton>
         </el-upload>
       </Perms>
     </div>
@@ -36,7 +33,8 @@
           <span class="bad">{{ result.failed }}</span>
         </p>
         <Perms :value="ADMIN_PERMS.user.exportImportErrors">
-          <el-button
+          <OwlButton
+            intent="export"
             v-if="result.errors?.length"
             type="warning"
             plain
@@ -45,7 +43,7 @@
             @click="exportErrors"
           >
             导出错误
-          </el-button>
+          </OwlButton>
         </Perms>
       </div>
       <el-table
@@ -69,7 +67,7 @@
 <script setup lang="ts">
 import { ref } from "vue";
 import type { UploadFile } from "element-plus";
-import { message } from "@bit-labs.cn/owl-ui/utils/message";
+import { message } from "@bit-labs.cn/owl-ui/ui";
 import {
   userManageAPI,
   type ImportUserResult
@@ -179,21 +177,13 @@ async function exportErrors() {
 </script>
 
 <style scoped>
-.import-tip {
-  margin-bottom: 16px;
-}
-.import-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
-  align-items: center;
-}
 .import-result {
   margin-top: 16px;
   font-size: 13px;
 }
 .import-result-header {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 12px;

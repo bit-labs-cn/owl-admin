@@ -52,8 +52,7 @@ async function fetchUsers() {
   userList.value = res?.data?.list ?? [];
   userPagination.total = res?.total ?? 0;
   userPagination.pageSize = res?.pageSize ?? userPagination.pageSize;
-  userPagination.currentPage =
-    res?.currentPage ?? userPagination.currentPage;
+  userPagination.currentPage = res?.currentPage ?? userPagination.currentPage;
   userLoading.value = false;
 
   await nextTick();
@@ -123,7 +122,7 @@ watch(
       ref="ruleFormRef"
       :model="newFormInline"
       :rules="rules"
-      label-width="100px"
+      label-position="top"
     >
       <el-row :gutter="20">
         <el-col :span="12">
@@ -184,9 +183,9 @@ watch(
             @keyup.enter="searchUsers"
             @clear="searchUsers"
           />
-          <el-button size="small" type="primary" @click="searchUsers">
+          <OwlButton intent="search" size="small" type="primary" plain @click="searchUsers">
             搜索
-          </el-button>
+          </OwlButton>
         </div>
       </div>
 
@@ -206,7 +205,10 @@ watch(
         <el-table-column prop="phone" label="手机号" min-width="120" />
         <el-table-column label="状态" width="70">
           <template #default="{ row }">
-            <el-tag :type="row.status === 1 ? 'success' : 'danger'" size="small">
+            <el-tag
+              :type="row.status === 1 ? 'success' : 'danger'"
+              size="small"
+            >
               {{ row.status === 1 ? "启用" : "停用" }}
             </el-tag>
           </template>
@@ -243,6 +245,8 @@ watch(
 
 .user-select-header {
   display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   margin-bottom: 8px;
@@ -256,6 +260,8 @@ watch(
 
 .user-search {
   display: flex;
+  max-width: 100%;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
 }

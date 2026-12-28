@@ -1,7 +1,10 @@
 import dayjs from "dayjs";
 import type { Ref } from "vue";
-import { tableIndexColumn, type TablePaginationInput } from "@bit-labs.cn/owl-ui/utils/tableIndexColumn";
-import { hasPerms } from "@bit-labs.cn/owl-ui/utils/auth";
+import {
+  tableIndexColumn,
+  type TablePaginationInput
+} from "@bit-labs.cn/owl-ui/ui";
+import { hasPerms } from "@bit-labs.cn/owl-ui/core";
 import { ADMIN_PERMS } from "../../permissions";
 
 export function createColumns({
@@ -15,9 +18,8 @@ export function createColumns({
 }): TableColumnList {
   return [
     tableIndexColumn(pagination),
-    { label: "岗位编号", prop: "id", width: 100 },
-    { label: "岗位名称", prop: "name", minWidth: 160 },
-    { label: "备注", prop: "remark", align: "left", minWidth: 200 },
+    { label: "岗位名称", prop: "name", className: "owl-cell-title", minWidth: 160 },
+    { label: "备注", prop: "remark", className: "owl-cell-meta", align: "left", minWidth: 200 },
     {
       label: "状态",
       prop: "status",
@@ -39,7 +41,7 @@ export function createColumns({
     },
     {
       label: "创建时间",
-      prop: "createdAt",
+      prop: "createdAt", className: "owl-cell-meta",
       minWidth: 160,
       formatter: ({ createdAt }) =>
         dayjs(createdAt).format("YYYY-MM-DD HH:mm:ss")

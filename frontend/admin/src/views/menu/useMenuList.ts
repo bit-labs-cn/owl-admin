@@ -1,6 +1,6 @@
 import { reactive, ref, onMounted } from "vue";
 import { menuApi } from "@bit-labs.cn/owl-admin-ui/api/menu";
-import { transformI18n } from "@bit-labs.cn/owl-ui/plugins/i18n";
+import { transformI18n } from "@bit-labs.cn/owl-ui/i18n";
 import { isAllEmpty } from "@pureadmin/utils";
 import { useLatestRequest } from "../latestRequest";
 

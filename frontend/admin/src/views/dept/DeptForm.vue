@@ -1,37 +1,31 @@
 <script setup lang="ts">
 import { ref } from "vue";
-import ReCol from "@bit-labs.cn/owl-ui/components/ReCol";
 import { formRules } from "./rules";
-import type { DeptFormData } from "./types";
-import { usePublicHooks } from "../hooks";
+import { DepartmentStatus, type DeptFormData } from "./types";
 
-const props = withDefaults(
-  defineProps<{ formInline: DeptFormData }>(),
-  {
-    formInline: () => ({
-      id: "0",
-      higherDeptOptions: [],
-      parentId: "0",
-      name: "",
-      principal: "",
-      phone: "",
-      email: "",
-      sort: 0,
-      status: 1,
-      description: ""
-    })
-  }
-);
+const props = withDefaults(defineProps<{ formInline: DeptFormData }>(), {
+  formInline: () => ({
+    id: "0",
+    higherDeptOptions: [],
+    parentId: "0",
+    name: "",
+    principal: "",
+    phone: "",
+    email: "",
+    sort: 0,
+    status: DepartmentStatus.Enabled,
+    description: ""
+  })
+});
 
 const ruleFormRef = ref();
-const { switchStyle } = usePublicHooks();
 const newFormInline = ref(props.formInline);
 
 function getRef() {
   return ruleFormRef.value;
 }
 
-defineExpose({ getRef });
+defineExpose({ getRef, getFormData: () => newFormInline.value });
 </script>
 
 <template>
@@ -39,9 +33,9 @@ defineExpose({ getRef });
     ref="ruleFormRef"
     :model="newFormInline"
     :rules="formRules"
-    label-width="82px"
+    label-position="top"
   >
-    <el-row :gutter="30">
+    <el-row :gutter="20">
       <re-col>
         <el-form-item label="上级部门">
           <el-cascader
@@ -120,11 +114,11 @@ defineExpose({ getRef });
           <el-switch
             v-model="newFormInline.status"
             inline-prompt
-            :active-value="1"
-            :inactive-value="0"
+            :active-value="DepartmentStatus.Enabled"
+            :inactive-value="DepartmentStatus.Disabled"
             active-text="启用"
             inactive-text="停用"
-            :style="switchStyle"
+            style="--el-switch-on-color: var(--el-color-success)"
           />
         </el-form-item>
       </re-col>

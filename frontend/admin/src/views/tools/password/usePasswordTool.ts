@@ -1,5 +1,5 @@
 import { computed, reactive, ref } from "vue";
-import { ElMessage } from "element-plus";
+import { notify } from "@bit-labs.cn/owl-ui/ui";
 import { passwordToolAPI } from "@bit-labs.cn/owl-admin-ui/api/password-tool";
 
 export function usePasswordTool() {
@@ -21,11 +21,11 @@ export function usePasswordTool() {
 
   async function generate() {
     if (!charsetSelected.value) {
-      ElMessage.error("请至少选择一种字符");
+      notify.error("请至少选择一种字符");
       return;
     }
     if (!form.length || !form.count) {
-      ElMessage.error("请填写长度和条数");
+      notify.error("请填写长度和条数");
       return;
     }
     generating.value = true;
@@ -40,11 +40,11 @@ export function usePasswordTool() {
   async function hashPassword() {
     const password = plain.value;
     if (!password) {
-      ElMessage.error("请输入明文");
+      notify.error("请输入明文");
       return;
     }
     if (new TextEncoder().encode(password).length > 72) {
-      ElMessage.error("密码不能超过 72 个字节");
+      notify.error("密码不能超过 72 个字节");
       return;
     }
     hashing.value = true;
@@ -60,9 +60,9 @@ export function usePasswordTool() {
     if (!text) return;
     try {
       await navigator.clipboard.writeText(text);
-      ElMessage.success("已复制");
+      notify.success("已复制");
     } catch {
-      ElMessage.error("复制失败");
+      notify.error("复制失败");
     }
   }
 

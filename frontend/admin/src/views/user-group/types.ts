@@ -1,3 +1,8 @@
+export enum UserGroupStatus {
+  Enabled = 1,
+  Disabled = 2
+}
+
 export interface UserGroupFormData {
   id?: string;
   name: string;

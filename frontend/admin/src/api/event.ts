@@ -1,4 +1,4 @@
-import { http } from "@bit-labs.cn/owl-ui/utils/http";
+import { http } from "@bit-labs.cn/owl-ui/core";
 
 /** 事件总线工作台聚合数据 */
 export const getEventWorkbench = (params?: object) => {

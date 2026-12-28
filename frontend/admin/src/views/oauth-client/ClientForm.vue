@@ -94,14 +94,14 @@ defineExpose({ validate });
     </el-form-item>
     <div class="field-head">
       <strong><i>*</i> 登录回调地址</strong>
-      <el-button type="primary" link @click="draft.redirect_uris.push('')">＋ 添加地址</el-button>
+      <OwlButton intent="add" type="primary" link @click="draft.redirect_uris.push('')">添加地址</OwlButton>
     </div>
     <el-form-item v-for="(_, i) in draft.redirect_uris" :key="i"
       :prop="'redirect_uris.' + i" :rules="addressRules(draft.redirect_uris)">
       <el-input v-model="draft.redirect_uris[i]" :aria-label="'登录回调地址 ' + (i + 1)"
         placeholder="https://app.example.com/oauth2/owl/callback" />
-      <el-button v-if="draft.redirect_uris.length > 1" text type="danger"
-        @click="draft.redirect_uris.splice(i, 1); form?.clearValidate()">移除</el-button>
+      <OwlButton intent="remove" v-if="draft.redirect_uris.length > 1" text type="danger"
+        @click="draft.redirect_uris.splice(i, 1); form?.clearValidate()">移除</OwlButton>
     </el-form-item>
     <el-form-item label="允许访问的范围" prop="allowed_scopes"
       :rules="[{ validator: validateScopes, trigger: 'change' }]">
@@ -120,13 +120,13 @@ defineExpose({ validate });
       <el-collapse-item title="登出回调与签名设置" name="logout">
         <div class="field-head">
           <strong>登出后跳转地址</strong>
-          <el-button type="primary" link @click="draft.post_logout_redirect_uris.push('')">＋ 添加地址</el-button>
+          <OwlButton intent="add" type="primary" link @click="draft.post_logout_redirect_uris.push('')">添加地址</OwlButton>
         </div>
         <el-form-item v-for="(_, i) in draft.post_logout_redirect_uris" :key="i"
           :prop="'post_logout_redirect_uris.' + i" :rules="addressRules(draft.post_logout_redirect_uris)">
           <el-input v-model="draft.post_logout_redirect_uris[i]" :aria-label="'登出后跳转地址 ' + (i + 1)"
             placeholder="https://app.example.com/signed-out" />
-          <el-button text type="danger" @click="draft.post_logout_redirect_uris.splice(i, 1); form?.clearValidate()">移除</el-button>
+          <OwlButton intent="remove" text type="danger" @click="draft.post_logout_redirect_uris.splice(i, 1); form?.clearValidate()">移除</OwlButton>
         </el-form-item>
         <el-form-item label="后端登出通知地址" prop="backchannel_logout_uri"
           :rules="[{ validator: validateNotification, trigger: 'blur' }]">

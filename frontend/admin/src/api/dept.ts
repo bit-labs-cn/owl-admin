@@ -1,4 +1,4 @@
-import { http } from "@bit-labs.cn/owl-ui/utils/http";
+import { http, type Result } from "@bit-labs.cn/owl-ui/core";
 
 class DeptAPI {
   createDept = (data?: object) => {

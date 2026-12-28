@@ -1,12 +1,19 @@
 import dayjs from "dayjs";
-import userAvatar from "@bit-labs.cn/owl-ui/assets/user.jpg";
+import {
+  tableIndexColumn,
+  type TablePaginationInput
+} from "@bit-labs.cn/owl-ui/ui";
 import type { Ref } from "vue";
-import { tableIndexColumn, type TablePaginationInput } from "@bit-labs.cn/owl-ui/utils/tableIndexColumn";
-import { hasPerms } from "@bit-labs.cn/owl-ui/utils/auth";
+import { hasPerms } from "@bit-labs.cn/owl-ui/core";
 import { ADMIN_PERMS } from "../../permissions";
 
+import { UserSex, UserStatus } from "./types";
+
 /** 与后端 model.UserSourceLabel 保持一致，来源选项接口返回前先显示中文。 */
-function sourceText(source: string | undefined, labels: Record<string, string>) {
+function sourceText(
+  source: string | undefined,
+  labels: Record<string, string>
+) {
   const key = source ?? "";
   if (labels[key]) return labels[key];
   switch (key) {
@@ -47,31 +54,43 @@ export function createColumns({
       label: "勾选列",
       type: "selection",
       fixed: "left",
+      width: 44,
       reserveSelection: true
     },
-    tableIndexColumn(pagination),
+    tableIndexColumn(pagination, 56),
     {
-      label: "用户头像",
-      prop: "avatar",
+      label: "用户",
+      prop: "nickname",
+      className: "owl-cell-title",
+      minWidth: 180,
       cellRenderer: ({ row }) => (
-        <el-image
-          fit="cover"
-          preview-teleported={true}
-          src={row.avatar || userAvatar}
-          preview-src-list={Array.of(row.avatar || userAvatar)}
-          class="w-[24px] h-[24px] rounded-full align-middle"
-        />
-      ),
-      width: 90
+        <span class="user-name">
+          {row.avatar ? (
+            <el-image
+              fit="cover"
+              preview-teleported={true}
+              src={row.avatar}
+              preview-src-list={[row.avatar]}
+              class="user-avatar"
+            />
+          ) : (
+            <span aria-hidden="true" class="user-initial">
+              {Array.from(String(row.nickname || row.username || "用"))[0]}
+            </span>
+          )}
+          <span class="owl-entity-text">
+            <strong title={row.nickname}>{row.nickname || row.username || "—"}</strong>
+            {row.nickname && row.username && <small title={row.username}>{row.username}</small>}
+          </span>
+        </span>
+      )
     },
-    { label: "用户昵称", prop: "nickname", minWidth: 130 },
-    { label: "账号", prop: "username", minWidth: 130 },
     {
       label: "角色",
       prop: "roles",
-      minWidth: 130,
+      minWidth: 100,
       cellRenderer: ({ row }) => {
-        const roles = row.roles;
+        const roles = row.roles ?? [];
         if (roles.length === 0) {
           return <el-tag type="info">未分配角色</el-tag>;
         }
@@ -90,7 +109,8 @@ export function createColumns({
     {
       label: "部门",
       prop: "depts",
-      minWidth: 130,
+      minWidth: 92,
+      showOverflowTooltip: true,
       cellRenderer: ({ row }) => {
         const depts = row.depts ?? [];
         if (depts.length === 0) return <span class="text-gray-400">—</span>;
@@ -100,30 +120,22 @@ export function createColumns({
     {
       label: "性别",
       prop: "sex",
-      minWidth: 90,
-      cellRenderer: ({ row, props }) => (
-        <el-tag
-          size={props.size}
-          type={row.sex === 1 ? "danger" : null}
-          effect="plain"
-        >
-          {row.sex === 1 ? "女" : "男"}
-        </el-tag>
-      )
+      width: 60,
+      cellRenderer: ({ row }) => (row.sex === UserSex.Female ? "女" : "男")
     },
-    { label: "手机号码", prop: "phone", minWidth: 90 },
+    { label: "手机号码", prop: "phone", minWidth: 124 },
     {
       label: "来源",
       prop: "source",
-      minWidth: 120,
+      minWidth: 86,
       cellRenderer: ({ row }) => sourceText(row.source, sourceLabelMap)
     },
     {
       label: "状态",
       prop: "status",
-      minWidth: 90,
+      minWidth: 86,
       cellRenderer: scope => {
-        if (scope.row.status === 3) {
+        if (scope.row.status === UserStatus.Pending) {
           return <el-tag type="warning">待审核</el-tag>;
         }
         return (
@@ -131,8 +143,8 @@ export function createColumns({
             size={scope.props.size === "small" ? "small" : "default"}
             loading={switchLoadMap.value[scope.index]?.loading}
             v-model={scope.row.status}
-            active-value={1}
-            inactive-value={2}
+            active-value={UserStatus.Enabled}
+            inactive-value={UserStatus.Disabled}
             active-text="已启用"
             inactive-text="已停用"
             inline-prompt
@@ -145,11 +157,15 @@ export function createColumns({
     },
     {
       label: "创建时间",
-      minWidth: 90,
+      minWidth: 154,
       prop: "createTime",
-      formatter: ({ createTime }) =>
-        dayjs(createTime).format("YYYY-MM-DD HH:mm:ss")
+      className: "owl-cell-meta",
+      cellRenderer: ({ row }) => (
+        <time title={dayjs(row.createTime).format("YYYY-MM-DD HH:mm:ss")}>
+          {dayjs(row.createTime).format("YYYY-MM-DD HH:mm")}
+        </time>
+      )
     },
-    { label: "操作", fixed: "right", width: 280, slot: "operation" }
+    { label: "操作", fixed: "right", width: 221, slot: "operation" }
   ];
 }

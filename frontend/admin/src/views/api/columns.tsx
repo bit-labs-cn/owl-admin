@@ -1,4 +1,4 @@
-import { tableIndexColumn } from "@bit-labs.cn/owl-ui/utils/tableIndexColumn";
+import { tableIndexColumn } from "@bit-labs.cn/owl-ui/ui";
 
 export function createColumns(): TableColumnList {
   return [
@@ -7,7 +7,7 @@ export function createColumns(): TableColumnList {
     { label: "请求方式", prop: "method" },
     { label: "路由分组", prop: "group" },
     { label: "接口地址", prop: "path" },
-    { label: "接口名称", prop: "name", align: "left" },
+    { label: "接口名称", prop: "name", className: "owl-cell-title", align: "left" },
     { label: "接口描述", prop: "description", align: "left" },
     { label: "授权码", prop: "permission" },
     {

@@ -41,6 +41,7 @@ export const ADMIN_PERMS = {
     delete: "admin:role:Delete",
     changeStatus: "admin:role:ChangeStatus",
     getUsers: "admin:role:GetUsersByRoleID",
+    getMenuIds: "admin:role:GetRoleMenuIDs",
     assignMenus: "admin:role:AssignMenusToRole",
     saveDataScope: "admin:role:SaveDataScope"
   },

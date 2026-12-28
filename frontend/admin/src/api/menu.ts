@@ -1,4 +1,4 @@
-import { http } from "@bit-labs.cn/owl-ui/utils/http";
+import { http } from "@bit-labs.cn/owl-ui/core";
 
 class MenuAPI {
   /** 获取可用于分配的菜单，包含按钮 */

@@ -1,5 +1,5 @@
 import dayjs from "dayjs";
-import { tableIndexColumn, type TablePaginationInput } from "@bit-labs.cn/owl-ui/utils/tableIndexColumn";
+import { tableIndexColumn, type TablePaginationInput } from "@bit-labs.cn/owl-ui/ui";
 import type { LegalEventRow } from "./types";
 
 export function createEventColumns(
@@ -13,9 +13,9 @@ export function createEventColumns(
       prop: "userLabel",
       minWidth: 140,
       cellRenderer: ({ row }) => (
-        <el-button link type="primary" onClick={() => openUser(row)}>
+        <owl-button link type="primary" onClick={() => openUser(row)}>
           {row.userLabel || "未知用户"}
-        </el-button>
+        </owl-button>
       )
     },
     { label: "条款", prop: "documentName", minWidth: 160, align: "left" },

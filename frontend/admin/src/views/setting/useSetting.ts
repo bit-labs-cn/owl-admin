@@ -1,8 +1,7 @@
 import { computed, ref } from "vue";
-import { ElMessageBox } from "element-plus";
-import { rememberSettings, settingValue } from "@bit-labs.cn/owl-ui/config/settings";
+import { confirmation } from "@bit-labs.cn/owl-ui/ui";
+import { rememberSettings, settingValue, loadPublicSettings } from "@bit-labs.cn/owl-ui/core";
 import { settingAPI } from "@bit-labs.cn/owl-admin-ui/api/setting";
-import { loadPublicSettings } from "@bit-labs.cn/owl-ui/config/loadPublicSettings";
 import { indexSettingValues } from "./settingPaths";
 import type { SettingGroup, SettingSubsystem, SettingTreeNode } from "./types";
 
@@ -81,7 +80,7 @@ export function useSetting() {
 
   async function restore(group: SettingGroup) {
     try {
-      await ElMessageBox.confirm(`确定把「${group.title}」恢复为默认值吗？`, "恢复默认", {
+      await confirmation.confirm(`确定把「${group.title}」恢复为默认值吗？`, "恢复默认", {
         draggable: true,
         closeOnClickModal: false,
         closeOnPressEscape: false

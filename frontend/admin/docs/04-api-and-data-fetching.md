@@ -15,7 +15,7 @@
 
 ## 标准步骤（新增 API）
 
-1. 在 `src/api/` 下新增或扩展模块，从 `@bit-labs.cn/owl-ui/utils/http` 引入 `http`。
+1. 在 `src/api/` 下新增或扩展模块，从 `@bit-labs.cn/owl-ui/core` 引入 `http`。
 2. 定义方法：GET 列表用 `params`，POST/PUT 用 `data`；路径与后端一致（如 `/api/v1/notice`）。
 3. 需要静默失败时传第三参 `{ silentMessage: true }`。
 4. 在对应 useXList 或页面中调用，分页参数与后端字段名一致（如 page、pageSize、currentPage）。

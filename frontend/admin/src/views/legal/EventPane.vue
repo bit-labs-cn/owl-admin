@@ -5,14 +5,23 @@ import { createEventColumns } from "./eventColumns";
 import EventDetail from "./EventDetail.vue";
 import LegalSwitch from "./LegalSwitch.vue";
 import type { LegalEventRow } from "./types";
-import { dialogService } from "@bit-labs.cn/owl-ui/components/ReDialog";
-import { PureTableBar } from "@bit-labs.cn/owl-ui/components/RePureTableBar";
-import { useRenderIcon } from "@bit-labs.cn/owl-ui/components/ReIcon/src/hooks";
-import Refresh from "@iconify-icons/ep/refresh";
+import { useDialog } from "@bit-labs.cn/owl-ui/ui";
+
+const dialogService = useDialog();
 
 const formRef = ref();
-const { form, documents, scenes, loading, dataList, pagination, onSearch, resetForm, handleSizeChange, handleCurrentChange } =
-  useEventList();
+const {
+  form,
+  documents,
+  scenes,
+  loading,
+  dataList,
+  pagination,
+  onSearch,
+  resetForm,
+  handleSizeChange,
+  handleCurrentChange
+} = useEventList();
 
 function openUser(row: LegalEventRow) {
   dialogService.open({
@@ -31,56 +40,86 @@ const columns = computed(() => createEventColumns(pagination, openUser));
 </script>
 
 <template>
-  <div>
-    <el-form ref="formRef" :inline="true" :model="form" class="search-form bg-bg_color pl-8 pt-[12px]">
-      <el-form-item label="条款：" prop="documentKey">
-        <el-select v-model="form.documentKey" placeholder="全部" clearable class="!w-[180px]">
-          <el-option v-for="item in documents" :key="item.key" :label="item.name" :value="item.key" />
-        </el-select>
-      </el-form-item>
-      <el-form-item label="场景：" prop="sceneKey">
-        <el-select v-model="form.sceneKey" placeholder="全部" clearable class="!w-[180px]">
-          <el-option v-for="item in scenes" :key="item.key" :label="item.name" :value="item.key" />
-        </el-select>
-      </el-form-item>
-      <el-form-item label="动作：" prop="action">
-        <el-select v-model="form.action" placeholder="全部" clearable class="!w-[120px]">
-          <el-option label="同意" value="accept" />
-          <el-option label="拒绝" value="decline" />
-          <el-option label="撤回" value="withdraw" />
-        </el-select>
-      </el-form-item>
-      <el-form-item>
-        <el-button type="primary" :icon="useRenderIcon('ri:search-line')" :loading="loading" @click="onSearch">
-          搜索
-        </el-button>
-        <el-button :icon="useRenderIcon(Refresh)" @click="resetForm(formRef)">重置</el-button>
-      </el-form-item>
-    </el-form>
-    <PureTableBar title="同意记录" :columns="columns" @refresh="onSearch">
+  <div class="owl-list-pane">
+    <OwlTableBar title="同意记录" :loading="loading" :total="pagination.total" :columns="columns" @refresh="onSearch">
+      <template #filters>
+        <OwlSearchBar
+          @submit.prevent="onSearch"
+          ref="formRef"
+          :inline="true"
+          :model="form"
+          class="search-form"
+        >
+          <el-form-item prop="documentKey">
+            <el-select
+              aria-label="条款"
+              placeholder="全部条款"
+              v-model="form.documentKey"
+              clearable
+              class="!w-[138px]"
+            >
+              <el-option
+                v-for="item in documents"
+                :key="item.key"
+                :label="item.name"
+                :value="item.key"
+              />
+            </el-select>
+          </el-form-item>
+          <el-form-item prop="sceneKey">
+            <el-select
+              aria-label="场景"
+              placeholder="全部场景"
+              v-model="form.sceneKey"
+              clearable
+              class="!w-[138px]"
+            >
+              <el-option
+                v-for="item in scenes"
+                :key="item.key"
+                :label="item.name"
+                :value="item.key"
+              />
+            </el-select>
+          </el-form-item>
+          <el-form-item prop="action">
+            <el-select
+              aria-label="动作"
+              placeholder="全部动作"
+              v-model="form.action"
+              clearable
+              class="!w-[138px]"
+            >
+              <el-option label="同意" value="accept" />
+              <el-option label="拒绝" value="decline" />
+              <el-option label="撤回" value="withdraw" />
+            </el-select>
+          </el-form-item>
+          <el-form-item>
+            <OwlButton intent="search" type="primary" plain :loading="loading" native-type="submit">
+              搜索
+            </OwlButton>
+            <OwlButton intent="reset" plain @click="resetForm(formRef)">重置</OwlButton>
+          </el-form-item>
+        </OwlSearchBar>
+      </template>
       <template #title>
         <LegalSwitch />
       </template>
       <template #default="{ size, dynamicColumns }">
-        <pure-table
-          border
-          adaptive
-          :adaptiveConfig="{ offsetBottom: 160 }"
-          align-whole="center"
+        <OwlTable
+          height="100%"
+          align-whole="left"
           row-key="id"
           :loading="loading"
           :size="size"
           :data="dataList"
           :columns="dynamicColumns"
           :pagination="{ ...pagination, size }"
-          :header-cell-style="{
-            background: 'var(--el-fill-color-light)',
-            color: 'var(--el-text-color-primary)'
-          }"
           @page-size-change="handleSizeChange"
           @page-current-change="handleCurrentChange"
         />
       </template>
-    </PureTableBar>
+    </OwlTableBar>
   </div>
 </template>

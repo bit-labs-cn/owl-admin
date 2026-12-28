@@ -1,10 +1,15 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from "vue";
-import echarts from "@bit-labs.cn/owl-ui/plugins/echarts";
+import echarts from "@bit-labs.cn/owl-ui/charts";
 
 const props = defineProps<{
   labels: string[];
-  series: { name: string; color: string; data: Array<number | null>; area?: boolean }[];
+  series: {
+    name: string;
+    color: string;
+    data: Array<number | null>;
+    area?: boolean;
+  }[];
   yMax?: number;
   formatValue?: (value: number) => string;
 }>();
@@ -29,14 +34,24 @@ function render() {
   chart.setOption(
     {
       animationDurationUpdate: 280,
+      backgroundColor: "transparent",
       grid: { top: 32, right: 12, bottom: 24, left: 58 },
-      legend: { top: 0, right: 0, icon: "circle", itemWidth: 8, itemHeight: 8, textStyle: { fontSize: 12 } },
+      legend: {
+        top: 0,
+        right: 0,
+        icon: "circle",
+        itemWidth: 8,
+        itemHeight: 8,
+        textStyle: { fontSize: 12 }
+      },
       tooltip: {
         trigger: "axis",
         valueFormatter: (value: number | string) => {
           const numeric = typeof value === "number" ? value : Number(value);
           if (!Number.isFinite(numeric)) return "";
-          return props.formatValue ? props.formatValue(numeric) : String(numeric);
+          return props.formatValue
+            ? props.formatValue(numeric)
+            : String(numeric);
         }
       },
       xAxis: {
@@ -51,7 +66,8 @@ function render() {
         max: props.yMax,
         axisLabel: {
           fontSize: 11,
-          formatter: (value: number) => (props.formatValue ? props.formatValue(value) : String(value))
+          formatter: (value: number) =>
+            props.formatValue ? props.formatValue(value) : String(value)
         },
         splitLine: { lineStyle: { type: "dashed" } }
       },
@@ -62,7 +78,9 @@ function render() {
         showSymbol: false,
         connectNulls: false,
         data: item.data,
-        color: item.color,
+        color: getComputedStyle(document.documentElement)
+          .getPropertyValue(item.color)
+          .trim(),
         lineStyle: { width: 2 },
         areaStyle: item.area ? { opacity: 0.16 } : undefined
       }))
@@ -79,7 +97,10 @@ onMounted(() => {
   render();
   window.addEventListener("resize", resize);
   observer = new MutationObserver(() => render());
-  observer.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
+  observer.observe(document.documentElement, {
+    attributes: true,
+    attributeFilter: ["class", "style"]
+  });
 });
 
 onBeforeUnmount(() => {

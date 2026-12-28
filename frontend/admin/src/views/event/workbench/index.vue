@@ -1,14 +1,7 @@
 <script setup lang="ts">
 import { computed, h, ref, watch } from "vue";
 import { useRouter } from "vue-router";
-import { ElMessageBox } from "element-plus";
-import { message } from "@bit-labs.cn/owl-ui/utils/message";
-import { dialogService } from "@bit-labs.cn/owl-ui/components/ReDialog";
-import ReCol from "@bit-labs.cn/owl-ui/components/ReCol";
-import Segmented from "@bit-labs.cn/owl-ui/components/ReSegmented";
-import { useRenderIcon } from "@bit-labs.cn/owl-ui/components/ReIcon/src/hooks";
-import Refresh from "@iconify-icons/ep/refresh";
-import Delete from "@iconify-icons/ep/delete";
+import { confirmation, message, useDialog } from "@bit-labs.cn/owl-ui/ui";
 import { cleanupConsumers } from "@bit-labs.cn/owl-admin-ui/api/event";
 import { ADMIN_PERMS } from "../../../permissions";
 import KpiCard from "./components/KpiCard.vue";
@@ -20,8 +13,11 @@ import RecentFailureList from "./components/RecentFailureList.vue";
 import ConsumersCleanupForm from "./components/ConsumersCleanupForm.vue";
 import { useWorkbench } from "./useWorkbench";
 import { formatDuration, formatUnix } from "../format";
-import { confirmRetryOutbox, openOutboxDetail } from "../useEventActions";
+import { useEventActions } from "../useEventActions";
+const { confirmRetryOutbox, openOutboxDetail } = useEventActions();
 import type { EventOutboxRow } from "../types";
+
+const dialogService = useDialog();
 
 defineOptions({ name: "EventBusWorkbench" });
 
@@ -85,7 +81,8 @@ const kpiCards = computed(() => {
       value: outbox?.failed ?? 0,
       unit: "条",
       tone: "danger" as const,
-      hint: (outbox?.failed ?? 0) > 0 ? "可在事件记录中查看并重投" : "投递链路正常",
+      hint:
+        (outbox?.failed ?? 0) > 0 ? "可在事件记录中查看并重投" : "投递链路正常",
       query: { tab: "outbox", status: "2" }
     },
     {
@@ -126,10 +123,10 @@ function openCleanupConsumers() {
     beforeSure: done => {
       const formEl = consumersCleanupFormRef.value?.getRef();
       const data = consumersCleanupFormRef.value?.getFormData();
-      formEl?.validate(async (valid: boolean) => {
+      return formEl?.validate(async (valid: boolean) => {
         if (!valid) return;
         try {
-          await ElMessageBox.confirm(
+          await confirmation.confirm(
             `将删除空闲超过 ${data.idleDays} 天、且没有滞留消息的消费者记录，确认继续吗？`,
             "确认清理",
             {
@@ -170,35 +167,33 @@ function openCleanupConsumers() {
 
 <template>
   <div class="main">
-    <el-card shadow="never" class="toolbar-card">
-      <div class="toolbar">
-        <div class="toolbar-title">
-          <span class="title">事件总线工作台</span>
+    <header class="owl-page-heading">
+      <div class="owl-page-intro">
+        <h2>
+          运行概况
           <el-tag size="small" :type="isMemoryDriver ? 'warning' : 'success'">
             {{ driverLabel }}
           </el-tag>
-          <span class="muted">
-            统计近 {{ days }} 天 · 更新于 {{ formatUnix(data?.generatedAt) }}
-          </span>
-        </div>
-        <div class="toolbar-actions">
-          <Segmented v-model="days" :options="rangeOptions" />
-          <el-switch
-            :model-value="autoRefresh"
-            active-text="自动刷新"
-            @update:model-value="toggleAutoRefresh"
-          />
-          <el-button
-            type="primary"
-            :icon="useRenderIcon(Refresh)"
-            :loading="loading"
-            @click="load()"
-          >
-            刷新
-          </el-button>
-        </div>
+        </h2>
+        <p>统计近 {{ days }} 天 · 更新于 {{ formatUnix(data?.generatedAt) }}</p>
       </div>
-    </el-card>
+      <div class="toolbar-actions">
+        <Segmented v-model="days" :options="rangeOptions" />
+        <el-switch
+          :model-value="autoRefresh"
+          active-text="自动刷新"
+          @update:model-value="toggleAutoRefresh"
+        />
+        <OwlButton
+          intent="refresh"
+          type="primary"
+          :loading="loading"
+          @click="load()"
+        >
+          刷新
+        </OwlButton>
+      </div>
+    </header>
 
     <el-alert
       v-if="error"
@@ -260,7 +255,9 @@ function openCleanupConsumers() {
             </div>
           </template>
           <StatusDonut
-            :summary="data?.outbox ?? { total: 0, pending: 0, sent: 0, failed: 0 }"
+            :summary="
+              data?.outbox ?? { total: 0, pending: 0, sent: 0, failed: 0 }
+            "
             :oldest="data?.oldestPending ?? null"
           />
         </el-card>
@@ -273,7 +270,10 @@ function openCleanupConsumers() {
               <span class="panel-title">事件类型 TOP 10</span>
             </div>
           </template>
-          <RankBarChart :items="data?.topTypes ?? []" empty-text="统计范围内还没有事件" />
+          <RankBarChart
+            :items="data?.topTypes ?? []"
+            empty-text="统计范围内还没有事件"
+          />
         </el-card>
       </re-col>
 
@@ -302,14 +302,14 @@ function openCleanupConsumers() {
                   lag 为未投递条数，pending 为已投递未确认条数
                 </span>
                 <Perms :value="ADMIN_PERMS.event.cleanupConsumers">
-                  <el-button
+                  <OwlButton
+                    intent="delete"
                     link
                     type="primary"
-                    :icon="useRenderIcon(Delete)"
                     @click="openCleanupConsumers"
                   >
                     清理僵尸消费者
-                  </el-button>
+                  </OwlButton>
                 </Perms>
               </span>
             </div>
@@ -342,38 +342,8 @@ function openCleanupConsumers() {
 </template>
 
 <style lang="scss" scoped>
-.main {
-  margin: 16px 16px 0;
-}
-
-.toolbar-card {
-  margin-bottom: 16px;
-  border-color: var(--owl-border-color, rgba(0, 0, 0, 0.06));
-}
-
-.toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.toolbar-title {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-  align-items: center;
-}
-
-.title {
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--el-text-color-primary);
-}
-
 .muted {
-  font-size: 12px;
+  font-size: 13px;
   color: var(--el-text-color-secondary);
 }
 
@@ -406,7 +376,7 @@ function openCleanupConsumers() {
 }
 
 .panel-title {
-  font-size: 14px;
+  font-size: 16px;
   font-weight: 600;
   color: var(--el-text-color-primary);
 }

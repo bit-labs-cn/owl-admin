@@ -117,33 +117,34 @@ defineExpose({ getRef, getFormData });
 
 <template>
   <el-form
+    class="owl-field-grid"
     ref="ruleFormRef"
     :model="formData"
     :rules="rules"
-    label-width="110px"
+    label-position="top"
   >
     <el-alert
       type="info"
       :closable="false"
       show-icon
       class="!mb-4"
-      title="被授权用户切入所选组织后即拥有该组织超管权限，但不会在目标租户成员表中创建该账号；所有操作均按操作日志可审计。"
+      title="授权后可作为超管进入所选组织，不新增组织成员。操作将记录在日志中。"
     />
 
     <template v-if="isEdit">
-      <el-form-item label="授权用户">
+      <el-form-item class="full-field" label="授权用户">
         <el-input :model-value="readonlyUsername" disabled />
       </el-form-item>
     </template>
     <template v-else>
-      <el-form-item label="账号方式">
+      <el-form-item class="full-field" label="账号方式">
         <el-radio-group v-model="formData.mode" @change="handleModeChange">
           <el-radio value="existing">选择已有全局用户</el-radio>
           <el-radio value="create">新建运维账号</el-radio>
         </el-radio-group>
       </el-form-item>
 
-      <el-form-item
+      <el-form-item class="full-field"
         v-if="formData.mode === 'existing'"
         label="目标用户"
         prop="userId"
@@ -193,7 +194,7 @@ defineExpose({ getRef, getFormData });
       </template>
     </template>
 
-    <el-form-item label="可管理组织" prop="tenantCodes">
+    <el-form-item class="full-field" label="可管理组织" prop="tenantCodes">
       <el-select
         v-model="formData.tenantCodes"
         multiple
@@ -212,14 +213,14 @@ defineExpose({ getRef, getFormData });
       </el-select>
     </el-form-item>
 
-    <el-form-item label="授权状态" prop="status">
+    <el-form-item class="full-field" label="授权状态" prop="status">
       <el-radio-group v-model="formData.status">
         <el-radio :value="1">启用</el-radio>
         <el-radio :value="2">停用</el-radio>
       </el-radio-group>
     </el-form-item>
 
-    <el-form-item label="备注" prop="remark">
+    <el-form-item class="full-field" label="备注" prop="remark">
       <el-input
         v-model="formData.remark"
         type="textarea"

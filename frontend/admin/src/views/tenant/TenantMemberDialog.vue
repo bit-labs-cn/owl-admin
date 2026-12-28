@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref } from "vue";
 import type { PaginationProps } from "@pureadmin/table";
-import { ElMessage } from "element-plus";
-import { hasPerms } from "@bit-labs.cn/owl-ui/utils/auth";
+import { notify } from "@bit-labs.cn/owl-ui/ui";
+import { hasPerms } from "@bit-labs.cn/owl-ui/core";
 import { userManageAPI } from "@bit-labs.cn/owl-admin-ui/api/user";
 import {
   tenantAPI,
@@ -87,7 +87,7 @@ async function searchUsers(query = "") {
 
 async function handleAddMember() {
   if (!addForm.userId) {
-    ElMessage.warning("请先选择要加入租户的用户");
+    notify.warning("请先选择要加入租户的用户");
     return;
   }
   submitting.value = true;
@@ -170,7 +170,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="tenant-member-dialog">
+  <div class="owl-member-list">
     <div
       v-if="canUpsert"
       class="flex flex-wrap items-center gap-3 mb-4 pb-3 border-b border-[var(--el-border-color-lighter)]"
@@ -198,18 +198,13 @@ onMounted(() => {
         />
       </el-select>
       <el-checkbox v-model="addForm.isAdmin">设为租户管理员</el-checkbox>
-      <el-button
-        type="primary"
-        :loading="submitting"
-        @click="handleAddMember"
-      >
+      <OwlButton intent="add" type="primary" :loading="submitting" @click="handleAddMember">
         添加成员
-      </el-button>
+      </OwlButton>
     </div>
 
-    <div class="table-wrap">
+    <div class="owl-member-table">
       <el-table :data="dataList" v-loading="loading" border>
-        <el-table-column label="用户ID" prop="userId" width="180" />
         <el-table-column label="账号" prop="username" min-width="110" />
         <el-table-column label="昵称" prop="nickname" min-width="120">
           <template #default="{ row }">
@@ -259,14 +254,15 @@ onMounted(() => {
               @confirm="handleRemoveMember(row)"
             >
               <template #reference>
-                <el-button
+                <OwlButton
+                  intent="remove"
                   link
                   type="danger"
                   size="small"
                   :loading="rowLoadingMap[row.userId]"
                 >
                   移除
-                </el-button>
+                </OwlButton>
               </template>
             </el-popconfirm>
             <span v-else class="text-gray-400">-</span>
@@ -288,17 +284,3 @@ onMounted(() => {
     </div>
   </div>
 </template>
-
-<style scoped>
-.tenant-member-dialog {
-  padding: 8px 4px;
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-}
-
-.table-wrap {
-  max-height: min(55vh, 440px);
-  overflow: auto;
-}
-</style>

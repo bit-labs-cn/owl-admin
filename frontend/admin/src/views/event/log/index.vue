@@ -26,7 +26,7 @@ provide("eventLogTab", tab);
 </script>
 
 <template>
-  <div class="main">
+  <div class="owl-list-page">
     <OutboxPane
       v-if="tab === 'outbox'"
       :key="`outbox-${initialStatus}`"
@@ -39,9 +39,3 @@ provide("eventLogTab", tab);
     />
   </div>
 </template>
-
-<style lang="scss" scoped>
-.main {
-  margin: 16px 16px 0;
-}
-</style>

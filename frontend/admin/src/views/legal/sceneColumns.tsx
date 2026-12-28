@@ -1,4 +1,4 @@
-import { tableIndexColumn, type TablePaginationInput } from "@bit-labs.cn/owl-ui/utils/tableIndexColumn";
+import { tableIndexColumn, type TablePaginationInput } from "@bit-labs.cn/owl-ui/ui";
 
 export function createSceneColumns(pagination?: TablePaginationInput): TableColumnList {
   return [
@@ -13,6 +13,6 @@ export function createSceneColumns(pagination?: TablePaginationInput): TableColu
       align: "left",
       formatter: ({ itemSummary }) => itemSummary || "还没有条款"
     },
-    { label: "操作", fixed: "right", width: 160, slot: "operation" }
+    { label: "操作", fixed: "right", width: 180, slot: "operation" }
   ];
 }

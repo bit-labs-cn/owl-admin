@@ -1,8 +1,13 @@
+import { DEFAULT_PAGE_SIZE } from "@bit-labs.cn/owl-ui/ui";
 import { reactive, ref, onMounted } from "vue";
 import type { PaginationProps } from "@pureadmin/table";
 import { isAllEmpty } from "@pureadmin/utils";
 import { getOperationLogsList } from "@bit-labs.cn/owl-admin-ui/api/system";
-import { applyPageResult, useLatestRequest, usePaginationHandlers } from "../latestRequest";
+import {
+  applyPageResult,
+  useLatestRequest,
+  usePaginationHandlers
+} from "../latestRequest";
 
 export function useOperationLogList() {
   const form = reactive({
@@ -19,7 +24,7 @@ export function useOperationLogList() {
   const loading = ref(true);
   const pagination = reactive<PaginationProps>({
     total: 0,
-    pageSize: 20,
+    pageSize: DEFAULT_PAGE_SIZE,
     currentPage: 1,
     background: true
   });
@@ -56,12 +61,18 @@ export function useOperationLogList() {
       payload.createdAt = `${start},${end}`;
     }
 
-    await runSearch(() => getOperationLogsList(payload), res => {
-      applyPageResult(pagination, res as any, dataList);
-    });
+    await runSearch(
+      () => getOperationLogsList(payload),
+      res => {
+        applyPageResult(pagination, res as any, dataList);
+      }
+    );
   }
 
-  const { handleSizeChange, handleCurrentChange } = usePaginationHandlers(pagination, onSearch);
+  const { handleSizeChange, handleCurrentChange } = usePaginationHandlers(
+    pagination,
+    onSearch
+  );
 
   onMounted(() => {
     onSearch();

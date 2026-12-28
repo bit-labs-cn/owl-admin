@@ -1,3 +1,8 @@
+export enum RoleStatus {
+  Enabled = 1,
+  Disabled = 0
+}
+
 export interface RoleFormData {
   id: string;
   name: string;

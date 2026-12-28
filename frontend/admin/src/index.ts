@@ -12,11 +12,10 @@ const notifyViewModules = Object.fromEntries(
 
 export default defineSubsystem({
   name: "admin",
-  login: { accountPicker: true },
   viewModulesPathPrefix: "/system",
   viewModules: {
     ...import.meta.glob("./views/**/*.{vue,tsx}"),
     ...notifyViewModules
   },
-  layoutSlots: notification.layoutSlots
+  extensions: notification.extensions
 });

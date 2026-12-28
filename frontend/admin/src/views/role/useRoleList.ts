@@ -1,11 +1,11 @@
 import { applyPageResult, useLatestRequest, usePaginationHandlers } from "../latestRequest";
-import { type Ref, reactive, ref, onMounted, watch, computed, toRaw } from "vue";
+import { type Ref, reactive, ref, onMounted, watch, computed } from "vue";
 import type { PaginationProps } from "@pureadmin/table";
-import { ElMessage, ElMessageBox } from "element-plus";
+import { DEFAULT_PAGE_SIZE, notify, confirmation } from "@bit-labs.cn/owl-ui/ui";
 import { roleAPI } from "@bit-labs.cn/owl-admin-ui/api/role";
 import { menuApi } from "@bit-labs.cn/owl-admin-ui/api/menu";
 
-import { transformI18n } from "@bit-labs.cn/owl-ui/plugins/i18n";
+import { transformI18n } from "@bit-labs.cn/owl-ui/i18n";
 import { getKeyList } from "@pureadmin/utils";
 
 /** 与后端 `router.MenuType` 一致；在拉取菜单后写回节点，避免树节点插槽里反复计算 */
@@ -54,6 +54,8 @@ export function useRoleList(menuTreeRef: Ref) {
   const treeIds = ref<string[]>([]);
   const treeData = ref<unknown[]>([]);
   const isShow = ref(false);
+  const initialMenuIds = ref<Array<string | number>>([]);
+  let menuRequest = 0;
   const loading = ref(true);
   const treeSearchValue = ref();
   const switchLoadMap = ref({});
@@ -66,7 +68,7 @@ export function useRoleList(menuTreeRef: Ref) {
   const treeProps = { value: "id", label: "meta.title", children: "children" };
   const pagination = reactive<PaginationProps>({
     total: 0,
-    pageSize: 10,
+    pageSize: DEFAULT_PAGE_SIZE,
     currentPage: 1,
     background: true
   });
@@ -80,7 +82,7 @@ export function useRoleList(menuTreeRef: Ref) {
   ]);
 
   function onChange({ row, index }) {
-    ElMessageBox.confirm(
+    confirmation.confirm(
       `确认要<strong>${row.status === 0 ? "停用" : "启用"}</strong><strong style='color:var(--el-color-primary)'>${row.name}</strong>吗?`,
       "系统提示",
       {
@@ -113,7 +115,23 @@ export function useRoleList(menuTreeRef: Ref) {
       });
   }
 
-  function handleDelete(row) {
+  async function handleDelete(row) {
+    try {
+      await confirmation.confirm(
+        `确认删除角色「${row.name}」吗？`,
+        "删除角色",
+        {
+          type: "warning",
+          confirmButtonText: "删除",
+          confirmButtonClass: "el-button--danger",
+          cancelButtonText: "取消",
+          closeOnClickModal: false,
+          closeOnPressEscape: false
+        }
+      );
+    } catch {
+      return;
+    }
     roleAPI.deleteRole(row.id).then(() => {
       onSearch();
     });
@@ -125,13 +143,16 @@ export function useRoleList(menuTreeRef: Ref) {
     console.log("handleSelectionChange", val);
   }
 
+  const applied = ref({ ...form });
   const runSearch = useLatestRequest(loading);
   async function onSearch() {
+    const query = { ...form };
     await runSearch(() => roleAPI.getRoles({
-      ...toRaw(form),
+      ...query,
       page: pagination.currentPage,
       pageSize: pagination.pageSize
     }), res => {
+      applied.value = query;
       applyPageResult(pagination, res as any, dataList);
     });
   }
@@ -145,7 +166,14 @@ export function useRoleList(menuTreeRef: Ref) {
 
   async function handleMenu(row?: any) {
     const { id } = row ?? {};
+    const request = ++menuRequest;
     if (id) {
+      const menuRes = await roleAPI.getRoleMenuIds(id);
+      if (request !== menuRequest) return;
+      initialMenuIds.value = menuRes?.data ?? [];
+      treeSearchValue.value = "";
+      isSelectAll.value = false;
+      isExpandAll.value = false;
       curRow.value = row;
       isShow.value = true;
       permTab.value = "menu";
@@ -153,8 +181,7 @@ export function useRoleList(menuTreeRef: Ref) {
       scopeDeptIds.value = (row.scopeDepts ?? [])
         .map((dept: { id?: string | number }) => String(dept.id ?? ""))
         .filter((deptId: string) => deptId && deptId !== "0");
-      const menuRes = await roleAPI.getRoleMenuIds(id);
-      menuTreeRef.value?.setCheckedKeys(menuRes?.data ?? []);
+
     } else {
       curRow.value = null;
       isShow.value = false;
@@ -175,14 +202,14 @@ export function useRoleList(menuTreeRef: Ref) {
       id,
       menuIds: menuTreeRef.value.getCheckedKeys()
     });
-    ElMessage.success("已保存");
+    notify.success("已保存");
   }
 
   async function handleSaveDataScope() {
     const { id } = curRow.value ?? {};
     if (!id) return;
     if (!dataScope.value) {
-      ElMessage.warning("请选择数据权限");
+      notify.warning("请选择数据权限");
       return;
     }
     await roleAPI.saveDataScope({
@@ -191,7 +218,7 @@ export function useRoleList(menuTreeRef: Ref) {
       deptIds: dataScope.value === 2 ? scopeDeptIds.value : []
     });
     curRow.value.dataScope = dataScope.value;
-    ElMessage.success("已保存");
+    notify.success("已保存");
     onSearch();
   }
 
@@ -214,19 +241,21 @@ export function useRoleList(menuTreeRef: Ref) {
 
   watch(isExpandAll, val => {
     val
-      ? menuTreeRef.value.setExpandedKeys(treeIds.value)
-      : menuTreeRef.value.setExpandedKeys([]);
+      ? menuTreeRef.value?.setExpandedKeys(treeIds.value)
+      : menuTreeRef.value?.setExpandedKeys([]);
   });
 
   watch(isSelectAll, val => {
     val
-      ? menuTreeRef.value.setCheckedKeys(treeIds.value)
-      : menuTreeRef.value.setCheckedKeys([]);
+      ? menuTreeRef.value?.setCheckedKeys(treeIds.value)
+      : menuTreeRef.value?.setCheckedKeys([]);
   });
 
   return {
+    applied,
     form,
     isShow,
+    initialMenuIds,
     curRow,
     loading,
     rowStyle,

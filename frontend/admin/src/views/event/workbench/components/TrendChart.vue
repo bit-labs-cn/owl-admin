@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from "vue";
 import { useDark, useECharts } from "@pureadmin/utils";
-import { eventPalette } from "../../theme";
+import { eventPalette, useChartTheme } from "../../theme";
 import type { EventTrendPoint } from "../../types";
 
 const props = defineProps<{ data: EventTrendPoint[] }>();
@@ -11,6 +11,8 @@ const theme = computed(() => (isDark.value ? "dark" : "light"));
 
 const chartRef = ref();
 const { setOptions } = useECharts(chartRef, { theme });
+
+useChartTheme(render);
 
 function render() {
   const palette = eventPalette();

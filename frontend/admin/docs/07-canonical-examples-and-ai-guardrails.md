@@ -25,7 +25,7 @@
 
 - [ ] 新页面已设置 `defineOptions({ name })`，且与后端菜单项 `name` 完全一致。
 - [ ] 新页面在 `src/views/新模块/` 下，后端菜单的 path/component 为 `/system/新模块/index`（或与 viewModulesPathPrefix 一致）。
-- [ ] 表单子组件已暴露 `getRef()`，父页在 addDialog 的 beforeSure 中先 validate 再请求、再 done()。
+- [ ] 表单子组件已暴露 `getRef()`，父页在 dialogService.open 的 beforeSure 中先 validate 再请求、再 done()。
 - [ ] API 方法使用 `http.request`，路径与后端一致；分页/筛选参数与后端约定一致。
 - [ ] 未在 `src/routes/index.ts` 中为业务页添加静态路由；未照抄 dict 的复杂内联编辑结构作为默认模板。
 - [ ] 类型（id/status 等）与后端一致，不混用 string/number 导致请求错误。

@@ -1,5 +1,5 @@
 import { ref } from "vue";
-import { ElMessage } from "element-plus";
+import { notify } from "@bit-labs.cn/owl-ui/ui";
 import dayjs, { type Dayjs } from "dayjs";
 import { md5 } from "./md5";
 
@@ -130,7 +130,7 @@ export function useCodecTool() {
 
   function makeUuids(count: number) {
     if (!globalThis.crypto?.randomUUID) {
-      ElMessage.error("当前页面无法生成 UUID");
+      notify.error("当前页面无法生成 UUID");
       return;
     }
     uuids.value = Array.from({ length: count }, () => crypto.randomUUID());
@@ -140,9 +140,9 @@ export function useCodecTool() {
     if (!text) return;
     try {
       await navigator.clipboard.writeText(text);
-      ElMessage.success("已复制");
+      notify.success("已复制");
     } catch {
-      ElMessage.error("复制失败");
+      notify.error("复制失败");
     }
   }
 

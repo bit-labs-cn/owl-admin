@@ -50,7 +50,7 @@ defineExpose({ getPayload });
       show-icon
       class="mb-3"
     />
-    <el-form v-else label-width="90px">
+    <el-form label-position="top" v-else>
       <el-form-item label="执行参数">
         <el-input
           v-model="form.payload"

@@ -21,22 +21,41 @@ const {
 
 <template>
   <div class="main">
+    <header class="owl-page-heading">
+      <div class="owl-page-intro">
+        <h2>密码生成</h2>
+      </div>
+    </header>
     <div class="tool-grid">
-      <section class="tool-panel">
+      <section class="tool-panel owl-surface">
         <header class="tool-head">
           <div>
             <h2>随机密码</h2>
-            <p>生成结果只在这一页显示，不会保存。</p>
+            <p>生成结果不保存。</p>
           </div>
-          <el-button v-if="passwords.length" @click="copyAll">复制全部</el-button>
+          <OwlButton intent="copy" v-if="passwords.length" @click="copyAll"
+            >复制全部</OwlButton
+          >
         </header>
 
-        <el-form label-width="88px">
+        <el-form label-position="top">
           <el-form-item label="长度">
-            <el-input-number v-model="form.length" :min="8" :max="64" :step="1" step-strictly />
+            <el-input-number
+              v-model="form.length"
+              :min="8"
+              :max="64"
+              :step="1"
+              step-strictly
+            />
           </el-form-item>
           <el-form-item label="条数">
-            <el-input-number v-model="form.count" :min="1" :max="20" :step="1" step-strictly />
+            <el-input-number
+              v-model="form.count"
+              :min="1"
+              :max="20"
+              :step="1"
+              step-strictly
+            />
           </el-form-item>
           <el-form-item label="字符">
             <div class="charset">
@@ -44,47 +63,66 @@ const {
               <el-checkbox v-model="form.lower">小写字母</el-checkbox>
               <el-checkbox v-model="form.digit">数字</el-checkbox>
               <el-checkbox v-model="form.symbol">符号</el-checkbox>
-              <el-checkbox v-model="form.excludeAmbiguous">排除易混字符</el-checkbox>
+              <el-checkbox v-model="form.excludeAmbiguous"
+                >排除易混字符</el-checkbox
+              >
             </div>
           </el-form-item>
           <el-form-item>
             <Perms :value="ADMIN_PERMS.password.generate">
-              <el-button type="primary" :disabled="!charsetSelected" :loading="generating" @click="generate">
+              <OwlButton
+                intent="generate"
+                type="primary"
+                :disabled="!charsetSelected"
+                :loading="generating"
+                @click="generate"
+              >
                 生成
-              </el-button>
+              </OwlButton>
             </Perms>
           </el-form-item>
         </el-form>
 
-        <p v-if="!passwords.length" class="tool-empty">点生成后，密码会出现在这里。</p>
-        <ul v-else class="password-list">
+        <ul v-if="passwords.length" class="password-list">
           <li v-for="(item, index) in passwords" :key="index">
             <code>{{ item }}</code>
-            <el-button link type="primary" @click="copyText(item)">复制</el-button>
+            <OwlButton intent="copy" link type="primary" @click="copyText(item)"
+              >复制</OwlButton
+            >
           </li>
         </ul>
       </section>
 
-      <section class="tool-panel">
+      <section class="tool-panel owl-surface">
         <header class="tool-head">
           <div>
             <h2>计算密文</h2>
-            <p>用 bcrypt 算出可写入用户密码的密文。明文和密文都不会记入操作日志。</p>
+            <p>
+              bcrypt · 明文和密文均不记入操作日志。
+            </p>
           </div>
         </header>
-        <el-form label-width="88px" @submit.prevent="hashPassword">
+        <el-form label-position="top" @submit.prevent="hashPassword">
           <el-form-item label="明文">
-            <el-input v-model="plain" type="password" show-password maxlength="72" placeholder="要计算的密码" />
+            <el-input
+              v-model="plain"
+              type="password"
+              show-password
+              maxlength="72"
+              placeholder="要计算的密码"
+            />
           </el-form-item>
           <el-form-item>
             <Perms :value="ADMIN_PERMS.password.hash">
-              <el-button type="primary" :loading="hashing" @click="hashPassword">计算</el-button>
+              <OwlButton intent="calculate" type="primary" :loading="hashing" @click="hashPassword"
+                >计算</OwlButton
+              >
             </Perms>
           </el-form-item>
           <el-form-item v-if="hash" label="密文">
             <div class="hash-row">
               <el-input :model-value="hash" readonly />
-              <el-button @click="copyText(hash)">复制</el-button>
+              <OwlButton intent="copy" type="success" plain @click="copyText(hash)">复制</OwlButton>
             </div>
           </el-form-item>
         </el-form>
@@ -102,12 +140,11 @@ const {
 
 .tool-panel {
   padding: 20px 22px 8px;
-  background: var(--el-bg-color);
-  border: 1px solid var(--el-border-color-lighter);
-  border-radius: 12px;
 }
 
 .tool-head {
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--el-border-color-lighter);
   display: flex;
   gap: 16px;
   align-items: flex-start;
@@ -135,10 +172,6 @@ const {
   gap: 4px 16px;
 }
 
-.tool-empty {
-  margin: 0 0 16px;
-  color: var(--el-text-color-secondary);
-}
 
 .password-list {
   margin: 0 0 16px;

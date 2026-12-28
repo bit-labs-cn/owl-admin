@@ -42,7 +42,7 @@ onMounted(async () => {
       class="mb-3"
     />
     <template v-if="detail">
-      <el-descriptions :column="2" border size="small">
+      <el-descriptions class="owl-detail" :column="2">
         <el-descriptions-item label="事件类型" :span="2">
           {{ detail.eventType || "—" }}
         </el-descriptions-item>

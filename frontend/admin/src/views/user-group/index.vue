@@ -1,4 +1,8 @@
 <script setup lang="ts">
+import DirectoryViews from "../DirectoryViews.vue";
+import DirectorySummary from "../DirectorySummary.vue";
+import AppliedFilters from "../AppliedFilters.vue";
+import { UserGroupStatus } from "./types";
 import { ref, h, computed } from "vue";
 import { useUserGroupList } from "./useUserGroupList";
 import { createColumns } from "./columns";
@@ -6,18 +10,13 @@ import UserGroupForm from "./UserGroupForm.vue";
 import UserGroupUserListDialog from "./UserGroupUserListDialog.vue";
 import type { UserGroupFormData } from "./types";
 import { userGroupAPI } from "@bit-labs.cn/owl-admin-ui/api/user-group";
-import { dialogService } from "@bit-labs.cn/owl-ui/components/ReDialog";
-import { PureTableBar } from "@bit-labs.cn/owl-ui/components/RePureTableBar";
-import { useRenderIcon } from "@bit-labs.cn/owl-ui/components/ReIcon/src/hooks";
+import { useDialog, useRenderIcon } from "@bit-labs.cn/owl-ui/ui";
 import { deviceDetection } from "@pureadmin/utils";
 import { usePublicHooks } from "../hooks";
 import { ADMIN_PERMS } from "../../permissions";
 
-import Delete from "@iconify-icons/ep/delete";
-import EditPen from "@iconify-icons/ep/edit-pen";
-import Refresh from "@iconify-icons/ep/refresh";
-import AddFill from "@iconify-icons/ri/add-circle-line";
-import User from "@iconify-icons/ri/user-3-fill";
+
+const dialogService = useDialog();
 
 defineOptions({
   name: "SystemUserGroup"
@@ -29,6 +28,7 @@ const userGroupFormRef = ref();
 const { switchStyle } = usePublicHooks();
 
 const {
+  applied,
   form,
   loading,
   dataList,
@@ -42,8 +42,29 @@ const {
   handleCurrentChange
 } = useUserGroupList();
 
+const statuses = [
+  { value: String(UserGroupStatus.Enabled), label: "已启用" },
+  { value: String(UserGroupStatus.Disabled), label: "已停用" }
+];
+
+function submitFilters() {
+  pagination.currentPage = 1;
+  return onSearch();
+}
+
+function removeFilter(key: string) {
+  if (!(key in applied.value)) return;
+  Object.assign(form, applied.value, { [key]: "" });
+  submitFilters();
+}
+
 const columns = computed(() =>
-  createColumns({ switchLoadMap, switchStyle, onBeforeStatusChange, pagination })
+  createColumns({
+    switchLoadMap,
+    switchStyle,
+    onBeforeStatusChange,
+    pagination
+  })
 );
 
 function openUserListDialog(row) {
@@ -107,13 +128,13 @@ async function openDialog(title = "新增", row?: UserGroupFormData) {
         onSearch();
       }
 
-      FormRef.validate(valid => {
+      return FormRef.validate(valid => {
         if (valid) {
           const payload = { ...curData, userIDs: selectedUserIDs };
           if (title === "新增") {
-            userGroupAPI.create(payload).then(() => chores());
+            return userGroupAPI.create(payload).then(() => chores());
           } else {
-            userGroupAPI.update(payload).then(() => chores());
+            return userGroupAPI.update(payload).then(() => chores());
           }
         }
       });
@@ -123,111 +144,134 @@ async function openDialog(title = "新增", row?: UserGroupFormData) {
 </script>
 
 <template>
-  <div class="main">
-    <el-form
-      ref="formRef"
-      :inline="true"
-      :model="form"
-      class="search-form bg-bg_color w-[99/100] pl-8 pt-[12px] overflow-auto"
+  <div class="owl-list-page">
+    <OwlTableBar
+      title="用户组管理"
+      description="按组维护成员，管理用户组的启用状态和显示顺序"
+      :total="pagination.total"
+      :loading="loading"
+      :columns="columns"
+      @refresh="onSearch"
     >
-      <el-form-item label="用户组名称：" prop="name">
-        <el-input
-          v-model="form.name"
-          placeholder="请输入用户组名称"
-          clearable
-          class="!w-[180px]"
+      <template #title>
+        <DirectoryViews
+          :statuses="statuses"
+          :active="applied.status || ''"
+          @select="value => { form.status = value; submitFilters(); }"
         />
-      </el-form-item>
-      <el-form-item label="用户组编码：" prop="code">
-        <el-input
-          v-model="form.code"
-          placeholder="请输入用户组编码"
-          clearable
-          class="!w-[180px]"
-        />
-      </el-form-item>
-      <el-form-item label="状态：" prop="status">
-        <el-select
-          v-model="form.status"
-          placeholder="请选择状态"
-          clearable
-          class="!w-[180px]"
-        >
-          <el-option label="已启用" value="1" />
-          <el-option label="已停用" value="2" />
-        </el-select>
-      </el-form-item>
-      <el-form-item>
-        <el-button
-          type="primary"
-          :icon="useRenderIcon('ri:search-line')"
+      </template>
+      <template #summary>
+        <DirectorySummary
+          icon="ri:team-line"
+          title="用户组总数"
+          :filtered="Object.values(applied).some(Boolean)"
+          :rows="dataList"
+          :total="pagination.total"
           :loading="loading"
-          @click="onSearch"
+          :enabled="UserGroupStatus.Enabled"
+          :other="UserGroupStatus.Disabled"
+          other-label="已停用"
+        />
+      </template>
+      <template #activeFilters>
+        <AppliedFilters
+          :query="applied"
+          :labels="{ name: '名称', code: '编码', status: '状态' }"
+          :statuses="statuses"
+          @remove="removeFilter"
+        />
+      </template>
+      <template #filters>
+        <OwlSearchBar
+          @submit.prevent="submitFilters"
+          ref="formRef"
+          :inline="true"
+          :model="form"
+          class="search-form"
         >
-          搜索
-        </el-button>
-        <el-button :icon="useRenderIcon(Refresh)" @click="resetForm(formRef)">
-          重置
-        </el-button>
-      </el-form-item>
-    </el-form>
-
-    <PureTableBar title="用户组管理" :columns="columns" @refresh="onSearch">
+          <el-form-item prop="name">
+            <el-input
+              aria-label="用户组名称"
+              placeholder="搜索用户组名称"
+              :prefix-icon="useRenderIcon('ri:search-line')"
+              v-model="form.name"
+              clearable
+              class="!w-[180px]"
+            />
+          </el-form-item>
+          <el-form-item prop="code">
+            <el-input
+              aria-label="用户组编码"
+              placeholder="搜索用户组编码"
+              :prefix-icon="useRenderIcon('ri:search-line')"
+              v-model="form.code"
+              clearable
+              class="!w-[180px]"
+            />
+          </el-form-item>
+          <el-form-item class="owl-view-select" prop="status">
+            <el-select
+              aria-label="状态"
+              placeholder="全部状态"
+              v-model="form.status"
+              clearable
+              class="!w-[138px]"
+            >
+              <el-option
+                v-for="option in statuses"
+                :key="option.value"
+                :label="option.label"
+                :value="option.value"
+              />
+            </el-select>
+          </el-form-item>
+          <el-form-item>
+            <OwlButton intent="search" type="primary" plain :loading="loading" native-type="submit">
+              搜索
+            </OwlButton>
+            <OwlButton intent="reset" plain @click="resetForm(formRef)"> 重置 </OwlButton>
+          </el-form-item>
+        </OwlSearchBar>
+      </template>
       <template #buttons>
         <Perms :value="ADMIN_PERMS.userGroup.create">
-          <el-button
+          <OwlButton
+            intent="add"
             type="primary"
-            :icon="useRenderIcon(AddFill)"
             @click="openDialog()"
           >
             新增用户组
-          </el-button>
+          </OwlButton>
         </Perms>
       </template>
       <template v-slot="{ size, dynamicColumns }">
-        <pure-table
-          border
-          align-whole="center"
+        <OwlTable
+          align-whole="left"
           showOverflowTooltip
           table-layout="auto"
           :loading="loading"
           :size="size"
-          adaptive
-          :adaptiveConfig="{ offsetBottom: 108 }"
+          height="100%"
           :data="dataList"
           :columns="dynamicColumns"
           :pagination="{ ...pagination, size }"
-          :header-cell-style="{
-            background: 'var(--el-fill-color-light)',
-            color: 'var(--el-text-color-primary)'
-          }"
           @page-size-change="handleSizeChange"
           @page-current-change="handleCurrentChange"
         >
           <template #operation="{ row }">
             <Perms :value="ADMIN_PERMS.userGroup.getUsers">
-              <el-button
-                class="reset-margin"
-                link
-                type="info"
-                :size="size"
-                :icon="useRenderIcon(User)"
+              <OwlAction
+                action="members"
+                label="成员"
                 @click="openUserListDialog(row)"
-              >
-                成员
-              </el-button>
+              />
             </Perms>
             <Perms :value="ADMIN_PERMS.userGroup.update">
-              <el-button
-                class="reset-margin"
-                link
-                type="primary"
-                :size="size"
-                :icon="useRenderIcon(EditPen)"
+              <OwlAction
+                action="edit"
+                label="修改"
                 @click="openDialog('修改', row)"
-              >
-                修改
-              </el-button>
+              />
             </Perms>
             <Perms :value="ADMIN_PERMS.userGroup.delete">
               <el-popconfirm
@@ -235,33 +279,19 @@ async function openDialog(title = "新增", row?: UserGroupFormData) {
                 @confirm="handleDelete(row)"
               >
                 <template #reference>
-                  <el-button
-                    class="reset-margin"
-                    link
-                    type="danger"
-                    :size="size"
-                    :icon="useRenderIcon(Delete)"
-                  >
-                    删除
-                  </el-button>
+                  <OwlAction action="delete" label="删除" />
                 </template>
               </el-popconfirm>
             </Perms>
           </template>
-        </pure-table>
+        </OwlTable>
       </template>
-    </PureTableBar>
+    </OwlTableBar>
   </div>
 </template>
 
 <style lang="scss" scoped>
 :deep(.el-dropdown-menu__item i) {
   margin: 0;
-}
-
-.search-form {
-  :deep(.el-form-item) {
-    margin-bottom: 12px;
-  }
 }
 </style>

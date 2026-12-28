@@ -1,4 +1,4 @@
-import type { OptionsType } from "@bit-labs.cn/owl-ui/components/ReSegmented";
+import type { OptionsType } from "@bit-labs.cn/owl-ui/ui";
 
 const menuTypeOptions: Array<OptionsType> = [
   { label: "菜单", value: 0 },

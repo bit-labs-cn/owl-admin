@@ -2,8 +2,8 @@ import type { Ref } from "vue";
 import {
   tableIndexColumn,
   type TablePaginationInput
-} from "@bit-labs.cn/owl-ui/utils/tableIndexColumn";
-import { hasPerms } from "@bit-labs.cn/owl-ui/utils/auth";
+} from "@bit-labs.cn/owl-ui/ui";
+import { hasPerms } from "@bit-labs.cn/owl-ui/core";
 import { ADMIN_PERMS } from "../../permissions";
 import {
   SchedulerJobStatus,
@@ -127,7 +127,7 @@ export function createJobColumns({
     {
       label: "操作",
       fixed: "right",
-      width: 300,
+      width: 380,
       align: "center",
       showOverflowTooltip: false,
       slot: "operation"

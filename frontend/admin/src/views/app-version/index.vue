@@ -5,16 +5,11 @@ import { createColumns } from "./columns";
 import AppVersionForm from "./AppVersionForm.vue";
 import type { AppVersionFormData } from "./types";
 import { appVersionAPI } from "@bit-labs.cn/owl-admin-ui/api/app-version";
-import { dialogService } from "@bit-labs.cn/owl-ui/components/ReDialog";
+import { useDialog, useRenderIcon } from "@bit-labs.cn/owl-ui/ui";
 import { ADMIN_PERMS } from "../../permissions";
 
-import { PureTableBar } from "@bit-labs.cn/owl-ui/components/RePureTableBar";
-import { useRenderIcon } from "@bit-labs.cn/owl-ui/components/ReIcon/src/hooks";
 
-import AddFill from "@iconify-icons/ri/add-circle-line";
-import Refresh from "@iconify-icons/ep/refresh";
-import EditPen from "@iconify-icons/ep/edit-pen";
-import Delete from "@iconify-icons/ep/delete";
+const dialogService = useDialog();
 
 defineOptions({ name: "SystemAppVersion" });
 
@@ -35,7 +30,9 @@ const {
   handleCurrentChange
 } = useAppVersionList();
 
-const columns = computed(() => createColumns({ switchLoadMap, onChange, pagination }));
+const columns = computed(() =>
+  createColumns({ switchLoadMap, onChange, pagination })
+);
 
 function openDialog(title = "新增", row?: AppVersionFormData) {
   dialogService.open({
@@ -56,20 +53,24 @@ function openDialog(title = "新增", row?: AppVersionFormData) {
     draggable: true,
     closeOnClickModal: false,
     contentRenderer: ({ options }) =>
-      h(AppVersionForm, { ref: appVersionFormRef, formInline: options.props.formInline }),
+      h(AppVersionForm, {
+        ref: appVersionFormRef,
+        formInline: options.props.formInline
+      }),
     beforeSure: done => {
       const FormRef = appVersionFormRef.value.getRef();
-      const curData = appVersionFormRef.value.getFormData() as AppVersionFormData;
+      const curData =
+        appVersionFormRef.value.getFormData() as AppVersionFormData;
       function chores() {
         done();
         onSearch();
       }
-      FormRef.validate((valid: boolean) => {
+      return FormRef.validate((valid: boolean) => {
         if (valid) {
           const api = curData.id
             ? appVersionAPI.update(curData)
             : appVersionAPI.create(curData);
-          api.then(() => chores());
+          return api.then(() => chores());
         }
       });
     }
@@ -84,77 +85,81 @@ function handleDelete(row: { id: string; version?: string }) {
 </script>
 
 <template>
-  <div class="main">
-    <el-form
-      ref="formRef"
-      :inline="true"
-      :model="form"
-      class="search-form bg-bg_color w-[99/100] pl-8 pt-[12px] overflow-auto"
+  <div class="owl-list-page">
+    <OwlTableBar
+      title="APP升级"
+      description="管理应用版本、发布渠道和升级策略"
+      :total="pagination.total"
+      :loading="loading"
+      :columns="columns"
+      @refresh="onSearch"
     >
-      <el-form-item label="版本号：" prop="version">
-        <el-input
-          v-model="form.version"
-          placeholder="如 100"
-          clearable
-          class="!w-[200px]"
-        />
-      </el-form-item>
-      <el-form-item label="平台：" prop="apkType">
-        <el-select
-          v-model="form.apkType"
-          placeholder="请选择"
-          clearable
-          class="!w-[180px]"
+      <template #filters>
+        <OwlSearchBar
+          @submit.prevent="onSearch"
+          ref="formRef"
+          :inline="true"
+          :model="form"
+          class="search-form"
         >
-          <el-option label="iOS" :value="1" />
-          <el-option label="Android" :value="2" />
-        </el-select>
-      </el-form-item>
-      <el-form-item label="状态：" prop="status">
-        <el-select
-          v-model="form.status"
-          placeholder="请选择"
-          clearable
-          class="!w-[180px]"
-        >
-          <el-option label="已启用" :value="1" />
-          <el-option label="已停用" :value="0" />
-        </el-select>
-      </el-form-item>
-      <el-form-item>
-        <el-button
-          type="primary"
-          :icon="useRenderIcon('ri:search-line')"
-          :loading="loading"
-          @click="onSearch"
-        >
-          搜索
-        </el-button>
-        <el-button :icon="useRenderIcon(Refresh)" @click="resetForm(formRef)">
-          重置
-        </el-button>
-      </el-form-item>
-    </el-form>
-
-    <PureTableBar title="APP升级" :columns="columns" @refresh="onSearch">
+          <el-form-item prop="version">
+            <el-input
+              aria-label="版本号"
+              placeholder="版本号（如 100）"
+              :prefix-icon="useRenderIcon('ri:search-line')"
+              v-model="form.version"
+              clearable
+              class="!w-[220px]"
+            />
+          </el-form-item>
+          <el-form-item prop="apkType">
+            <el-select
+              aria-label="平台"
+              placeholder="全部平台"
+              v-model="form.apkType"
+              clearable
+              class="!w-[138px]"
+            >
+              <el-option label="iOS" :value="1" />
+              <el-option label="Android" :value="2" />
+            </el-select>
+          </el-form-item>
+          <el-form-item prop="status">
+            <el-select
+              aria-label="状态"
+              placeholder="全部状态"
+              v-model="form.status"
+              clearable
+              class="!w-[138px]"
+            >
+              <el-option label="已启用" :value="1" />
+              <el-option label="已停用" :value="0" />
+            </el-select>
+          </el-form-item>
+          <el-form-item>
+            <OwlButton intent="search" type="primary" plain :loading="loading" native-type="submit">
+              搜索
+            </OwlButton>
+            <OwlButton intent="reset" plain @click="resetForm(formRef)"> 重置 </OwlButton>
+          </el-form-item>
+        </OwlSearchBar>
+      </template>
       <template #buttons>
         <Perms :value="ADMIN_PERMS.appVersion.create">
-          <el-button
+          <OwlButton
+            intent="add"
             type="primary"
-            :icon="useRenderIcon(AddFill)"
             @click="openDialog()"
           >
             新增版本
-          </el-button>
+          </OwlButton>
         </Perms>
       </template>
       <template v-slot="{ size, dynamicColumns }">
-        <pure-table
-          border
+        <OwlTable
           ref="tableRef"
-          adaptive
-          :adaptiveConfig="{ offsetBottom: 108 }"
-          align-whole="center"
+          height="100%"
+          align-whole="left"
           table-layout="auto"
           row-key="id"
           :loading="loading"
@@ -162,25 +167,16 @@ function handleDelete(row: { id: string; version?: string }) {
           :data="dataList"
           :columns="dynamicColumns"
           :pagination="{ ...pagination, size }"
-          :header-cell-style="{
-            background: 'var(--el-fill-color-light)',
-            color: 'var(--el-text-color-primary)'
-          }"
           @page-size-change="handleSizeChange"
           @page-current-change="handleCurrentChange"
         >
           <template #operation="{ row }">
             <Perms :value="ADMIN_PERMS.appVersion.update">
-              <el-button
-                class="reset-margin"
-                link
-                type="primary"
-                :size="size"
-                :icon="useRenderIcon(EditPen)"
+              <OwlAction
+                action="edit"
+                label="修改"
                 @click="openDialog('修改', row)"
-              >
-                修改
-              </el-button>
+              />
             </Perms>
             <Perms :value="ADMIN_PERMS.appVersion.delete">
               <el-popconfirm
@@ -188,33 +184,13 @@ function handleDelete(row: { id: string; version?: string }) {
                 @confirm="handleDelete(row)"
               >
                 <template #reference>
-                  <el-button
-                    class="reset-margin"
-                    link
-                    type="danger"
-                    :size="size"
-                    :icon="useRenderIcon(Delete)"
-                  >
-                    删除
-                  </el-button>
+                  <OwlAction action="delete" label="删除" />
                 </template>
               </el-popconfirm>
             </Perms>
           </template>
-        </pure-table>
+        </OwlTable>
       </template>
-    </PureTableBar>
+    </OwlTableBar>
   </div>
 </template>
-
-<style lang="scss" scoped>
-:deep(.el-table__inner-wrapper::before) {
-  height: 0;
-}
-
-.search-form {
-  :deep(.el-form-item) {
-    margin-bottom: 12px;
-  }
-}
-</style>

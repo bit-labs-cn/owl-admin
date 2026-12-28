@@ -1,26 +1,22 @@
 <script setup lang="ts">
 import { ref } from "vue";
-import ReCol from "@bit-labs.cn/owl-ui/components/ReCol";
 import type { RoleFormItemProps } from "./types";
 
-const props = withDefaults(
-  defineProps<{ formInline: RoleFormItemProps }>(),
-  {
-    formInline: () => ({
-      username: "",
-      nickname: "",
-      roleOptions: [],
-      ids: []
-    })
-  }
-);
+const props = withDefaults(defineProps<{ formInline: RoleFormItemProps }>(), {
+  formInline: () => ({
+    username: "",
+    nickname: "",
+    roleOptions: [],
+    ids: []
+  })
+});
 
 const newFormInline = ref(props.formInline);
 </script>
 
 <template>
-  <el-form :model="newFormInline">
-    <el-row :gutter="30">
+  <el-form label-position="top" :model="newFormInline">
+    <el-row :gutter="20">
       <re-col>
         <el-form-item label="用户昵称" prop="nickname">
           <el-input v-model="newFormInline.nickname" disabled />

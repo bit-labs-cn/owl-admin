@@ -1,4 +1,4 @@
-import { http } from "@bit-labs.cn/owl-ui/utils/http";
+import { http } from "@bit-labs.cn/owl-ui/core";
 /** 获取系统管理-部门管理列表 */
 export const getApis = () => {
   return http.request<Result>("get", "/api/v1/api", {}, { silentMessage: true });

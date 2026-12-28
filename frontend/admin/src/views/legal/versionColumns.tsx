@@ -1,5 +1,5 @@
 import dayjs from "dayjs";
-import { tableIndexColumn, type TablePaginationInput } from "@bit-labs.cn/owl-ui/utils/tableIndexColumn";
+import { tableIndexColumn, type TablePaginationInput } from "@bit-labs.cn/owl-ui/ui";
 
 export function createVersionColumns(pagination?: TablePaginationInput): TableColumnList {
   return [
@@ -19,6 +19,6 @@ export function createVersionColumns(pagination?: TablePaginationInput): TableCo
       minWidth: 170,
       formatter: ({ publishedAt }) => (publishedAt ? dayjs(publishedAt).format("YYYY-MM-DD HH:mm:ss") : "—")
     },
-    { label: "操作", fixed: "right", width: 280, slot: "operation" }
+    { label: "操作", fixed: "right", width: 312, slot: "operation" }
   ];
 }

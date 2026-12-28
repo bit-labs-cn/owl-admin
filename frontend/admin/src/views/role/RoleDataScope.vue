@@ -3,8 +3,8 @@ import { nextTick, ref, watch } from "vue";
 import { DATA_SCOPE_CUSTOM, dataScopeOptions } from "./types";
 import { deptAPI } from "../../api/dept";
 import { ADMIN_PERMS } from "../../permissions";
-import { hasPerms } from "@bit-labs.cn/owl-ui/utils/auth";
-import { handleTree } from "@bit-labs.cn/owl-ui/utils/tree";
+import { hasPerms } from "@bit-labs.cn/owl-ui/core";
+import { handleTree } from "@bit-labs.cn/owl-ui/core";
 
 const dataScope = defineModel<number>("dataScope", { default: 0 });
 const deptIds = defineModel<string[]>("deptIds", { default: () => [] });
@@ -57,13 +57,14 @@ watch(
 <template>
   <div class="flex min-h-0 flex-1 flex-col overflow-auto px-1">
     <p class="mb-3 text-sm text-[var(--el-text-color-secondary)]">
-      未选择时，查看数据按全部数据处理。点一下即可选中。
+      未选择时可查看全部数据。
     </p>
     <button
       v-for="item in dataScopeOptions"
       :key="item.value"
       type="button"
       class="scope-option"
+      :aria-pressed="dataScope === item.value"
       :class="{ 'is-active': dataScope === item.value }"
       @click="selectScope(item.value)"
     >
@@ -80,7 +81,7 @@ watch(
       />
       <template v-else>
         <p class="mb-2 text-sm text-[var(--el-text-color-secondary)]">
-          只包含勾选的部门，不自动带上下级。一个都不勾时看不到数据。
+          仅可查看勾选的部门，不含上下级。未勾选时无数据。
         </p>
         <el-tree
           ref="deptTreeRef"
@@ -107,11 +108,14 @@ watch(
   text-align: left;
   cursor: pointer;
   border: 1px solid var(--el-border-color);
-  border-radius: 6px;
+  border-radius: var(--owl-radius-md);
   background: var(--el-fill-color-blank);
   color: var(--el-text-color-primary);
 }
 
+.scope-option:hover { border-color: var(--owl-link); }
+.scope-option:focus-visible { outline: 2px solid var(--owl-link); outline-offset: 2px; }
+.scope-option.is-active::after { content: "✓"; float: right; }
 .scope-option.is-active {
   border-color: var(--el-color-primary);
   background: var(--el-color-primary-light-9);

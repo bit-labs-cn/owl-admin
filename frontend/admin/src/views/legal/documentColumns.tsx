@@ -1,6 +1,6 @@
 import type { Ref } from "vue";
-import { tableIndexColumn, type TablePaginationInput } from "@bit-labs.cn/owl-ui/utils/tableIndexColumn";
-import { hasPerms } from "@bit-labs.cn/owl-ui/utils/auth";
+import { tableIndexColumn, type TablePaginationInput } from "@bit-labs.cn/owl-ui/ui";
+import { hasPerms } from "@bit-labs.cn/owl-ui/core";
 import { ADMIN_PERMS } from "../../permissions";
 import type { LegalDocumentRow } from "./types";
 
@@ -44,6 +44,6 @@ export function createDocumentColumns({
         />
       )
     },
-    { label: "操作", fixed: "right", width: 160, slot: "operation" }
+    { label: "操作", fixed: "right", width: 180, slot: "operation" }
   ];
 }

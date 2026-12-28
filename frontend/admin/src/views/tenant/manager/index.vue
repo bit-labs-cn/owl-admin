@@ -8,17 +8,13 @@ import {
   tenantManagerAPI,
   type TenantManagerGrantView
 } from "@bit-labs.cn/owl-admin-ui/api/tenant";
-import { dialogService } from "@bit-labs.cn/owl-ui/components/ReDialog";
-import { PureTableBar } from "@bit-labs.cn/owl-ui/components/RePureTableBar";
-import { useRenderIcon } from "@bit-labs.cn/owl-ui/components/ReIcon/src/hooks";
+import { useDialog, useRenderIcon } from "@bit-labs.cn/owl-ui/ui";
 import { deviceDetection } from "@pureadmin/utils";
 import { usePublicHooks } from "../../hooks";
 import { ADMIN_PERMS } from "../../../permissions";
 
-import AddFill from "@iconify-icons/ri/add-circle-line";
-import Refresh from "@iconify-icons/ep/refresh";
-import EditPen from "@iconify-icons/ep/edit-pen";
-import Delete from "@iconify-icons/ep/delete";
+
+const dialogService = useDialog();
 
 defineOptions({ name: "TenantManager" });
 
@@ -58,7 +54,7 @@ function openDialog(title: string, row?: TenantManagerGrantView) {
   const isEdit = Boolean(row);
   dialogService.open({
     title,
-    width: "560px",
+    width: "min(700px, 94vw)",
     draggable: true,
     alignCenter: true,
     fullscreen: deviceDetection(),
@@ -89,8 +85,9 @@ function openDialog(title: string, row?: TenantManagerGrantView) {
       }),
     beforeSure: done => {
       const FormRef = managerFormRef.value.getRef();
-      const curData = managerFormRef.value.getFormData() as TenantManagerFormData;
-      FormRef.validate(async valid => {
+      const curData =
+        managerFormRef.value.getFormData() as TenantManagerFormData;
+      return FormRef.validate(async valid => {
         if (!valid) return;
         const res = isEdit
           ? await tenantManagerAPI.updateManager(row!.userId, {
@@ -128,85 +125,86 @@ function openDialog(title: string, row?: TenantManagerGrantView) {
 </script>
 
 <template>
-  <div class="main">
-    <el-form
-      ref="formRef"
-      :inline="true"
-      :model="form"
-      class="search-form bg-bg_color w-[99/100] pl-8 pt-[12px] overflow-auto"
-    >
-      <el-form-item label="授权用户：" prop="username">
-        <el-input
-          v-model="form.username"
-          placeholder="请输入账号或昵称"
-          clearable
-          class="!w-[180px]"
-        />
-      </el-form-item>
-      <el-form-item label="可管理组织：" prop="tenantCode">
-        <el-select
-          v-model="form.tenantCode"
-          placeholder="全部组织"
-          clearable
-          filterable
-          class="!w-[200px]"
-        >
-          <el-option
-            v-for="item in tenantOptions"
-            :key="item.code"
-            :label="`${item.name} (${item.code})`"
-            :value="item.code"
-          />
-        </el-select>
-      </el-form-item>
-      <el-form-item label="授权状态：" prop="status">
-        <el-select
-          v-model="form.status"
-          placeholder="请选择"
-          clearable
-          class="!w-[120px]"
-        >
-          <el-option label="已启用" :value="1" />
-          <el-option label="已停用" :value="2" />
-        </el-select>
-      </el-form-item>
-      <el-form-item>
-        <el-button
-          type="primary"
-          :icon="useRenderIcon('ri:search-line')"
-          :loading="loading"
-          @click="onSearch"
-        >
-          搜索
-        </el-button>
-        <el-button :icon="useRenderIcon(Refresh)" @click="resetForm(formRef)">
-          重置
-        </el-button>
-      </el-form-item>
-    </el-form>
-
-    <PureTableBar
+  <div class="owl-list-page">
+    <OwlTableBar
       title="租户授权"
+      description="查看和调整租户可用的功能权限"
+      :total="pagination.total"
+      :loading="loading"
       :columns="columns"
       @refresh="onSearch"
     >
+      <template #filters>
+        <OwlSearchBar
+          @submit.prevent="onSearch"
+          ref="formRef"
+          :inline="true"
+          :model="form"
+          class="search-form"
+        >
+          <el-form-item prop="username">
+            <el-input
+              aria-label="授权用户"
+              placeholder="搜索账号或昵称"
+              :prefix-icon="useRenderIcon('ri:search-line')"
+              v-model="form.username"
+              clearable
+              class="!w-[180px]"
+            />
+          </el-form-item>
+          <el-form-item prop="tenantCode">
+            <el-select
+              aria-label="可管理组织"
+              placeholder="全部组织"
+              v-model="form.tenantCode"
+              clearable
+              filterable
+              class="!w-[200px]"
+            >
+              <el-option
+                v-for="item in tenantOptions"
+                :key="item.code"
+                :label="`${item.name} (${item.code})`"
+                :value="item.code"
+              />
+            </el-select>
+          </el-form-item>
+          <el-form-item prop="status">
+            <el-select
+              aria-label="授权状态"
+              placeholder="全部授权状态"
+              v-model="form.status"
+              clearable
+              class="!w-[170px]"
+            >
+              <el-option label="已启用" :value="1" />
+              <el-option label="已停用" :value="2" />
+            </el-select>
+          </el-form-item>
+          <el-form-item>
+            <OwlButton intent="search" type="primary" plain :loading="loading" native-type="submit">
+              搜索
+            </OwlButton>
+            <OwlButton intent="reset" plain @click="resetForm(formRef)"> 重置 </OwlButton>
+          </el-form-item>
+        </OwlSearchBar>
+      </template>
       <template #buttons>
         <Perms :value="ADMIN_PERMS.tenantManager.create">
-          <el-button
+          <OwlButton
+            intent="permissions"
             type="primary"
-            :icon="useRenderIcon(AddFill)"
             @click="openDialog('新增组织授权')"
           >
             分配组织权限
-          </el-button>
+          </OwlButton>
         </Perms>
       </template>
       <template v-slot="{ size, dynamicColumns }">
-        <pure-table
+        <OwlTable
           ref="tableRef"
-          adaptive
-          :adaptiveConfig="{ offsetBottom: 108 }"
-          align-whole="center"
+          height="100%"
+          align-whole="left"
           row-key="userId"
           showOverflowTooltip
           table-layout="auto"
@@ -215,25 +213,21 @@ function openDialog(title: string, row?: TenantManagerGrantView) {
           :data="dataList"
           :columns="dynamicColumns"
           :pagination="{ ...pagination, size }"
-          :header-cell-style="{
-            background: 'var(--el-fill-color-light)',
-            color: 'var(--el-text-color-primary)'
-          }"
           @page-size-change="handleSizeChange"
           @page-current-change="handleCurrentChange"
         >
           <template #operation="{ row }">
             <Perms :value="ADMIN_PERMS.tenantManager.update">
-              <el-button
+              <OwlButton
+                intent="organization"
                 class="reset-margin"
                 link
                 type="primary"
                 :size="size"
-                :icon="useRenderIcon(EditPen)"
                 @click="openDialog('编辑可管理组织', row)"
               >
                 分配组织
-              </el-button>
+              </OwlButton>
             </Perms>
             <Perms :value="ADMIN_PERMS.tenantManager.delete">
               <el-popconfirm
@@ -241,33 +235,21 @@ function openDialog(title: string, row?: TenantManagerGrantView) {
                 @confirm="handleDelete(row)"
               >
                 <template #reference>
-                  <el-button
+                  <OwlButton
+                    intent="revoke"
                     class="reset-margin"
                     link
                     type="danger"
                     :size="size"
-                    :icon="useRenderIcon(Delete)"
                   >
                     撤销
-                  </el-button>
+                  </OwlButton>
                 </template>
               </el-popconfirm>
             </Perms>
           </template>
-        </pure-table>
+        </OwlTable>
       </template>
-    </PureTableBar>
+    </OwlTableBar>
   </div>
 </template>
-
-<style lang="scss" scoped>
-:deep(.el-table__inner-wrapper::before) {
-  height: 0;
-}
-
-.search-form {
-  :deep(.el-form-item) {
-    margin-bottom: 12px;
-  }
-}
-</style>

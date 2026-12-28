@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onUnmounted, reactive, ref, watch } from "vue";
-import { message } from "@bit-labs.cn/owl-ui/utils/message";
+import { message } from "@bit-labs.cn/owl-ui/ui";
 import { previewSchedulerCron } from "@bit-labs.cn/owl-admin-ui/api/scheduler";
 import {
   CRON_MODE_OPTIONS,
@@ -142,7 +142,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <el-dialog
+  <OwlDialog
     v-model="visible"
     title="设置执行时间"
     width="640px"
@@ -229,16 +229,16 @@ onUnmounted(() => {
         </template>
       </div>
 
-      <el-descriptions :column="1" border size="small" class="result">
+      <el-descriptions :column="1" class="owl-detail result">
         <el-descriptions-item label="执行规则">
           <span class="readable">{{ readable }}</span>
         </el-descriptions-item>
         <el-descriptions-item label="表达式">
           <div class="expression-row">
             <code class="expression">{{ expression || "—" }}</code>
-            <el-button link type="primary" size="small" @click="copyExpression">
+            <OwlButton intent="copy" link type="primary" size="small" @click="copyExpression">
               复制
-            </el-button>
+            </OwlButton>
           </div>
         </el-descriptions-item>
         <el-descriptions-item label="接下来">
@@ -253,10 +253,10 @@ onUnmounted(() => {
     </div>
 
     <template #footer>
-      <el-button @click="visible = false">取消</el-button>
-      <el-button type="primary" @click="confirm">确定</el-button>
+      <OwlButton intent="cancel" type="info" plain @click="visible = false">取消</OwlButton>
+      <OwlButton intent="confirm" type="primary" @click="confirm">确定</OwlButton>
     </template>
-  </el-dialog>
+  </OwlDialog>
 </template>
 
 <style lang="scss" scoped>
@@ -302,15 +302,11 @@ onUnmounted(() => {
 
 .time-row {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   align-items: center;
 }
 
-.result {
-  :deep(.el-descriptions__label) {
-    width: 92px;
-  }
-}
 
 .readable {
   font-weight: 600;
@@ -352,5 +348,24 @@ onUnmounted(() => {
 
 .preview-error {
   color: var(--el-color-danger);
+}
+
+@container (max-width: 540px) {
+  .mode-group {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(92px, 1fr));
+    gap: 6px;
+    :deep(.el-radio-button__inner) {
+      padding-inline: 6px;
+      width: 100%;
+      border: 1px solid var(--el-border-color);
+      border-radius: var(--owl-radius-md);
+      box-shadow: none;
+      font-size: var(--owl-text-sm);
+    }
+  }
+  .mode-panel { padding: 12px; }
+  .mode-panel :deep(.el-input-number) { width: 108px; }
+  .expression-row { flex-wrap: wrap; }
 }
 </style>

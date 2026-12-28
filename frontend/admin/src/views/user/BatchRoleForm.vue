@@ -30,14 +30,14 @@ defineExpose({ getRef, getFormData });
 </script>
 
 <template>
-  <el-form ref="formRef" :model="newFormInline" label-width="88px">
+  <el-form ref="formRef" :model="newFormInline" label-position="top">
     <el-form-item label="已选用户">
       <el-input :model-value="`${newFormInline.selectedCount} 人`" disabled />
     </el-form-item>
     <el-form-item label="角色列表" prop="ids">
       <el-select
         v-model="newFormInline.ids"
-        placeholder="请选择角色（可清空表示移除全部角色）"
+        placeholder="选择角色"
         class="w-full"
         clearable
         multiple
@@ -55,7 +55,7 @@ defineExpose({ getRef, getFormData });
       type="info"
       :closable="false"
       show-icon
-      title="将用上方勾选的角色覆盖所选用户的原有角色。"
+      title="将覆盖原有角色，清空会移除全部角色。"
     />
   </el-form>
 </template>

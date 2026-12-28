@@ -1,5 +1,5 @@
-import { http } from "@bit-labs.cn/owl-ui/utils/http";
-import { formatToken, getToken } from "@bit-labs.cn/owl-ui/utils/auth";
+import { http } from "@bit-labs.cn/owl-ui/core";
+import { formatToken, getToken } from "@bit-labs.cn/owl-ui/core";
 
 class AppVersionAPI {
   uploadPackage = async (file: File, apkType: number) => {

@@ -2,10 +2,7 @@
 import { ref } from "vue";
 import { useApiList } from "./useApiList";
 import { createColumns } from "./columns";
-import { PureTableBar } from "@bit-labs.cn/owl-ui/components/RePureTableBar";
-import { useRenderIcon } from "@bit-labs.cn/owl-ui/components/ReIcon/src/hooks";
-
-import Refresh from "@iconify-icons/ep/refresh";
+import { useRenderIcon } from "@bit-labs.cn/owl-ui/ui";
 
 defineOptions({
   name: "SystemApi"
@@ -19,73 +16,72 @@ const columns = createColumns();
 </script>
 
 <template>
-  <div class="main">
-    <el-form
-      ref="formRef"
-      :inline="true"
-      :model="form"
-      class="search-form bg-bg_color w-[99/100] pl-8 pt-[12px] overflow-auto"
-    >
-      <el-form-item label="关键字：" prop="keyword">
-        <el-input
-          v-model="form.keyword"
-          placeholder="名称，url"
-          clearable
-          class="!w-[180px]"
-        />
-      </el-form-item>
-      <el-form-item label="请求方式：" prop="method">
-        <el-select
-          v-model="form.method"
-          placeholder="请选择"
-          clearable
-          class="!w-[120px]"
-        >
-          <el-option label="GET" value="GET" />
-          <el-option label="POST" value="POST" />
-          <el-option label="PUT" value="PUT" />
-          <el-option label="DELETE" value="DELETE" />
-        </el-select>
-      </el-form-item>
-      <el-form-item label="操作日志：" prop="operateLog">
-        <el-select
-          v-model="form.operateLog"
-          placeholder="请选择"
-          clearable
-          class="!w-[120px]"
-        >
-          <el-option label="记录" value="1" />
-          <el-option label="不记录" value="0" />
-        </el-select>
-      </el-form-item>
-      <el-form-item>
-        <el-button
-          type="primary"
-          :icon="useRenderIcon('ri:search-line')"
-          :loading="loading"
-          @click="onSearch"
-        >
-          搜索
-        </el-button>
-        <el-button :icon="useRenderIcon(Refresh)" @click="resetForm(formRef)">
-          重置
-        </el-button>
-      </el-form-item>
-    </el-form>
-
-    <PureTableBar
-      title="接口只能查看，不能新增和删除，由后台自动管理"
+  <div class="owl-list-page">
+    <OwlTableBar
+      title="接口管理"
+      description="查找接口及其请求方式和访问权限"
+      :loading="loading"
       :columns="columns"
       :tableRef="tableRef?.getTableRef()"
       @refresh="onSearch"
     >
+      <template #filters>
+        <OwlSearchBar
+          @submit.prevent="onSearch"
+          ref="formRef"
+          :inline="true"
+          :model="form"
+          class="search-form"
+        >
+          <el-form-item prop="keyword">
+            <el-input
+              aria-label="关键字"
+              placeholder="搜索名称或 URL"
+              :prefix-icon="useRenderIcon('ri:search-line')"
+              v-model="form.keyword"
+              clearable
+              class="!w-[180px]"
+            />
+          </el-form-item>
+          <el-form-item prop="method">
+            <el-select
+              aria-label="请求方式"
+              placeholder="全部请求方式"
+              v-model="form.method"
+              clearable
+              class="!w-[170px]"
+            >
+              <el-option label="GET" value="GET" />
+              <el-option label="POST" value="POST" />
+              <el-option label="PUT" value="PUT" />
+              <el-option label="DELETE" value="DELETE" />
+            </el-select>
+          </el-form-item>
+          <el-form-item prop="operateLog">
+            <el-select
+              aria-label="操作日志"
+              placeholder="全部操作日志"
+              v-model="form.operateLog"
+              clearable
+              class="!w-[170px]"
+            >
+              <el-option label="记录" value="1" />
+              <el-option label="不记录" value="0" />
+            </el-select>
+          </el-form-item>
+          <el-form-item>
+            <OwlButton intent="search" type="primary" plain :loading="loading" native-type="submit">
+              搜索
+            </OwlButton>
+            <OwlButton intent="reset" plain @click="resetForm(formRef)"> 重置 </OwlButton>
+          </el-form-item>
+        </OwlSearchBar>
+      </template>
       <template v-slot="{ size, dynamicColumns }">
-        <pure-table
-          border
+        <OwlTable
           ref="tableRef"
-          adaptive
-          :adaptiveConfig="{ offsetBottom: 45 }"
-          align-whole="center"
+          height="100%"
+          align-whole="left"
           row-key="id"
           showOverflowTooltip
           table-layout="auto"
@@ -94,25 +90,9 @@ const columns = createColumns();
           :size="size"
           :data="dataList"
           :columns="dynamicColumns"
-          :header-cell-style="{
-            background: 'var(--el-fill-color-light)',
-            color: 'var(--el-text-color-primary)'
-          }"
           @selection-change="handleSelectionChange"
         />
       </template>
-    </PureTableBar>
+    </OwlTableBar>
   </div>
 </template>
-
-<style lang="scss" scoped>
-:deep(.el-table__inner-wrapper::before) {
-  height: 0;
-}
-
-.search-form {
-  :deep(.el-form-item) {
-    margin-bottom: 12px;
-  }
-}
-</style>

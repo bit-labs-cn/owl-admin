@@ -1,7 +1,12 @@
+import EntityIcon from "@iconify-icons/ri/shield-user-line";
+import { RoleStatus } from "./types";
 import dayjs from "dayjs";
 import type { Ref } from "vue";
-import { tableIndexColumn, type TablePaginationInput } from "@bit-labs.cn/owl-ui/utils/tableIndexColumn";
-import { hasPerms } from "@bit-labs.cn/owl-ui/utils/auth";
+import {
+  tableIndexColumn,
+  type TablePaginationInput
+} from "@bit-labs.cn/owl-ui/ui";
+import { hasPerms } from "@bit-labs.cn/owl-ui/core";
 import { ADMIN_PERMS } from "../../permissions";
 import { DATA_SCOPE_CUSTOM } from "./types";
 
@@ -34,8 +39,21 @@ export function createColumns({
 }): TableColumnList {
   return [
     tableIndexColumn(pagination),
-    { label: "角色名称", prop: "name" },
-    { label: "角色标识", prop: "code" },
+    {
+      label: "角色",
+      prop: "name",
+      className: "owl-cell-title",
+      minWidth: 188,
+      cellRenderer: ({ row }) => (
+        <span class="owl-entity">
+          <IconifyIconOffline icon={EntityIcon} />
+          <span class="owl-entity-text">
+            <strong title={row.name}>{row.name}</strong>
+            {row.code && <small title={row.code}>{row.code}</small>}
+          </span>
+        </span>
+      )
+    },
     {
       label: "数据范围",
       prop: "dataScopeName",
@@ -49,8 +67,8 @@ export function createColumns({
           size={scope.props.size === "small" ? "small" : "default"}
           loading={switchLoadMap.value[scope.index]?.loading}
           v-model={scope.row.status}
-          active-value={1}
-          inactive-value={0}
+          active-value={RoleStatus.Enabled}
+          inactive-value={RoleStatus.Disabled}
           active-text="已启用"
           inactive-text="已停用"
           inline-prompt
@@ -61,10 +79,11 @@ export function createColumns({
       ),
       minWidth: 90
     },
-    { label: "描述", prop: "remark", minWidth: 160 },
+    { label: "描述", prop: "remark", className: "owl-cell-meta", minWidth: 160 },
     {
       label: "创建时间",
       prop: "createdAt",
+      className: "owl-cell-meta",
       minWidth: 160,
       formatter: ({ createdAt }) =>
         dayjs(createdAt).format("YYYY-MM-DD HH:mm:ss")
@@ -72,9 +91,8 @@ export function createColumns({
     {
       label: "操作",
       fixed: "right",
-      width: 300,
-      minWidth: 300,
-      align: "center",
+      width: 244,
+      align: "left",
       showOverflowTooltip: false,
       slot: "operation"
     }

@@ -1,7 +1,7 @@
 import dayjs from "dayjs";
 import type { Ref } from "vue";
-import { tableIndexColumn, type TablePaginationInput } from "@bit-labs.cn/owl-ui/utils/tableIndexColumn";
-import { hasPerms } from "@bit-labs.cn/owl-ui/utils/auth";
+import { tableIndexColumn, type TablePaginationInput } from "@bit-labs.cn/owl-ui/ui";
+import { hasPerms } from "@bit-labs.cn/owl-ui/core";
 import { ADMIN_PERMS } from "../../permissions";
 
 function apkTypeLabel(apkType: number) {
@@ -22,7 +22,7 @@ export function createColumns({
   return [
     tableIndexColumn(pagination),
     { label: "版本号", prop: "version", minWidth: 120 },
-    { label: "版本名称", prop: "versionName", minWidth: 140 },
+    { label: "版本名称", prop: "versionName", className: "owl-cell-title", minWidth: 140 },
     {
       label: "平台",
       prop: "apkType",
@@ -73,6 +73,6 @@ export function createColumns({
       formatter: ({ createTime }) =>
         createTime ? dayjs(createTime).format("YYYY-MM-DD HH:mm:ss") : "-"
     },
-    { label: "操作", fixed: "right", width: 180, slot: "operation" }
+    { label: "操作", fixed: "right", width: 196, slot: "operation" }
   ];
 }

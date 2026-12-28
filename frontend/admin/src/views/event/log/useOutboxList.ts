@@ -1,3 +1,4 @@
+import { DEFAULT_PAGE_SIZE } from "@bit-labs.cn/owl-ui/ui";
 import {
   onActivated,
   onDeactivated,
@@ -9,7 +10,11 @@ import {
 } from "vue";
 import type { PaginationProps } from "@pureadmin/table";
 import { getOutboxList } from "@bit-labs.cn/owl-admin-ui/api/event";
-import { applyPageResult, useLatestRequest, usePaginationHandlers } from "../../latestRequest";
+import {
+  applyPageResult,
+  useLatestRequest,
+  usePaginationHandlers
+} from "../../latestRequest";
 import type { EventOutboxRow } from "../types";
 
 const AUTO_REFRESH_INTERVAL = 5000;
@@ -32,7 +37,7 @@ export function useOutboxList(initialStatus?: string | number) {
   const autoRefresh = ref(false);
   const pagination = reactive<PaginationProps>({
     total: 0,
-    pageSize: 20,
+    pageSize: DEFAULT_PAGE_SIZE,
     currentPage: 1,
     background: true
   });
@@ -49,7 +54,8 @@ export function useOutboxList(initialStatus?: string | number) {
     if (raw.eventType) params.eventType = raw.eventType.trim();
     if (raw.source) params.source = raw.source.trim();
     if (raw.subject) params.subject = raw.subject.trim();
-    if (raw.status !== "" && raw.status != null) params.status = Number(raw.status);
+    if (raw.status !== "" && raw.status != null)
+      params.status = Number(raw.status);
     if (raw.createdAt && raw.createdAt.length === 2) {
       const start = Math.floor(new Date(raw.createdAt[0]).getTime() / 1000);
       const end = Math.floor(new Date(raw.createdAt[1]).getTime() / 1000);
@@ -82,7 +88,10 @@ export function useOutboxList(initialStatus?: string | number) {
     onSearch();
   }
 
-  const { handleSizeChange, handleCurrentChange } = usePaginationHandlers(pagination, onSearch);
+  const { handleSizeChange, handleCurrentChange } = usePaginationHandlers(
+    pagination,
+    onSearch
+  );
 
   function stopTimer() {
     if (timer) {

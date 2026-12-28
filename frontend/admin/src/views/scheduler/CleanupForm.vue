@@ -24,7 +24,7 @@ defineExpose({ getRef, getFormData: () => ({ ...form }) });
 </script>
 
 <template>
-  <el-form ref="ruleFormRef" :model="form" :rules="rules" label-width="100px">
+  <el-form ref="ruleFormRef" :model="form" :rules="rules" label-position="top">
     <el-form-item label="保留天数" prop="olderThanDays">
       <el-input-number v-model="form.olderThanDays" :min="1" :max="3650" />
     </el-form-item>

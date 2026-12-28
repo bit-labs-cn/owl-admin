@@ -34,7 +34,7 @@ permission = <appName>:<moduleEn>:<处理函数名>
 
 ```vue
 <Perms :value="ADMIN_PERMS.user.create">
-  <el-button type="primary" @click="openDialog()">新增用户</el-button>
+  <OwlButton type="primary" @click="openDialog()">新增用户</OwlButton>
 </Perms>
 ```
 

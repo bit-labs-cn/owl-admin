@@ -44,7 +44,7 @@ defineExpose({ getRef, getFormData: () => newFormInline.value });
     ref="ruleFormRef"
     :model="newFormInline"
     :rules="rules"
-    label-width="96px"
+    label-position="top"
   >
     <el-form-item label="保留天数" prop="olderThanDays">
       <el-input-number
@@ -54,7 +54,6 @@ defineExpose({ getRef, getFormData: () => newFormInline.value });
         controls-position="right"
         class="!w-[160px]"
       />
-      <span class="tip">只删除这个天数之前的已结束记录</span>
     </el-form-item>
     <el-form-item label="清理目标" prop="targets">
       <el-checkbox-group v-model="newFormInline.targets">
@@ -63,18 +62,10 @@ defineExpose({ getRef, getFormData: () => newFormInline.value });
       </el-checkbox-group>
     </el-form-item>
     <el-alert
-      title="待发送、投递失败、消费失败的流水不会被删除，方便继续排查与重投。"
+      title="仅清理超过保留期的已结束记录。待发送及失败记录将保留。"
       type="info"
       :closable="false"
       show-icon
     />
   </el-form>
 </template>
-
-<style lang="scss" scoped>
-.tip {
-  margin-left: 10px;
-  font-size: 12px;
-  color: var(--el-text-color-secondary);
-}
-</style>

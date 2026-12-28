@@ -3,8 +3,8 @@ import type { Ref } from "vue";
 import {
   tableIndexColumn,
   type TablePaginationInput
-} from "@bit-labs.cn/owl-ui/utils/tableIndexColumn";
-import { hasPerms } from "@bit-labs.cn/owl-ui/utils/auth";
+} from "@bit-labs.cn/owl-ui/ui";
+import { hasPerms } from "@bit-labs.cn/owl-ui/core";
 import { ADMIN_PERMS } from "../../permissions";
 
 export function createColumns({
@@ -22,7 +22,7 @@ export function createColumns({
     tableIndexColumn(pagination),
     {
       label: "租户编码",
-      prop: "code",
+      prop: "code", className: "owl-cell-meta",
       minWidth: 140,
       cellRenderer: ({ row }) => (
         <div class="flex items-center justify-center gap-1">
@@ -35,7 +35,7 @@ export function createColumns({
         </div>
       )
     },
-    { label: "租户名称", prop: "name", minWidth: 160 },
+    { label: "租户名称", prop: "name", className: "owl-cell-title", minWidth: 160 },
     {
       label: "租户超级管理员",
       prop: "adminUsername",
@@ -99,7 +99,7 @@ export function createColumns({
     },
     {
       label: "备注",
-      prop: "remark",
+      prop: "remark", className: "owl-cell-meta",
       align: "left",
       minWidth: 180,
       showOverflowTooltip: true,
@@ -107,11 +107,11 @@ export function createColumns({
     },
     {
       label: "创建时间",
-      prop: "createdAt",
+      prop: "createdAt", className: "owl-cell-meta",
       minWidth: 170,
       formatter: ({ createdAt }) =>
         createdAt ? dayjs(createdAt).format("YYYY-MM-DD HH:mm:ss") : "-"
     },
-    { label: "操作", fixed: "right", width: 290, slot: "operation" }
+    { label: "操作", fixed: "right", width: 320, slot: "operation" }
   ];
 }

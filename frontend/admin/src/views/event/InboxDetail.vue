@@ -35,7 +35,7 @@ onMounted(async () => {
       show-icon
       class="mb-3"
     />
-    <el-descriptions v-if="detail" :column="2" border size="small">
+    <el-descriptions class="owl-detail" v-if="detail" :column="2">
       <el-descriptions-item label="事件ID" :span="2">
         <span class="break-all">{{ detail.eventId || "—" }}</span>
       </el-descriptions-item>

@@ -29,12 +29,25 @@ defineExpose({ getRef, getFormData: () => newFormInline.value });
 </script>
 
 <template>
-  <el-form ref="ruleFormRef" :model="newFormInline" :rules="rules" label-width="72px">
+  <el-form
+    ref="ruleFormRef"
+    :model="newFormInline"
+    :rules="rules"
+    label-position="top"
+  >
     <el-form-item label="版本号" prop="version">
-      <el-input v-model="newFormInline.version" clearable placeholder="例如 1.0.0" />
+      <el-input
+        v-model="newFormInline.version"
+        clearable
+        placeholder="例如 1.0.0"
+      />
     </el-form-item>
     <el-form-item label="标题" prop="title">
-      <el-input v-model="newFormInline.title" clearable placeholder="阅读页上的标题" />
+      <el-input
+        v-model="newFormInline.title"
+        clearable
+        placeholder="阅读页上的标题"
+      />
     </el-form-item>
     <el-form-item label="正文" prop="content">
       <el-input

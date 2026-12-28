@@ -53,7 +53,7 @@ onMounted(async () => {
       class="mb-3"
     />
     <template v-if="detail">
-      <el-descriptions :column="2" border size="small">
+      <el-descriptions class="owl-detail" title="任务信息" :column="2">
         <el-descriptions-item label="任务名称">
           {{ detail.name }}
         </el-descriptions-item>
@@ -82,6 +82,8 @@ onMounted(async () => {
         <el-descriptions-item label="参数摘要" :span="2">
           {{ detail.scriptSummary || "—" }}
         </el-descriptions-item>
+      </el-descriptions>
+      <el-descriptions class="owl-detail" title="调度规则" :column="2">
         <el-descriptions-item label="执行规则">
           <span>{{ cronReadable }}</span>
           <code class="cron-code">{{ detail.cron || "—" }}</code>
@@ -101,6 +103,8 @@ onMounted(async () => {
         <el-descriptions-item label="并发策略">
           {{ detail.overlapText }}
         </el-descriptions-item>
+      </el-descriptions>
+      <el-descriptions class="owl-detail" title="执行情况" :column="2">
         <el-descriptions-item label="下次执行">
           {{ formatSchedulerTime(detail.nextRunAt) }}
         </el-descriptions-item>

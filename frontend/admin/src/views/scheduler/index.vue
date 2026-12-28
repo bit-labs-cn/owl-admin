@@ -10,7 +10,7 @@ defineOptions({ name: "SystemScheduler" });
 
 const tab = ref<"jobs" | "runs">("jobs");
 const runFilter = ref<{ jobId: string; jobCode: string } | null>(null);
-const { stats, load } = useSchedulerStats();
+const { stats, loading, load } = useSchedulerStats();
 
 function openRuns(row: SchedulerJobRow) {
   runFilter.value = { jobId: row.id, jobCode: row.code };
@@ -23,15 +23,18 @@ function refreshStats() {
 </script>
 
 <template>
-  <div class="main">
-    <SchedulerSummary :stats="stats" />
+  <div class="owl-list-page">
     <JobPane
       v-if="tab === 'jobs'"
       :tab="tab"
       @update:tab="tab = $event"
       @open-runs="openRuns"
       @changed="refreshStats"
-    />
+    >
+      <template v-if="stats || loading" #summary>
+        <SchedulerSummary :stats="stats" :loading="loading" />
+      </template>
+    </JobPane>
     <RunPane
       v-else
       :key="runFilter?.jobId ?? 'all'"
@@ -39,12 +42,10 @@ function refreshStats() {
       :job-filter="runFilter"
       @update:tab="tab = $event"
       @changed="refreshStats"
-    />
+    >
+      <template v-if="stats || loading" #summary>
+        <SchedulerSummary :stats="stats" :loading="loading" />
+      </template>
+    </RunPane>
   </div>
 </template>
-
-<style lang="scss" scoped>
-.main {
-  margin: 16px 16px 0;
-}
-</style>

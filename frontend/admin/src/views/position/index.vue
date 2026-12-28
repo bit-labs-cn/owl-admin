@@ -5,16 +5,12 @@ import { createColumns } from "./columns";
 import PositionForm from "./PositionForm.vue";
 import type { PositionFormData } from "./types";
 import { positionAPI } from "@bit-labs.cn/owl-admin-ui/api/position";
-import { dialogService } from "@bit-labs.cn/owl-ui/components/ReDialog";
+import { useDialog, useRenderIcon } from "@bit-labs.cn/owl-ui/ui";
 
-import { PureTableBar } from "@bit-labs.cn/owl-ui/components/RePureTableBar";
-import { useRenderIcon } from "@bit-labs.cn/owl-ui/components/ReIcon/src/hooks";
 import { ADMIN_PERMS } from "../../permissions";
 
-import AddFill from "@iconify-icons/ri/add-circle-line";
-import Refresh from "@iconify-icons/ep/refresh";
-import EditPen from "@iconify-icons/ep/edit-pen";
-import Delete from "@iconify-icons/ep/delete";
+
+const dialogService = useDialog();
 
 defineOptions({ name: "SystemPosition" });
 
@@ -35,7 +31,9 @@ const {
   handleCurrentChange
 } = usePositionList();
 
-const columns = computed(() => createColumns({ switchLoadMap, onChange, pagination }));
+const columns = computed(() =>
+  createColumns({ switchLoadMap, onChange, pagination })
+);
 
 function openDialog(title = "新增", row?: PositionFormData) {
   dialogService.open({
@@ -52,20 +50,23 @@ function openDialog(title = "新增", row?: PositionFormData) {
     draggable: true,
     closeOnClickModal: false,
     contentRenderer: ({ options }) =>
-      h(PositionForm, { ref: positionFormRef, formInline: options.props.formInline }),
-    beforeSure: (done) => {
+      h(PositionForm, {
+        ref: positionFormRef,
+        formInline: options.props.formInline
+      }),
+    beforeSure: done => {
       const FormRef = positionFormRef.value.getRef();
       const curData = positionFormRef.value.getFormData() as PositionFormData;
       function chores() {
         done();
         onSearch();
       }
-      FormRef.validate(valid => {
+      return FormRef.validate(valid => {
         if (valid) {
           if (title === "新增") {
-            positionAPI.createPosition(curData).then(() => chores());
+            return positionAPI.createPosition(curData).then(() => chores());
           } else {
-            positionAPI.updatePosition(curData).then(() => chores());
+            return positionAPI.updatePosition(curData).then(() => chores());
           }
         }
       });
@@ -81,66 +82,69 @@ function handleDelete(row) {
 </script>
 
 <template>
-  <div class="main">
-    <el-form
-      ref="formRef"
-      :inline="true"
-      :model="form"
-      class="search-form bg-bg_color w-[99/100] pl-8 pt-[12px] overflow-auto"
+  <div class="owl-list-page">
+    <OwlTableBar
+      title="岗位管理"
+      description="维护岗位名称、备注和启用状态"
+      :total="pagination.total"
+      :loading="loading"
+      :columns="columns"
+      @refresh="onSearch"
     >
-      <el-form-item label="岗位名称：" prop="name">
-        <el-input
-          v-model="form.name"
-          placeholder="请输入岗位名称"
-          clearable
-          class="!w-[200px]"
-        />
-      </el-form-item>
-      <el-form-item label="状态：" prop="status">
-        <el-select
-          v-model="form.status"
-          placeholder="请选择"
-          clearable
-          class="!w-[180px]"
+      <template #filters>
+        <OwlSearchBar
+          @submit.prevent="onSearch"
+          ref="formRef"
+          :inline="true"
+          :model="form"
+          class="search-form"
         >
-          <el-option label="已启用" value="1" />
-          <el-option label="已停用" value="0" />
-        </el-select>
-      </el-form-item>
-      <el-form-item>
-        <el-button
-          type="primary"
-          :icon="useRenderIcon('ri:search-line')"
-          :loading="loading"
-          @click="onSearch"
-        >
-          搜索
-        </el-button>
-        <el-button :icon="useRenderIcon(Refresh)" @click="resetForm(formRef)">
-          重置
-        </el-button>
-      </el-form-item>
-    </el-form>
-
-    <PureTableBar title="岗位管理" :columns="columns" @refresh="onSearch">
+          <el-form-item prop="name">
+            <el-input
+              aria-label="岗位名称"
+              placeholder="搜索岗位名称"
+              :prefix-icon="useRenderIcon('ri:search-line')"
+              v-model="form.name"
+              clearable
+              class="!w-[180px]"
+            />
+          </el-form-item>
+          <el-form-item prop="status">
+            <el-select
+              aria-label="状态"
+              placeholder="全部状态"
+              v-model="form.status"
+              clearable
+              class="!w-[138px]"
+            >
+              <el-option label="已启用" value="1" />
+              <el-option label="已停用" value="0" />
+            </el-select>
+          </el-form-item>
+          <el-form-item>
+            <OwlButton intent="search" type="primary" plain :loading="loading" native-type="submit">
+              搜索
+            </OwlButton>
+            <OwlButton intent="reset" plain @click="resetForm(formRef)"> 重置 </OwlButton>
+          </el-form-item>
+        </OwlSearchBar>
+      </template>
       <template #buttons>
         <Perms :value="ADMIN_PERMS.position.create">
-          <el-button
+          <OwlButton
+            intent="add"
             type="primary"
-            :icon="useRenderIcon(AddFill)"
             @click="openDialog()"
           >
             新增岗位
-          </el-button>
+          </OwlButton>
         </Perms>
       </template>
       <template v-slot="{ size, dynamicColumns }">
-        <pure-table
-          border
+        <OwlTable
           ref="tableRef"
-          adaptive
-          :adaptiveConfig="{ offsetBottom: 108 }"
-          align-whole="center"
+          height="100%"
+          align-whole="left"
           table-layout="auto"
           row-key="id"
           :loading="loading"
@@ -148,25 +152,16 @@ function handleDelete(row) {
           :data="dataList"
           :columns="dynamicColumns"
           :pagination="{ ...pagination, size }"
-          :header-cell-style="{
-            background: 'var(--el-fill-color-light)',
-            color: 'var(--el-text-color-primary)'
-          }"
           @page-size-change="handleSizeChange"
           @page-current-change="handleCurrentChange"
         >
           <template #operation="{ row }">
             <Perms :value="ADMIN_PERMS.position.update">
-              <el-button
-                class="reset-margin"
-                link
-                type="primary"
-                :size="size"
-                :icon="useRenderIcon(EditPen)"
+              <OwlAction
+                action="edit"
+                label="修改"
                 @click="openDialog('修改', row)"
-              >
-                修改
-              </el-button>
+              />
             </Perms>
             <Perms :value="ADMIN_PERMS.position.delete">
               <el-popconfirm
@@ -174,33 +169,13 @@ function handleDelete(row) {
                 @confirm="handleDelete(row)"
               >
                 <template #reference>
-                  <el-button
-                    class="reset-margin"
-                    link
-                    type="danger"
-                    :size="size"
-                    :icon="useRenderIcon(Delete)"
-                  >
-                    删除
-                  </el-button>
+                  <OwlAction action="delete" label="删除" />
                 </template>
               </el-popconfirm>
             </Perms>
           </template>
-        </pure-table>
+        </OwlTable>
       </template>
-    </PureTableBar>
+    </OwlTableBar>
   </div>
 </template>
-
-<style lang="scss" scoped>
-:deep(.el-table__inner-wrapper::before) {
-  height: 0;
-}
-
-.search-form {
-  :deep(.el-form-item) {
-    margin-bottom: 12px;
-  }
-}
-</style>

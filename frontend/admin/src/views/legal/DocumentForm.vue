@@ -29,7 +29,13 @@ defineExpose({ getRef, getFormData: () => newFormInline.value });
 </script>
 
 <template>
-  <el-form ref="ruleFormRef" :model="newFormInline" :rules="rules" label-width="72px">
+  <el-form
+    class="owl-field-grid"
+    ref="ruleFormRef"
+    :model="newFormInline"
+    :rules="rules"
+    label-position="top"
+  >
     <el-form-item label="标识" prop="key">
       <el-input
         v-model="newFormInline.key"
@@ -39,9 +45,13 @@ defineExpose({ getRef, getFormData: () => newFormInline.value });
       />
     </el-form-item>
     <el-form-item label="名称" prop="name">
-      <el-input v-model="newFormInline.name" clearable placeholder="给人看的名称" />
+      <el-input
+        v-model="newFormInline.name"
+        clearable
+        placeholder="给人看的名称"
+      />
     </el-form-item>
-    <el-form-item label="性质" prop="kind">
+    <el-form-item class="full-field" label="性质" prop="kind">
       <el-select v-model="newFormInline.kind" class="w-full">
         <el-option label="合同" value="contract" />
         <el-option label="告知" value="notice" />

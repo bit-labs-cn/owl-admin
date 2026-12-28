@@ -105,7 +105,11 @@ function handleAdminModeChange(mode: "create" | "existing") {
       searchUsers("");
     }
   }
-  ruleFormRef.value?.clearValidate(["adminUserId", "adminUsername", "adminPassword"]);
+  ruleFormRef.value?.clearValidate([
+    "adminUserId",
+    "adminUsername",
+    "adminPassword"
+  ]);
 }
 
 function getRef() {
@@ -117,11 +121,13 @@ defineExpose({ getRef, getFormData: () => newFormInline.value });
 
 <template>
   <el-form
+    class="owl-field-grid"
     ref="ruleFormRef"
     :model="newFormInline"
     :rules="rules"
-    label-width="110px"
+    label-position="top"
   >
+    <h3>租户资料</h3>
     <el-form-item label="租户编码" prop="code">
       <el-input
         v-model="newFormInline.code"
@@ -151,7 +157,7 @@ defineExpose({ getRef, getFormData: () => newFormInline.value });
         placeholder="请输入联系电话"
       />
     </el-form-item>
-    <el-form-item label="状态" prop="status">
+    <el-form-item class="full-field" label="状态" prop="status">
       <el-radio-group
         v-model="newFormInline.status"
         :disabled="Boolean(newFormInline.isPlatform)"
@@ -160,7 +166,7 @@ defineExpose({ getRef, getFormData: () => newFormInline.value });
         <el-radio :value="2">停用</el-radio>
       </el-radio-group>
     </el-form-item>
-    <el-form-item label="备注" prop="remark">
+    <el-form-item class="full-field" label="备注" prop="remark">
       <el-input
         v-model="newFormInline.remark"
         type="textarea"
@@ -171,8 +177,8 @@ defineExpose({ getRef, getFormData: () => newFormInline.value });
     </el-form-item>
 
     <template v-if="!isEdit">
-      <el-divider content-position="left">初始管理员</el-divider>
-      <el-form-item label="绑定方式" prop="adminMode">
+      <h3>初始管理员</h3>
+      <el-form-item class="full-field" label="绑定方式" prop="adminMode">
         <el-radio-group
           v-model="newFormInline.adminMode"
           @change="val => handleAdminModeChange(val as 'create' | 'existing')"
@@ -201,7 +207,7 @@ defineExpose({ getRef, getFormData: () => newFormInline.value });
         </el-form-item>
       </template>
 
-      <el-form-item v-else label="选择用户" prop="adminUserId">
+      <el-form-item class="full-field" v-else label="选择用户" prop="adminUserId">
         <el-select
           v-model="newFormInline.adminUserId"
           filterable

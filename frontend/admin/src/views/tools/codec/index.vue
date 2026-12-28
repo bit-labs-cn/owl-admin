@@ -39,8 +39,13 @@ const {
 
 <template>
   <div class="main">
+    <header class="owl-page-heading">
+      <div class="owl-page-intro">
+        <h2>编码转换</h2>
+      </div>
+    </header>
     <div class="codec">
-      <nav class="codec-nav" aria-label="编码工具">
+      <nav class="codec-nav owl-surface" aria-label="编码工具">
         <button
           v-for="tool in codecTools"
           :key="tool.id"
@@ -54,61 +59,100 @@ const {
         </button>
       </nav>
 
-      <section v-if="active === 'json'" class="codec-main">
+      <section v-if="active === 'json'" class="codec-main owl-surface">
         <header class="codec-head">
           <h2>JSON</h2>
-          <p>格式化和压缩都在浏览器里完成。</p>
         </header>
-        <el-input v-model="jsonInput" type="textarea" :rows="10" placeholder="粘贴 JSON" />
+        <el-input
+          v-model="jsonInput"
+          type="textarea"
+          :rows="10"
+          placeholder="粘贴 JSON"
+        />
         <div class="codec-actions">
-          <el-button type="primary" @click="formatJson(2)">格式化</el-button>
-          <el-button @click="formatJson()">压缩</el-button>
-          <el-button :disabled="!jsonOutput" @click="copyText(jsonOutput)">复制结果</el-button>
+          <OwlButton intent="format" type="primary" @click="formatJson(2)">格式化</OwlButton>
+          <OwlButton intent="compress" @click="formatJson()">压缩</OwlButton>
+          <OwlButton intent="copy" :disabled="!jsonOutput" @click="copyText(jsonOutput)"
+            >复制结果</OwlButton
+          >
         </div>
         <p v-if="jsonError" class="codec-error">{{ jsonError }}</p>
-        <el-input v-if="jsonOutput" :model-value="jsonOutput" type="textarea" :rows="10" readonly />
+        <el-input
+          v-if="jsonOutput"
+          :model-value="jsonOutput"
+          type="textarea"
+          :rows="10"
+          readonly
+        />
       </section>
 
-      <section v-else-if="active === 'base64'" class="codec-main">
+      <section v-else-if="active === 'base64'" class="codec-main owl-surface">
         <header class="codec-head">
           <h2>Base64</h2>
-          <p>按 UTF-8 编解码，原文不会发到服务器。</p>
+          <p>UTF-8 · 本地处理</p>
         </header>
-        <el-input v-model="base64Input" type="textarea" :rows="8" placeholder="原文或 Base64" />
+        <el-input
+          v-model="base64Input"
+          type="textarea"
+          :rows="8"
+          placeholder="原文或 Base64"
+        />
         <div class="codec-actions">
-          <el-button type="primary" @click="encodeBase64">编码</el-button>
-          <el-button @click="decodeBase64">解码</el-button>
-          <el-button :disabled="!base64Output" @click="copyText(base64Output)">复制结果</el-button>
+          <OwlButton intent="encode" type="primary" @click="encodeBase64">编码</OwlButton>
+          <OwlButton intent="decode" @click="decodeBase64">解码</OwlButton>
+          <OwlButton intent="copy" :disabled="!base64Output" @click="copyText(base64Output)"
+            >复制结果</OwlButton
+          >
         </div>
         <p v-if="base64Error" class="codec-error">{{ base64Error }}</p>
-        <el-input v-if="base64Output" :model-value="base64Output" type="textarea" :rows="8" readonly />
+        <el-input
+          v-if="base64Output"
+          :model-value="base64Output"
+          type="textarea"
+          :rows="8"
+          readonly
+        />
       </section>
 
-      <section v-else-if="active === 'url'" class="codec-main">
+      <section v-else-if="active === 'url'" class="codec-main owl-surface">
         <header class="codec-head">
           <h2>URL</h2>
-          <p>对查询参数里的一段文本做编解码。</p>
         </header>
-        <el-input v-model="urlInput" type="textarea" :rows="8" placeholder="原文或已编码文本" />
+        <el-input
+          v-model="urlInput"
+          type="textarea"
+          :rows="8"
+          placeholder="原文或已编码文本"
+        />
         <div class="codec-actions">
-          <el-button type="primary" @click="encodeUrl">编码</el-button>
-          <el-button @click="decodeUrl">解码</el-button>
-          <el-button :disabled="!urlOutput" @click="copyText(urlOutput)">复制结果</el-button>
+          <OwlButton intent="encode" type="primary" @click="encodeUrl">编码</OwlButton>
+          <OwlButton intent="decode" @click="decodeUrl">解码</OwlButton>
+          <OwlButton intent="copy" :disabled="!urlOutput" @click="copyText(urlOutput)"
+            >复制结果</OwlButton
+          >
         </div>
         <p v-if="urlError" class="codec-error">{{ urlError }}</p>
-        <el-input v-if="urlOutput" :model-value="urlOutput" type="textarea" :rows="8" readonly />
+        <el-input
+          v-if="urlOutput"
+          :model-value="urlOutput"
+          type="textarea"
+          :rows="8"
+          readonly
+        />
       </section>
 
-      <section v-else-if="active === 'time'" class="codec-main">
+      <section v-else-if="active === 'time'" class="codec-main owl-surface">
         <header class="codec-head">
           <h2>时间戳</h2>
-          <p>10 位按秒、13 位按毫秒，结果用本地时间显示。</p>
+          <p>10 位为秒，13 位为毫秒。</p>
         </header>
-        <el-form label-width="88px">
+        <el-form label-position="top">
           <el-form-item label="时间戳">
             <div class="hash-row">
               <el-input v-model="stamp" placeholder="秒或毫秒" />
-              <el-button type="primary" @click="fromStamp">转成本地时间</el-button>
+              <OwlButton intent="time" type="primary" @click="fromStamp"
+                >转成本地时间</OwlButton
+              >
             </div>
           </el-form-item>
           <el-form-item label="本地时间">
@@ -119,7 +163,7 @@ const {
                 value-format="YYYY-MM-DD HH:mm:ss"
                 placeholder="选择时间"
               />
-              <el-button @click="fromLocal">转成时间戳</el-button>
+              <OwlButton intent="time" @click="fromLocal">转成时间戳</OwlButton>
             </div>
           </el-form-item>
         </el-form>
@@ -129,27 +173,35 @@ const {
             <dt>秒</dt>
             <dd>
               <code>{{ secondsText }}</code>
-              <el-button link type="primary" @click="copyText(secondsText)">复制</el-button>
+              <OwlButton intent="copy" link type="primary" @click="copyText(secondsText)"
+                >复制</OwlButton
+              >
             </dd>
           </div>
           <div>
             <dt>毫秒</dt>
             <dd>
               <code>{{ millisText }}</code>
-              <el-button link type="primary" @click="copyText(millisText)">复制</el-button>
+              <OwlButton intent="copy" link type="primary" @click="copyText(millisText)"
+                >复制</OwlButton
+              >
             </dd>
           </div>
         </dl>
       </section>
 
-      <section v-else-if="active === 'digest'" class="codec-main">
+      <section v-else-if="active === 'digest'" class="codec-main owl-surface">
         <header class="codec-head">
           <h2>摘要</h2>
-          <p>MD5 和 SHA-256 都在浏览器里计算。</p>
         </header>
-        <el-input v-model="digestInput" type="textarea" :rows="8" placeholder="要计算的文本" />
+        <el-input
+          v-model="digestInput"
+          type="textarea"
+          :rows="8"
+          placeholder="要计算的文本"
+        />
         <div class="codec-actions">
-          <el-button type="primary" @click="digest">计算</el-button>
+          <OwlButton intent="calculate" type="primary" @click="digest">计算</OwlButton>
         </div>
         <p v-if="digestError" class="codec-error">{{ digestError }}</p>
         <dl v-if="md5Text" class="time-result">
@@ -157,36 +209,45 @@ const {
             <dt>MD5</dt>
             <dd>
               <code>{{ md5Text }}</code>
-              <el-button link type="primary" @click="copyText(md5Text)">复制</el-button>
+              <OwlButton intent="copy" link type="primary" @click="copyText(md5Text)"
+                >复制</OwlButton
+              >
             </dd>
           </div>
           <div v-if="shaText">
             <dt>SHA-256</dt>
             <dd>
               <code>{{ shaText }}</code>
-              <el-button link type="primary" @click="copyText(shaText)">复制</el-button>
+              <OwlButton intent="copy" link type="primary" @click="copyText(shaText)"
+                >复制</OwlButton
+              >
             </dd>
           </div>
         </dl>
       </section>
 
-      <section v-else class="codec-main">
+      <section v-else class="codec-main owl-surface">
         <header class="codec-head">
-          <h2>UUID</h2>
-          <p>使用浏览器的随机数生成 UUID v4。</p>
+          <h2>UUID v4</h2>
         </header>
         <div class="codec-actions">
-          <el-button type="primary" @click="makeUuids(1)">生成一个</el-button>
-          <el-button @click="makeUuids(5)">生成五个</el-button>
-          <el-button :disabled="!uuids.length" @click="copyText(uuids.join('\n'))">复制全部</el-button>
+          <OwlButton intent="generate" type="primary" @click="makeUuids(1)">生成一个</OwlButton>
+          <OwlButton intent="generate" @click="makeUuids(5)">生成五个</OwlButton>
+          <OwlButton
+            intent="copy"
+            :disabled="!uuids.length"
+            @click="copyText(uuids.join('\n'))"
+            >复制全部</OwlButton
+          >
         </div>
-        <ul class="uuid-list">
+        <ul v-if="uuids.length" class="uuid-list">
           <li v-for="item in uuids" :key="item">
             <code>{{ item }}</code>
-            <el-button link type="primary" @click="copyText(item)">复制</el-button>
+            <OwlButton intent="copy" link type="primary" @click="copyText(item)"
+              >复制</OwlButton
+            >
           </li>
         </ul>
-        <p v-if="!uuids.length" class="codec-empty">还没有 UUID。</p>
       </section>
     </div>
   </div>
@@ -196,18 +257,13 @@ const {
 .codec {
   display: flex;
   align-items: stretch;
-  min-height: calc(100vh - 154px);
-  overflow: hidden;
-  background: var(--el-bg-color);
-  border: 1px solid var(--el-border-color-lighter);
-  border-radius: 12px;
+  gap: 12px;
+  min-height: calc(100dvh - 240px);
 }
 
 .codec-nav {
   flex: 0 0 168px;
   padding: 18px 12px;
-  background: var(--el-fill-color-lighter);
-  border-right: 1px solid var(--el-border-color-lighter);
 }
 
 .codec-link {
@@ -223,9 +279,14 @@ const {
   cursor: pointer;
 }
 
+.codec-link:hover {
+  background: var(--el-fill-color-light);
+}
+
 .codec-link.is-current {
   color: var(--el-color-primary);
-  background: var(--el-bg-color);
+  background: var(--el-color-primary-light-9);
+  font-weight: 600;
 }
 
 .codec-main {
@@ -263,10 +324,6 @@ const {
   color: var(--el-color-danger);
 }
 
-.codec-empty {
-  margin: 0;
-  color: var(--el-text-color-secondary);
-}
 
 .hash-row {
   display: flex;

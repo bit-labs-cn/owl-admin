@@ -1,7 +1,7 @@
 import {
   tableIndexColumn,
   type TablePaginationInput
-} from "@bit-labs.cn/owl-ui/utils/tableIndexColumn";
+} from "@bit-labs.cn/owl-ui/ui";
 import {
   formatDuration,
   formatSchedulerTime,

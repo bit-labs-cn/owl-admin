@@ -1,47 +1,47 @@
-import type { ComputedRef } from "vue";
 import {
   tableIndexColumn,
   type TablePaginationInput
-} from "@bit-labs.cn/owl-ui/utils/tableIndexColumn";
+} from "@bit-labs.cn/owl-ui/ui";
+
+enum DictionaryStatus {
+  Disabled = 0,
+  Enabled = 1
+}
+
+function statusLabel(status: number) {
+  const enabled = Number(status) === DictionaryStatus.Enabled;
+  return (
+    <span class={["owl-status", { "is-enabled": enabled }]}>
+      {enabled ? "启用" : "禁用"}
+    </span>
+  );
+}
 
 export function createDictColumns({
-  pagination,
-  tagStyle
+  pagination
 }: {
   pagination?: TablePaginationInput;
-  tagStyle: ComputedRef<(status: number) => Record<string, string>>;
 }): TableColumnList {
   return [
     tableIndexColumn(pagination),
-    { label: "字典名称", prop: "name", minWidth: 90, align: "left" },
-    { label: "字典类型", prop: "type", minWidth: 105, align: "left" },
+    { label: "字典名称", prop: "name", className: "owl-cell-title", minWidth: 90, align: "left" },
+    { label: "字典类型", prop: "type", className: "owl-cell-meta", minWidth: 105, align: "left" },
     {
       label: "状态",
       prop: "status",
-      width: 72,
-      cellRenderer: ({ row, props }) => {
-        const enabled = Number(row.status) === 1;
-        return (
-          <el-tag size={props.size} style={tagStyle.value(enabled ? 1 : 0)}>
-            {enabled ? "启用" : "禁用"}
-          </el-tag>
-        );
-      }
+      width: 86,
+      cellRenderer: ({ row }) => statusLabel(row.status)
     },
-    { label: "描述", prop: "desc", minWidth: 105, align: "left" },
+    { label: "描述", prop: "desc", className: "owl-cell-meta", minWidth: 105, align: "left" },
     { label: "排序", prop: "sort", width: 60 }
   ];
 }
 
-export function createDictItemColumns({
-  tagStyle
-}: {
-  tagStyle: ComputedRef<(status: number) => Record<string, string>>;
-}): TableColumnList {
+export function createDictItemColumns(): TableColumnList {
   return [
     tableIndexColumn(),
-    { label: "名称", prop: "label", minWidth: 80 },
-    { label: "字典值", prop: "value", minWidth: 72 },
+    { label: "名称", prop: "label", className: "owl-cell-title", minWidth: 80 },
+    { label: "字典值", prop: "value", className: "owl-cell-meta", minWidth: 72 },
     {
       label: "扩展值",
       prop: "extend",
@@ -49,17 +49,10 @@ export function createDictItemColumns({
       formatter: ({ extend }) => extend || "-"
     },
     {
-      label: "启用状态",
+      label: "状态",
       prop: "status",
       width: 82,
-      cellRenderer: ({ row, props }) => {
-        const enabled = Number(row.status) === 1;
-        return (
-          <el-tag size={props.size} style={tagStyle.value(enabled ? 1 : 0)}>
-            {enabled ? "启用" : "禁用"}
-          </el-tag>
-        );
-      }
+      cellRenderer: ({ row }) => statusLabel(row.status)
     },
     { label: "排序", prop: "sort", width: 60 }
   ];

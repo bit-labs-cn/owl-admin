@@ -12,16 +12,10 @@ provide("legalTab", tab);
 </script>
 
 <template>
-  <div class="main">
+  <div class="owl-list-page">
     <DocumentPane v-if="tab === 'document'" />
     <VersionPane v-else-if="tab === 'version'" />
     <ScenePane v-else-if="tab === 'scene'" />
     <EventPane v-else />
   </div>
 </template>
-
-<style lang="scss" scoped>
-.main {
-  margin: 16px 16px 0;
-}
-</style>

@@ -2,10 +2,12 @@
 import { h, onMounted, ref } from "vue";
 import dayjs from "dayjs";
 import { deviceDetection } from "@pureadmin/utils";
-import { dialogService } from "@bit-labs.cn/owl-ui/components/ReDialog";
+import { useDialog } from "@bit-labs.cn/owl-ui/ui";
 import { userManageAPI } from "@bit-labs.cn/owl-admin-ui/api/user";
 import UserIdentityRawJson from "./UserIdentityRawJson.vue";
 import type { UserIdentityItem } from "./types";
+
+const dialogService = useDialog();
 
 const props = defineProps<{
   userId: number | string;
@@ -134,9 +136,9 @@ onMounted(() => {
       </el-table-column>
       <el-table-column label="操作" width="100" align="center" fixed="right">
         <template #default="{ row }">
-          <el-button link type="primary" @click="openRawJsonDialog(row)">
+          <OwlButton intent="data" link type="primary" @click="openRawJsonDialog(row)">
             原始数据
-          </el-button>
+          </OwlButton>
         </template>
       </el-table-column>
     </el-table>

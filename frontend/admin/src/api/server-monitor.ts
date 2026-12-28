@@ -1,4 +1,4 @@
-import { http } from "@bit-labs.cn/owl-ui/utils/http";
+import { http } from "@bit-labs.cn/owl-ui/core";
 import type { ServerSnapshot } from "../views/tools/server/types";
 
 class ServerMonitorAPI {

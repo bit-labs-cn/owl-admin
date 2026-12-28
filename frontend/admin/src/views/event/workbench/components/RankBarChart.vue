@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from "vue";
 import { useDark, useECharts } from "@pureadmin/utils";
-import { eventPalette } from "../../theme";
+import { eventPalette, useChartTheme } from "../../theme";
 import type { EventTypeItem } from "../../types";
 
 const props = defineProps<{
@@ -18,6 +18,8 @@ const { setOptions } = useECharts(chartRef, { theme });
 
 const rows = computed(() => props.items ?? []);
 const chartHeight = computed(() => Math.max(240, rows.value.length * 32 + 24));
+
+useChartTheme(render);
 
 function render() {
   const palette = eventPalette();

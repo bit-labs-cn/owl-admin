@@ -1,7 +1,4 @@
 <script setup lang="ts">
-import { useRenderIcon } from "@bit-labs.cn/owl-ui/components/ReIcon/src/hooks";
-import View from "@iconify-icons/ep/view";
-import RefreshRight from "@iconify-icons/ep/refresh-right";
 import { formatUnix } from "../../format";
 import { eventPriorityLabel, eventPriorityTag } from "../../status";
 import { ADMIN_PERMS } from "../../../../permissions";
@@ -38,19 +35,19 @@ const emit = defineEmits<{
           </span>
           <span class="actions">
             <Perms :value="ADMIN_PERMS.event.outboxDetail">
-              <el-button link type="primary" :icon="useRenderIcon(View)" @click="emit('detail', row)">
+              <OwlButton intent="view" link type="primary" @click="emit('detail', row)">
                 详情
-              </el-button>
+              </OwlButton>
             </Perms>
             <Perms :value="ADMIN_PERMS.event.retryOutbox">
-              <el-button
+              <OwlButton
+                intent="retry"
                 link
                 type="warning"
-                :icon="useRenderIcon(RefreshRight)"
                 @click="emit('retry', row)"
               >
                 重投
-              </el-button>
+              </OwlButton>
             </Perms>
           </span>
         </div>

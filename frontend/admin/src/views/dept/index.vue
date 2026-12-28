@@ -2,21 +2,17 @@
 import { ref, h } from "vue";
 import { useDeptList } from "./useDeptList";
 import { createColumns } from "./columns";
-import { usePublicHooks } from "../hooks";
 import { ADMIN_PERMS } from "../../permissions";
 import DeptForm from "./DeptForm.vue";
-import type { DeptFormData } from "./types";
+import { DepartmentStatus, type DeptFormData } from "./types";
 import { deptAPI } from "@bit-labs.cn/owl-admin-ui/api/dept";
-import { dialogService } from "@bit-labs.cn/owl-ui/components/ReDialog/index";
+import { useDialog, useRenderIcon } from "@bit-labs.cn/owl-ui/ui";
 
 import { cloneDeep, deviceDetection } from "@pureadmin/utils";
-import { PureTableBar } from "@bit-labs.cn/owl-ui/components/RePureTableBar";
-import { useRenderIcon } from "@bit-labs.cn/owl-ui/components/ReIcon/src/hooks";
 
-import Delete from "@iconify-icons/ep/delete";
-import EditPen from "@iconify-icons/ep/edit-pen";
-import Refresh from "@iconify-icons/ep/refresh";
-import AddFill from "@iconify-icons/ri/add-circle-line";
+import Search from "@iconify-icons/ri/search-line";
+
+const dialogService = useDialog();
 
 defineOptions({
   name: "SystemDept"
@@ -26,8 +22,7 @@ const formRef = ref();
 const tableRef = ref();
 const deptFormRef = ref();
 
-const { tagStyle } = usePublicHooks();
-const columns = createColumns(tagStyle);
+const columns = createColumns();
 
 const {
   form,
@@ -39,10 +34,6 @@ const {
   handleSelectionChange
 } = useDeptList();
 
-function onFullscreen() {
-  tableRef.value.setAdaptive();
-}
-
 function openDialog(title = "新增", row?: DeptFormData) {
   const formInline = {
     id: row?.id ?? "0",
@@ -53,7 +44,7 @@ function openDialog(title = "新增", row?: DeptFormData) {
     phone: row?.phone ?? "",
     email: row?.email ?? "",
     sort: row?.sort ?? 0,
-    status: row?.status ?? 1,
+    status: row?.status ?? DepartmentStatus.Enabled,
     description: row?.description ?? ""
   };
   dialogService.open({
@@ -65,24 +56,26 @@ function openDialog(title = "新增", row?: DeptFormData) {
     fullscreenIcon: true,
     closeOnClickModal: false,
     contentRenderer: () => h(DeptForm, { ref: deptFormRef, formInline }),
-    beforeSure: (done, { options }) => {
-      const FormRef = deptFormRef.value.getRef();
-      const curData = options.props.formInline as DeptFormData;
-
-      const chores = () => {
+    closeOnPressEscape: false,
+    sureBtnLoading: true,
+    beforeSure: async (done, { closeLoading }) => {
+      const form = deptFormRef.value;
+      try {
+        if (
+          !(await form
+            .getRef()
+            .validate()
+            .catch(() => false))
+        )
+          return;
+        const data = form.getFormData();
+        if (title === "新增") await deptAPI.createDept(data);
+        else await deptAPI.updateDept(data);
         done();
-        onSearch();
-      };
-
-      FormRef.validate(valid => {
-        if (valid) {
-          if (title === "新增") {
-            deptAPI.createDept(curData).then(() => chores());
-          } else {
-            deptAPI.updateDept(curData).then(() => chores());
-          }
-        }
-      });
+        await onSearch();
+      } finally {
+        closeLoading();
+      }
     }
   });
 }
@@ -95,72 +88,70 @@ function handleDelete(row) {
 </script>
 
 <template>
-  <div class="main">
-    <el-form
-      ref="formRef"
-      :inline="true"
-      :model="form"
-      class="search-form bg-bg_color w-[99/100] pl-8 pt-[12px] overflow-auto"
-    >
-      <el-form-item label="部门名称：" prop="name">
-        <el-input
-          v-model="form.name"
-          placeholder="请输入部门名称"
-          clearable
-          class="!w-[180px]"
-        />
-      </el-form-item>
-      <el-form-item label="状态：" prop="status">
-        <el-select
-          v-model="form.status"
-          placeholder="请选择状态"
-          clearable
-          class="!w-[180px]"
-        >
-          <el-option label="启用" :value="1" />
-          <el-option label="停用" :value="0" />
-        </el-select>
-      </el-form-item>
-      <el-form-item>
-        <el-button
-          type="primary"
-          :icon="useRenderIcon('ri:search-line')"
-          :loading="loading"
-          @click="onSearch"
-        >
-          搜索
-        </el-button>
-        <el-button :icon="useRenderIcon(Refresh)" @click="resetForm(formRef)">
-          重置
-        </el-button>
-      </el-form-item>
-    </el-form>
-
-    <PureTableBar
+  <div class="owl-list-page">
+    <OwlTableBar
       title="部门管理"
+      description="维护部门层级与组织信息"
+      :loading="loading"
       :columns="columns"
       :tableRef="tableRef?.getTableRef()"
       @refresh="onSearch"
-      @fullscreen="onFullscreen"
     >
+      <template #filters>
+        <OwlSearchBar
+          ref="formRef"
+          :inline="true"
+          :model="form"
+          class="search-form"
+          @submit.prevent="onSearch"
+        >
+          <el-form-item prop="name">
+            <el-input
+              v-model="form.name"
+              aria-label="部门名称"
+              placeholder="搜索部门名称"
+              :prefix-icon="useRenderIcon(Search)"
+              clearable
+              class="!w-[248px]"
+            />
+          </el-form-item>
+          <el-form-item prop="status">
+            <el-select
+              v-model="form.status"
+              aria-label="状态"
+              placeholder="全部状态"
+              clearable
+              class="!w-[144px]"
+            >
+              <el-option label="启用" :value="DepartmentStatus.Enabled" />
+              <el-option label="停用" :value="DepartmentStatus.Disabled" />
+            </el-select>
+          </el-form-item>
+          <el-form-item>
+            <OwlButton intent="search" type="primary" plain :loading="loading" @click="onSearch">
+              搜索
+            </OwlButton>
+            <OwlButton intent="reset" plain @click="resetForm(formRef)"> 重置 </OwlButton>
+          </el-form-item>
+        </OwlSearchBar>
+      </template>
       <template #buttons>
         <Perms :value="ADMIN_PERMS.dept.create">
-          <el-button
+          <OwlButton
+            intent="add"
             type="primary"
-            :icon="useRenderIcon(AddFill)"
             @click="openDialog()"
           >
             新增部门
-          </el-button>
+          </OwlButton>
         </Perms>
       </template>
       <template v-slot="{ size, dynamicColumns }">
-        <pure-table
-          border
+        <OwlTable
           ref="tableRef"
-          adaptive
-          :adaptiveConfig="{ offsetBottom: 45 }"
-          align-whole="center"
+          height="100%"
+          :indent="24"
+          align-whole="left"
           row-key="id"
           showOverflowTooltip
           table-layout="auto"
@@ -169,70 +160,38 @@ function handleDelete(row) {
           :loading="loading"
           :data="dataList"
           :columns="dynamicColumns"
-          :header-cell-style="{
-            background: 'var(--el-fill-color-light)',
-            color: 'var(--el-text-color-primary)'
-          }"
           @selection-change="handleSelectionChange"
         >
           <template #operation="{ row }">
             <Perms :value="ADMIN_PERMS.dept.update">
-              <el-button
-                class="reset-margin"
-                link
-                type="primary"
-                :size="size"
-                :icon="useRenderIcon(EditPen)"
+              <OwlAction
+                action="edit"
+                label="修改"
                 @click="openDialog('修改', row)"
-              >
-                修改
-              </el-button>
+              />
             </Perms>
             <Perms :value="ADMIN_PERMS.dept.create">
-              <el-button
-                class="reset-margin"
-                link
-                type="success"
-                :size="size"
-                :icon="useRenderIcon(AddFill)"
+              <OwlAction
+                action="add"
+                label="新增子级"
                 @click="openDialog('新增', { parentId: row.id } as any)"
-              >
-                新增
-              </el-button>
+              />
             </Perms>
             <Perms :value="ADMIN_PERMS.dept.delete">
               <el-popconfirm
-                :title="`是否确认删除部门名称为${row.name}的这条数据`"
+                :title="`是否确认删除部门「${row.name}」？`"
+                confirm-button-type="danger"
+                confirm-button-text="删除"
                 @confirm="handleDelete(row)"
               >
                 <template #reference>
-                  <el-button
-                    class="reset-margin"
-                    link
-                    type="danger"
-                    :size="size"
-                    :icon="useRenderIcon(Delete)"
-                  >
-                    删除
-                  </el-button>
+                  <OwlAction action="delete" label="删除部门" />
                 </template>
               </el-popconfirm>
             </Perms>
           </template>
-        </pure-table>
+        </OwlTable>
       </template>
-    </PureTableBar>
+    </OwlTableBar>
   </div>
 </template>
-
-<style lang="scss" scoped>
-:deep(.el-table__inner-wrapper::before) {
-  height: 0;
-}
-
-.search-form {
-  :deep(.el-form-item) {
-    margin-bottom: 12px;
-  }
-}
-</style>

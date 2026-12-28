@@ -1,13 +1,17 @@
 import { reactive, ref, onMounted } from "vue";
 import type { PaginationProps } from "@pureadmin/table";
 import { isAllEmpty } from "@pureadmin/utils";
-import { message } from "@bit-labs.cn/owl-ui/utils/message";
+import { DEFAULT_PAGE_SIZE, message } from "@bit-labs.cn/owl-ui/ui";
 import {
   tenantManagerAPI,
   type TenantManagerGrantView,
   type TenantManagerOptionTenant
 } from "@bit-labs.cn/owl-admin-ui/api/tenant";
-import { applyPageResult, useLatestRequest, usePaginationHandlers } from "../../latestRequest";
+import {
+  applyPageResult,
+  useLatestRequest,
+  usePaginationHandlers
+} from "../../latestRequest";
 
 export function useTenantManagerList() {
   const form = reactive({
@@ -22,7 +26,7 @@ export function useTenantManagerList() {
   const switchLoadMap = ref<Record<string, boolean>>({});
   const pagination = reactive<PaginationProps>({
     total: 0,
-    pageSize: 20,
+    pageSize: DEFAULT_PAGE_SIZE,
     currentPage: 1,
     background: true
   });
@@ -52,12 +56,18 @@ export function useTenantManagerList() {
     if (!isAllEmpty(form.tenantCode)) params.tenantCode = form.tenantCode;
     if (!isAllEmpty(form.status)) params.status = Number(form.status);
 
-    await runSearch(() => tenantManagerAPI.getManagers(params), res => {
-      applyPageResult(pagination, res as any, dataList);
-    });
+    await runSearch(
+      () => tenantManagerAPI.getManagers(params),
+      res => {
+        applyPageResult(pagination, res as any, dataList);
+      }
+    );
   }
 
-  const { handleSizeChange, handleCurrentChange } = usePaginationHandlers(pagination, onSearch);
+  const { handleSizeChange, handleCurrentChange } = usePaginationHandlers(
+    pagination,
+    onSearch
+  );
 
   function onBeforeStatusChange(row: TenantManagerGrantView) {
     return () => {

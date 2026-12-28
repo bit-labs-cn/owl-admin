@@ -1,23 +1,17 @@
 <script setup lang="ts">
+import DirectoryViews from "../DirectoryViews.vue";
+import DirectorySummary from "../DirectorySummary.vue";
+import AppliedFilters from "../AppliedFilters.vue";
+import { UserStatus } from "./types";
 import { ref, computed } from "vue";
 import DeptTree from "./DeptTree.vue";
 import { useUserList } from "./useUserList";
 import { createColumns } from "./columns";
-import { PureTableBar } from "@bit-labs.cn/owl-ui/components/RePureTableBar";
-import { useRenderIcon } from "@bit-labs.cn/owl-ui/components/ReIcon/src/hooks";
+import { useRenderIcon } from "@bit-labs.cn/owl-ui/ui";
 import { usePublicHooks } from "../hooks";
 import { ADMIN_PERMS } from "../../permissions";
-import { hasPerms } from "@bit-labs.cn/owl-ui/utils/auth";
+import { hasPerms } from "@bit-labs.cn/owl-ui/core";
 
-import Role from "@iconify-icons/ri/admin-line";
-import Password from "@iconify-icons/ri/lock-password-line";
-import Delete from "@iconify-icons/ep/delete";
-import EditPen from "@iconify-icons/ep/edit-pen";
-import Refresh from "@iconify-icons/ep/refresh";
-import AddFill from "@iconify-icons/ri/add-circle-line";
-import Upload from "@iconify-icons/ep/upload";
-import LinkIcon from "@iconify-icons/ep/link";
-import More from "@iconify-icons/ep/more-filled";
 
 defineOptions({
   name: "SystemUser"
@@ -30,6 +24,8 @@ const tableRef = ref();
 const { switchStyle } = usePublicHooks();
 
 const {
+  applied,
+  appliedDepartment,
   form,
   sourceOptions,
   sourceLabelMap,
@@ -40,8 +36,6 @@ const {
   selectedNum,
   pagination,
   switchLoadMap,
-  buttonClass,
-  deviceDetection,
   onSearch,
   resetForm,
   onbatchDel,
@@ -62,6 +56,28 @@ const {
   handleSelectionChange
 } = useUserList(tableRef, treeRef);
 
+const statuses = [
+  { value: String(UserStatus.Enabled), label: "已启用" },
+  { value: String(UserStatus.Disabled), label: "已停用" },
+  { value: String(UserStatus.Pending), label: "待审核" }
+];
+
+function submitFilters() {
+  pagination.currentPage = 1;
+  return onSearch();
+}
+
+function removeFilter(key: string) {
+  if (!(key in applied.value)) return;
+  Object.assign(form, applied.value, { [key]: "" });
+  if (key === "deptId") {
+    treeRef.value?.onTreeReset();
+    onTreeSelect({ id: "", name: "", selected: false });
+    return;
+  }
+  submitFilters();
+}
+
 const columns = computed(() =>
   createColumns({
     switchLoadMap,
@@ -74,277 +90,317 @@ const columns = computed(() =>
 </script>
 
 <template>
-  <div :class="['flex', 'justify-between', deviceDetection() && 'flex-wrap']">
-    <DeptTree
-      ref="treeRef"
-      :class="[deviceDetection() ? 'w-full' : 'min-w-[200px]']"
-      :treeData="treeData"
-      :treeLoading="treeLoading"
-      @tree-select="onTreeSelect"
-    />
-    <div
-      :class="[deviceDetection() ? ['w-full', 'mt-2'] : 'w-[calc(100%-200px)]']"
+  <div class="owl-list-page">
+    <OwlTableBar
+      class="user-directory"
+      title="用户管理"
+      description="按部门查找成员，管理账号、角色与访问状态"
+      :total="pagination.total"
+      :loading="loading"
+      :columns="columns"
+      @refresh="onSearch"
     >
-      <el-form
-        ref="formRef"
-        :inline="true"
-        :model="form"
-        class="search-form bg-bg_color w-[99/100] pl-8 pt-[12px] overflow-auto"
-      >
-        <el-form-item label="用户名称：" prop="username">
-          <el-input
-            v-model="form.username"
-            placeholder="请输入用户名称"
-            clearable
-            class="!w-[180px]"
-          />
-        </el-form-item>
-        <el-form-item label="手机号码：" prop="phone">
-          <el-input
-            v-model="form.phone"
-            placeholder="请输入手机号码"
-            clearable
-            class="!w-[180px]"
-          />
-        </el-form-item>
-        <el-form-item label="状态：" prop="status">
-          <el-select
-            v-model="form.status"
-            placeholder="请选择"
-            clearable
-            class="!w-[180px]"
-          >
-            <el-option label="已开启" value="1" />
-            <el-option label="已关闭" value="2" />
-            <el-option label="待审核" value="3" />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="来源：" prop="source">
-          <el-select
-            v-model="form.source"
-            placeholder="请选择"
-            clearable
-            class="!w-[180px]"
-          >
-            <el-option
-              v-for="item in sourceOptions"
-              :key="item.value"
-              :label="item.label"
-              :value="item.value"
+      <template #aside>
+        <DeptTree
+          ref="treeRef"
+          :treeData="treeData"
+          :treeLoading="treeLoading"
+          @tree-select="onTreeSelect"
+        />
+      </template>
+      <template #title>
+        <DirectoryViews
+          :statuses="statuses"
+          :active="applied.status || ''"
+          @select="value => { form.status = value; submitFilters(); }"
+        />
+      </template>
+      <template #summary>
+        <DirectorySummary
+          icon="ri:group-line"
+          pending
+          title="用户总数"
+          :filtered="Object.values(applied).some(Boolean)"
+          :rows="dataList"
+          :total="pagination.total"
+          :loading="loading"
+          :enabled="UserStatus.Enabled"
+          :other="UserStatus.Pending"
+          other-label="待审核"
+        />
+      </template>
+      <template #activeFilters>
+        <AppliedFilters
+          :query="applied"
+          :labels="{ username: '用户', phone: '手机', status: '状态', source: '来源', deptId: '部门' }"
+          :statuses="statuses"
+          :sources="sourceOptions"
+          :department="appliedDepartment"
+          @remove="removeFilter"
+        />
+      </template>
+      <template #filters>
+        <OwlSearchBar
+          @submit.prevent="submitFilters"
+          ref="formRef"
+          :inline="true"
+          :model="form"
+          class="search-form"
+        >
+          <el-form-item prop="username">
+            <el-input
+              aria-label="用户名称"
+              placeholder="搜索用户名称"
+              :prefix-icon="useRenderIcon('ri:search-line')"
+              v-model="form.username"
+              clearable
+              class="!w-[158px]"
             />
-          </el-select>
-        </el-form-item>
-        <el-form-item>
-          <el-button
+          </el-form-item>
+          <el-form-item prop="phone">
+            <el-input
+              aria-label="手机号码"
+              placeholder="搜索手机号码"
+              :prefix-icon="useRenderIcon('ri:search-line')"
+              v-model="form.phone"
+              clearable
+              class="!w-[158px]"
+            />
+          </el-form-item>
+          <el-form-item class="owl-view-select" prop="status">
+            <el-select
+              aria-label="状态"
+              placeholder="全部状态"
+              v-model="form.status"
+              clearable
+              class="!w-[124px]"
+            >
+              <el-option
+                v-for="option in statuses"
+                :key="option.value"
+                :label="option.label"
+                :value="option.value"
+              />
+            </el-select>
+          </el-form-item>
+          <el-form-item prop="source">
+            <el-select
+              aria-label="来源"
+              placeholder="全部来源"
+              v-model="form.source"
+              clearable
+              class="!w-[124px]"
+            >
+              <el-option
+                v-for="item in sourceOptions"
+                :key="item.value"
+                :label="item.label"
+                :value="item.value"
+              />
+            </el-select>
+          </el-form-item>
+          <el-form-item>
+            <OwlButton intent="search" type="primary" plain :loading="loading" native-type="submit">
+              搜索
+            </OwlButton>
+            <OwlButton intent="reset" plain @click="resetForm(formRef)"> 重置 </OwlButton>
+          </el-form-item>
+        </OwlSearchBar>
+      </template>
+      <template #buttons>
+        <Perms :value="ADMIN_PERMS.user.import">
+          <OwlButton
+            intent="import"
+            @click="openImportDialog"
+          >
+            批量导入
+          </OwlButton>
+        </Perms>
+        <Perms :value="ADMIN_PERMS.user.create">
+          <OwlButton
+            intent="add"
             type="primary"
-            :icon="useRenderIcon('ri:search-line')"
-            :loading="loading"
-            @click="onSearch"
+            @click="openDialog()"
           >
-            搜索
-          </el-button>
-          <el-button :icon="useRenderIcon(Refresh)" @click="resetForm(formRef)">
-            重置
-          </el-button>
-        </el-form-item>
-      </el-form>
-
-      <PureTableBar
-        title="用户管理"
-        :columns="columns"
-        @refresh="onSearch"
-      >
-        <template #buttons>
-          <Perms :value="ADMIN_PERMS.user.import">
-            <el-button
-              type="success"
-              :icon="useRenderIcon(Upload)"
-              @click="openImportDialog"
-            >
-              批量导入
-            </el-button>
+            新增用户
+          </OwlButton>
+        </Perms>
+      </template>
+      <template v-slot="{ size, dynamicColumns }">
+        <div
+          v-if="selectedNum > 0"
+          v-motion-fade
+          class="owl-batch-actions"
+        >
+          <span>
+            已选 {{ selectedNum }} 项
+          </span>
+          <OwlButton intent="reset" type="primary" text @click="onSelectionCancel">
+            取消选择
+          </OwlButton>
+          <Perms :value="ADMIN_PERMS.user.batchChangeStatus">
+            <OwlButton intent="enable" type="success" text @click="onBatchChangeStatus(1)">
+              批量启用
+            </OwlButton>
+            <OwlButton intent="disable" type="warning" text @click="onBatchChangeStatus(2)">
+              批量停用
+            </OwlButton>
           </Perms>
-          <Perms :value="ADMIN_PERMS.user.create">
-            <el-button
-              type="primary"
-              :icon="useRenderIcon(AddFill)"
-              @click="openDialog()"
-            >
-              新增用户
-            </el-button>
+          <Perms :value="ADMIN_PERMS.user.batchAssignRoles">
+            <OwlButton intent="role" type="primary" text @click="openBatchRoleDialog">
+              批量改角色
+            </OwlButton>
           </Perms>
-        </template>
-        <template v-slot="{ size, dynamicColumns }">
-          <div
-            v-if="selectedNum > 0"
-            v-motion-fade
-            class="bg-[var(--el-fill-color-light)] w-full h-[46px] mb-2 pl-4 pr-2 flex items-center gap-1"
-          >
-            <span
-              style="font-size: var(--el-font-size-base)"
-              class="text-[rgba(42,46,54,0.5)] dark:text-[rgba(220,220,242,0.5)] mr-1"
-            >
-              已选 {{ selectedNum }} 项
-            </span>
-            <el-button type="primary" text @click="onSelectionCancel">
-              取消选择
-            </el-button>
-            <Perms :value="ADMIN_PERMS.user.batchChangeStatus">
-              <el-button type="success" text @click="onBatchChangeStatus(1)">
-                批量启用
-              </el-button>
-              <el-button type="warning" text @click="onBatchChangeStatus(2)">
-                批量停用
-              </el-button>
-            </Perms>
-            <Perms :value="ADMIN_PERMS.user.batchAssignRoles">
-              <el-button type="primary" text @click="openBatchRoleDialog">
-                批量改角色
-              </el-button>
-            </Perms>
-            <Perms :value="ADMIN_PERMS.user.batchAssignDept">
-              <el-button type="primary" text @click="openBatchDeptDialog">
-                批量改部门
-              </el-button>
-            </Perms>
-            <Perms :value="ADMIN_PERMS.user.batchDelete">
-              <el-button type="danger" text @click="onbatchDel">
-                批量删除
-              </el-button>
-            </Perms>
-          </div>
-          <pure-table
-            border
-            ref="tableRef"
-            row-key="id"
-            adaptive
-            :adaptiveConfig="{ offsetBottom: 108 }"
-            align-whole="center"
-            table-layout="auto"
-            :loading="loading"
-            :size="size"
-            :data="dataList"
-            :columns="dynamicColumns"
-            :pagination="{ ...pagination, size }"
-            :header-cell-style="{
-              background: 'var(--el-fill-color-light)',
-              color: 'var(--el-text-color-primary)'
-            }"
-            @selection-change="handleSelectionChange"
-            @page-size-change="handleSizeChange"
-            @page-current-change="handleCurrentChange"
-          >
-            <template #operation="{ row }">
-              <div class="flex items-center justify-center whitespace-nowrap">
-                <Perms :value="ADMIN_PERMS.user.update">
-                  <el-button
-                    link
-                    type="primary"
-                    :size="size"
-                    :icon="useRenderIcon(EditPen)"
-                    @click="openDialog('修改', row)"
-                  >
-                    修改
-                  </el-button>
-                </Perms>
-                <Perms :value="ADMIN_PERMS.user.assignRoles">
-                  <el-button
-                    link
-                    type="primary"
-                    :size="size"
-                    :icon="useRenderIcon(Role)"
-                    @click="handleRole(row)"
-                  >
-                    角色
-                  </el-button>
-                </Perms>
-                <Perms :value="ADMIN_PERMS.user.delete">
-                  <el-popconfirm
-                    :title="`是否确认删除用户编号为${row.id}的这条数据`"
-                    @confirm="handleDelete(row)"
-                  >
-                    <template #reference>
-                      <el-button
-                        link
-                        type="danger"
-                        :size="size"
-                        :icon="useRenderIcon(Delete)"
-                      >
-                        删除
-                      </el-button>
-                    </template>
-                  </el-popconfirm>
-                </Perms>
-                <el-dropdown
-                  v-if="
-                    hasPerms(ADMIN_PERMS.user.getIdentities) ||
-                    hasPerms(ADMIN_PERMS.user.resetPassword)
-                  "
-                  trigger="click"
+          <Perms :value="ADMIN_PERMS.user.batchAssignDept">
+            <OwlButton intent="organization" type="primary" text @click="openBatchDeptDialog">
+              批量改部门
+            </OwlButton>
+          </Perms>
+          <Perms :value="ADMIN_PERMS.user.batchDelete">
+            <OwlButton intent="delete" type="danger" text @click="onbatchDel">
+              批量删除
+            </OwlButton>
+          </Perms>
+        </div>
+        <OwlTable
+          ref="tableRef"
+          row-key="id"
+          height="100%"
+          align-whole="left"
+          table-layout="fixed"
+          :loading="loading"
+          :size="size"
+          :data="dataList"
+          :columns="dynamicColumns"
+          :pagination="{ ...pagination, size }"
+          @selection-change="handleSelectionChange"
+          @page-size-change="handleSizeChange"
+          @page-current-change="handleCurrentChange"
+        >
+          <template #operation="{ row }">
+            <div class="flex items-center justify-start whitespace-nowrap">
+              <Perms :value="ADMIN_PERMS.user.update">
+                <OwlAction
+                  action="edit"
+                  label="修改"
+                  @click="openDialog('修改', row)"
+                />
+              </Perms>
+              <Perms :value="ADMIN_PERMS.user.assignRoles">
+                <OwlAction
+                  action="role"
+                  label="角色"
+                  @click="handleRole(row)"
+                />
+              </Perms>
+              <el-dropdown
+                v-if="
+                  hasPerms(ADMIN_PERMS.user.getIdentities) ||
+                  hasPerms(ADMIN_PERMS.user.resetPassword) ||
+                  hasPerms(ADMIN_PERMS.user.delete)
+                "
+                trigger="click"
+              >
+                <OwlButton
+                  intent="more"
+                  class="ml-1"
+                  link
+                  type="info"
+                  :size="size"
+                  title="更多操作"
+                  aria-label="更多操作"
                 >
-                  <el-button
-                    class="ml-3"
-                    link
-                    type="primary"
-                    :size="size"
-                    :icon="useRenderIcon(More)"
-                  >
-                    更多
-                  </el-button>
-                  <template #dropdown>
-                    <el-dropdown-menu>
-                      <el-dropdown-item
-                        v-if="hasPerms(ADMIN_PERMS.user.getIdentities)"
-                        @click="handleIdentities(row)"
+                  更多
+                </OwlButton>
+                <template #dropdown>
+                  <el-dropdown-menu>
+                    <el-dropdown-item
+                      v-if="hasPerms(ADMIN_PERMS.user.getIdentities)"
+                      @click="handleIdentities(row)"
+                    >
+                      <OwlButton
+                        intent="link"
+                        link
+                        type="info"
+                        :size="size"
                       >
-                        <el-button
-                          :class="buttonClass"
-                          link
-                          type="primary"
-                          :size="size"
-                          :icon="useRenderIcon(LinkIcon)"
-                        >
-                          第三方账号
-                        </el-button>
-                      </el-dropdown-item>
-                      <el-dropdown-item
-                        v-if="hasPerms(ADMIN_PERMS.user.resetPassword)"
-                        @click="handleReset(row)"
+                        第三方账号
+                      </OwlButton>
+                    </el-dropdown-item>
+                    <el-dropdown-item
+                      v-if="hasPerms(ADMIN_PERMS.user.resetPassword)"
+                      @click="handleReset(row)"
+                    >
+                      <OwlButton
+                        intent="resetSecret"
+                        link
+                        type="warning"
+                        :size="size"
                       >
-                        <el-button
-                          :class="buttonClass"
-                          link
-                          type="primary"
-                          :size="size"
-                          :icon="useRenderIcon(Password)"
-                        >
-                          重置密码
-                        </el-button>
-                      </el-dropdown-item>
-                    </el-dropdown-menu>
-                  </template>
-                </el-dropdown>
-              </div>
-            </template>
-          </pure-table>
-        </template>
-      </PureTableBar>
-    </div>
+                        重置密码
+                      </OwlButton>
+                    </el-dropdown-item>
+                    <el-dropdown-item
+                      v-if="hasPerms(ADMIN_PERMS.user.delete)"
+                      :divided="hasPerms(ADMIN_PERMS.user.getIdentities) || hasPerms(ADMIN_PERMS.user.resetPassword)"
+                      @click="handleDelete(row)"
+                    >
+                      <span class="text-[var(--el-color-danger)]">删除用户</span>
+                    </el-dropdown-item>
+                  </el-dropdown-menu>
+                </template>
+              </el-dropdown>
+            </div>
+          </template>
+        </OwlTable>
+      </template>
+    </OwlTableBar>
   </div>
 </template>
 
 <style lang="scss" scoped>
+:deep(.user-name) {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: var(--el-text-color-primary);
+  font-weight: 600;
+}
+:deep(.user-avatar),
+:deep(.user-initial) {
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  flex: none;
+  border-radius: 50%;
+  font-size: 13px;
+  color: var(--el-color-primary);
+  background: var(--el-color-primary-light-9);
+}
+:deep(.el-table--small .user-initial),
+:deep(.el-table--small .user-avatar) {
+  width: 23px;
+  height: 23px;
+}
+:deep(.el-table__body .cell) {
+  padding-inline: 9px;
+}
+:deep(.el-table__header .cell) {
+  padding-inline: 9px;
+}
+
 :deep(.el-dropdown-menu__item i) {
   margin: 0;
 }
-
-:deep(.el-button:focus-visible) {
-  outline: none;
+@container list-panel (min-width: 1050px) and (max-width: 1320px) {
+  .user-directory :deep(.owl-table-tools .el-button:not(.is-link)) {
+    padding-inline: 12px;
+  }
 }
-
-.search-form {
-  :deep(.el-form-item) {
-    margin-bottom: 12px;
+@container list-panel (max-width: 1049px) {
+  .user-directory :deep(.owl-table-filters) {
+    flex-basis: 100%;
   }
 }
 </style>

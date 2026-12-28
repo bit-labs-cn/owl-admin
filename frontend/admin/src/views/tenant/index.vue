@@ -15,20 +15,14 @@ import {
   type UpdateTenantPayload,
   type SetTenantAdminPayload
 } from "@bit-labs.cn/owl-admin-ui/api/tenant";
-import { dialogService } from "@bit-labs.cn/owl-ui/components/ReDialog";
-import { PureTableBar } from "@bit-labs.cn/owl-ui/components/RePureTableBar";
-import { useRenderIcon } from "@bit-labs.cn/owl-ui/components/ReIcon/src/hooks";
+import { useDialog, useRenderIcon } from "@bit-labs.cn/owl-ui/ui";
 import { deviceDetection } from "@pureadmin/utils";
-import { useUserStoreHook } from "@bit-labs.cn/owl-ui/store/modules/user";
+import { useUserStoreHook } from "@bit-labs.cn/owl-ui/core";
 import { usePublicHooks } from "../hooks";
 import { ADMIN_PERMS } from "../../permissions";
 
-import AddFill from "@iconify-icons/ri/add-circle-line";
-import Refresh from "@iconify-icons/ep/refresh";
-import EditPen from "@iconify-icons/ep/edit-pen";
-import Delete from "@iconify-icons/ep/delete";
-import User from "@iconify-icons/ri/user-3-fill";
-import ShieldUser from "@iconify-icons/ri/shield-user-line";
+
+const dialogService = useDialog();
 
 defineOptions({ name: "SystemTenant" });
 
@@ -85,7 +79,7 @@ function openMemberDialog(row: TenantItem) {
 function openSetAdminDialog(row: TenantItem) {
   dialogService.open({
     title: `指定【${row.name}】超级管理员`,
-    width: "520px",
+    width: "min(640px, 94vw)",
     draggable: true,
     alignCenter: true,
     fullscreen: deviceDetection(),
@@ -99,7 +93,7 @@ function openSetAdminDialog(row: TenantItem) {
     beforeSure: done => {
       const FormRef = tenantAdminRef.value.getRef();
       const curData = tenantAdminRef.value.getFormData() as TenantAdminFormData;
-      FormRef.validate(valid => {
+      return FormRef.validate(valid => {
         if (!valid) return;
         const payload: SetTenantAdminPayload =
           curData.mode === "existing"
@@ -108,7 +102,7 @@ function openSetAdminDialog(row: TenantItem) {
                 username: curData.username.trim(),
                 password: curData.password
               };
-        tenantAPI.setTenantAdmin(row.code, payload).then(() => {
+        return tenantAPI.setTenantAdmin(row.code, payload).then(() => {
           done();
           onSearch();
         });
@@ -136,7 +130,7 @@ function openDialog(title = "新增", row?: TenantItem) {
         adminPassword: ""
       } satisfies TenantFormData
     },
-    width: "560px",
+    width: "min(700px, 94vw)",
     draggable: true,
     fullscreen: deviceDetection(),
     closeOnClickModal: false,
@@ -156,7 +150,7 @@ function openDialog(title = "新增", row?: TenantItem) {
         void useUserStoreHook().fetchMyTenants();
       }
 
-      FormRef.validate(valid => {
+      return FormRef.validate(valid => {
         if (!valid) return;
         if (title === "新增") {
           const payload: CreateTenantPayload = {
@@ -173,7 +167,7 @@ function openDialog(title = "新增", row?: TenantItem) {
             payload.adminUsername = curData.adminUsername.trim();
             payload.adminPassword = curData.adminPassword;
           }
-          tenantAPI.createTenant(payload).then(() => finish());
+          return tenantAPI.createTenant(payload).then(() => finish());
         } else {
           const payload: UpdateTenantPayload = {
             code: curData.code,
@@ -183,7 +177,7 @@ function openDialog(title = "新增", row?: TenantItem) {
             contactPhone: curData.contactPhone.trim(),
             remark: curData.remark.trim()
           };
-          tenantAPI.updateTenant(curData.code, payload).then(() => finish());
+          return tenantAPI.updateTenant(curData.code, payload).then(() => finish());
         }
       });
     }
@@ -192,76 +186,79 @@ function openDialog(title = "新增", row?: TenantItem) {
 </script>
 
 <template>
-  <div class="main">
-    <el-form
-      ref="formRef"
-      :inline="true"
-      :model="form"
-      class="search-form bg-bg_color w-[99/100] pl-8 pt-[12px] overflow-auto"
+  <div class="owl-list-page">
+    <OwlTableBar
+      title="租户管理"
+      description="管理租户资料、管理员和成员"
+      :total="pagination.total"
+      :loading="loading"
+      :columns="columns"
+      @refresh="onSearch"
     >
-      <el-form-item label="租户编码：" prop="code">
-        <el-input
-          v-model="form.code"
-          placeholder="请输入租户编码"
-          clearable
-          class="!w-[180px]"
-          @keyup.enter="onSearch"
-        />
-      </el-form-item>
-      <el-form-item label="租户名称：" prop="name">
-        <el-input
-          v-model="form.name"
-          placeholder="请输入租户名称"
-          clearable
-          class="!w-[200px]"
-          @keyup.enter="onSearch"
-        />
-      </el-form-item>
-      <el-form-item label="状态：" prop="status">
-        <el-select
-          v-model="form.status"
-          placeholder="请选择"
-          clearable
-          class="!w-[150px]"
+      <template #filters>
+        <OwlSearchBar
+          @submit.prevent="onSearch"
+          ref="formRef"
+          :inline="true"
+          :model="form"
+          class="search-form"
         >
-          <el-option label="已启用" :value="1" />
-          <el-option label="已停用" :value="2" />
-        </el-select>
-      </el-form-item>
-      <el-form-item>
-        <el-button
-          type="primary"
-          :icon="useRenderIcon('ri:search-line')"
-          :loading="loading"
-          @click="onSearch"
-        >
-          搜索
-        </el-button>
-        <el-button :icon="useRenderIcon(Refresh)" @click="resetForm(formRef)">
-          重置
-        </el-button>
-      </el-form-item>
-    </el-form>
-
-    <PureTableBar title="租户管理" :columns="columns" @refresh="onSearch">
+          <el-form-item prop="code">
+            <el-input
+              aria-label="租户编码"
+              placeholder="搜索租户编码"
+              :prefix-icon="useRenderIcon('ri:search-line')"
+              v-model="form.code"
+              clearable
+              class="!w-[180px]"
+            />
+          </el-form-item>
+          <el-form-item prop="name">
+            <el-input
+              aria-label="租户名称"
+              placeholder="搜索租户名称"
+              :prefix-icon="useRenderIcon('ri:search-line')"
+              v-model="form.name"
+              clearable
+              class="!w-[180px]"
+            />
+          </el-form-item>
+          <el-form-item prop="status">
+            <el-select
+              aria-label="状态"
+              placeholder="全部状态"
+              v-model="form.status"
+              clearable
+              class="!w-[138px]"
+            >
+              <el-option label="已启用" :value="1" />
+              <el-option label="已停用" :value="2" />
+            </el-select>
+          </el-form-item>
+          <el-form-item>
+            <OwlButton intent="search" type="primary" plain :loading="loading" native-type="submit">
+              搜索
+            </OwlButton>
+            <OwlButton intent="reset" plain @click="resetForm(formRef)"> 重置 </OwlButton>
+          </el-form-item>
+        </OwlSearchBar>
+      </template>
       <template #buttons>
         <Perms :value="ADMIN_PERMS.tenant.create">
-          <el-button
+          <OwlButton
+            intent="add"
             type="primary"
-            :icon="useRenderIcon(AddFill)"
             @click="openDialog()"
           >
             新增租户
-          </el-button>
+          </OwlButton>
         </Perms>
       </template>
       <template v-slot="{ size, dynamicColumns }">
-        <pure-table
-          border
+        <OwlTable
           ref="tableRef"
-          adaptive
-          :adaptiveConfig="{ offsetBottom: 108 }"
-          align-whole="center"
+          height="100%"
+          align-whole="left"
           table-layout="auto"
           row-key="code"
           :loading="loading"
@@ -269,49 +266,35 @@ function openDialog(title = "新增", row?: TenantItem) {
           :data="dataList"
           :columns="dynamicColumns"
           :pagination="{ ...pagination, size }"
-          :header-cell-style="{
-            background: 'var(--el-fill-color-light)',
-            color: 'var(--el-text-color-primary)'
-          }"
           @page-size-change="handleSizeChange"
           @page-current-change="handleCurrentChange"
         >
           <template #operation="{ row }">
             <Perms :value="ADMIN_PERMS.tenant.members">
-              <el-button
-                class="reset-margin"
-                link
-                type="primary"
-                :size="size"
-                :icon="useRenderIcon(User)"
+              <OwlAction
+                action="members"
+                label="成员"
                 @click="openMemberDialog(row)"
-              >
-                成员
-              </el-button>
+              />
             </Perms>
             <Perms :value="ADMIN_PERMS.tenant.setAdmin">
-              <el-button
+              <OwlButton
+                intent="permissions"
                 class="reset-margin"
                 link
                 type="primary"
                 :size="size"
-                :icon="useRenderIcon(ShieldUser)"
                 @click="openSetAdminDialog(row)"
               >
                 超管
-              </el-button>
+              </OwlButton>
             </Perms>
             <Perms :value="ADMIN_PERMS.tenant.update">
-              <el-button
-                class="reset-margin"
-                link
-                type="primary"
-                :size="size"
-                :icon="useRenderIcon(EditPen)"
+              <OwlAction
+                action="edit"
+                label="修改"
                 @click="openDialog('修改', row)"
-              >
-                修改
-              </el-button>
+              />
             </Perms>
             <Perms :value="ADMIN_PERMS.tenant.delete">
               <el-popconfirm
@@ -320,34 +303,17 @@ function openDialog(title = "新增", row?: TenantItem) {
                 @confirm="handleDelete(row)"
               >
                 <template #reference>
-                  <el-button
-                    class="reset-margin"
-                    link
-                    type="danger"
-                    :size="size"
+                  <OwlAction
+                    action="delete"
+                    label="删除"
                     :disabled="row.isPlatform"
-                    :icon="useRenderIcon(Delete)"
-                  >
-                    删除
-                  </el-button>
+                  />
                 </template>
               </el-popconfirm>
             </Perms>
           </template>
-        </pure-table>
+        </OwlTable>
       </template>
-    </PureTableBar>
+    </OwlTableBar>
   </div>
 </template>
-
-<style lang="scss" scoped>
-:deep(.el-table__inner-wrapper::before) {
-  height: 0;
-}
-
-.search-form {
-  :deep(.el-form-item) {
-    margin-bottom: 12px;
-  }
-}
-</style>

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from "vue";
-import { message } from "@bit-labs.cn/owl-ui/utils/message";
+import { message } from "@bit-labs.cn/owl-ui/ui";
 import { getSchedulerRunDetail } from "@bit-labs.cn/owl-admin-ui/api/scheduler";
 import {
   SchedulerRunStatus,
@@ -92,7 +92,7 @@ onUnmounted(stopTimer);
       class="mb-3"
     />
     <template v-if="detail">
-      <el-descriptions :column="2" border size="small">
+      <el-descriptions class="owl-detail" title="执行信息" :column="2">
         <el-descriptions-item label="任务名称">
           {{ detail.jobName || "—" }}
         </el-descriptions-item>
@@ -108,6 +108,8 @@ onUnmounted(stopTimer);
           </el-tag>
           <span v-if="isActive(detail.status)" class="refresh-hint">每 5 秒自动刷新</span>
         </el-descriptions-item>
+      </el-descriptions>
+      <el-descriptions class="owl-detail" title="时间与重试" :column="2">
         <el-descriptions-item label="计划时间">
           {{ formatSchedulerTime(detail.plannedAt) }}
         </el-descriptions-item>
@@ -134,7 +136,8 @@ onUnmounted(stopTimer);
       <div class="block">
         <p class="block-title">
           <span>执行参数</span>
-          <el-button
+          <OwlButton
+            intent="copy"
             v-if="payloadText"
             link
             type="primary"
@@ -142,7 +145,7 @@ onUnmounted(stopTimer);
             @click="copy(payloadText, '执行参数')"
           >
             复制
-          </el-button>
+          </OwlButton>
         </p>
         <pre v-if="payloadText" class="code">{{ payloadText }}</pre>
         <p v-else class="empty">—</p>
@@ -151,7 +154,8 @@ onUnmounted(stopTimer);
       <div class="block">
         <p class="block-title">
           <span>执行输出</span>
-          <el-button
+          <OwlButton
+            intent="copy"
             v-if="outputText"
             link
             type="primary"
@@ -159,7 +163,7 @@ onUnmounted(stopTimer);
             @click="copy(outputText, '执行输出')"
           >
             复制
-          </el-button>
+          </OwlButton>
         </p>
         <pre v-if="outputText" class="code">{{ outputText }}</pre>
         <p v-else class="empty">—</p>
@@ -174,9 +178,9 @@ onUnmounted(stopTimer);
       <div v-if="stackText" class="block">
         <p class="block-title">
           <span>错误堆栈</span>
-          <el-button link type="primary" size="small" @click="copy(stackText, '错误堆栈')">
+          <OwlButton intent="copy" link type="primary" size="small" @click="copy(stackText, '错误堆栈')">
             复制
-          </el-button>
+          </OwlButton>
         </p>
         <pre class="code">{{ stackText }}</pre>
       </div>

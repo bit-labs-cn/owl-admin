@@ -1,8 +1,9 @@
 import { reactive, ref, onMounted } from "vue";
 import { deptAPI } from "@bit-labs.cn/owl-admin-ui/api/dept";
 import { isAllEmpty } from "@pureadmin/utils";
-import { handleTree } from "@bit-labs.cn/owl-ui/utils/tree";
+import { handleTree } from "@bit-labs.cn/owl-ui/core";
 import { useLatestRequest } from "../latestRequest";
+import { DepartmentStatus } from "./types";
 
 export function useDeptList() {
   const form = reactive({ name: "", status: null });
@@ -33,7 +34,7 @@ export function useDeptList() {
     if (!treeList || !treeList.length) return;
     const newTreeList = [];
     for (let i = 0; i < treeList.length; i++) {
-      treeList[i].disabled = treeList[i].status === 0;
+      treeList[i].disabled = treeList[i].status === DepartmentStatus.Disabled;
       formatHigherDeptOptions(treeList[i].children);
       newTreeList.push(treeList[i]);
     }

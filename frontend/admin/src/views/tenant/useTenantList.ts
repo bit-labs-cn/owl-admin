@@ -1,9 +1,9 @@
 import { applyPageResult, useLatestRequest, usePaginationHandlers } from "../latestRequest";
 import { reactive, ref, toRaw, onMounted } from "vue";
 import type { PaginationProps } from "@pureadmin/table";
-import { ElMessageBox } from "element-plus";
+import { DEFAULT_PAGE_SIZE, confirmation } from "@bit-labs.cn/owl-ui/ui";
 import { tenantAPI, type TenantItem } from "@bit-labs.cn/owl-admin-ui/api/tenant";
-import { useUserStoreHook } from "@bit-labs.cn/owl-ui/store/modules/user";
+import { useUserStoreHook } from "@bit-labs.cn/owl-ui/core";
 
 export function useTenantList() {
   const form = reactive<{
@@ -21,7 +21,7 @@ export function useTenantList() {
   const switchLoadMap = ref<Record<number, { loading: boolean }>>({});
   const pagination = reactive<PaginationProps>({
     total: 0,
-    pageSize: 10,
+    pageSize: DEFAULT_PAGE_SIZE,
     currentPage: 1,
     background: true
   });
@@ -38,7 +38,7 @@ export function useTenantList() {
     }
     const actionText = row.status === 1 ? "停用" : "启用";
     const newStatus = row.status === 1 ? 2 : 1;
-    await ElMessageBox.confirm(
+    await confirmation.confirm(
       `确认要<strong>${actionText}</strong>租户 <strong style='color:var(--el-color-primary)'>${row.name}</strong> 吗?`,
       "系统提示",
       {

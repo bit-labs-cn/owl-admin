@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import { PureTableBar } from "@bit-labs.cn/owl-ui/components/RePureTableBar";
-import { useRenderIcon } from "@bit-labs.cn/owl-ui/components/ReIcon/src/hooks";
+import { useRenderIcon } from "@bit-labs.cn/owl-ui/ui";
 import { ADMIN_PERMS } from "../../permissions";
 import SchedulerSwitch from "./SchedulerSwitch.vue";
 import { useRuns } from "./useRuns";
@@ -12,18 +11,10 @@ import {
   runStatusOptions,
   triggerTypeOptions
 } from "./constants";
-import {
-  confirmCancelRun,
-  confirmRetryRun,
-  openCleanupRuns,
-  openRunDetail
-} from "./useSchedulerActions";
+import { useSchedulerActions } from "./useSchedulerActions";
+const { confirmCancelRun, confirmRetryRun, openCleanupRuns, openRunDetail } =
+  useSchedulerActions();
 
-import Refresh from "@iconify-icons/ep/refresh";
-import View from "@iconify-icons/ep/view";
-import RefreshRight from "@iconify-icons/ep/refresh-right";
-import CircleClose from "@iconify-icons/ep/circle-close";
-import Delete from "@iconify-icons/ep/delete";
 
 const props = defineProps<{
   tab: "jobs" | "runs";
@@ -73,65 +64,76 @@ function clearFilter() {
 </script>
 
 <template>
-  <div>
-    <el-form
-      ref="formRef"
-      :inline="true"
-      :model="form"
-      class="search-form bg-bg_color w-[99/100] pl-8 pt-[12px] overflow-auto"
-    >
-      <el-form-item label="任务编码：" prop="jobCode">
-        <el-input
-          v-model="form.jobCode"
-          placeholder="精确匹配"
-          clearable
-          class="!w-[220px]"
-        />
-      </el-form-item>
-      <el-form-item label="状态：" prop="status">
-        <el-select v-model="form.status" placeholder="全部" clearable class="!w-[140px]">
-          <el-option
-            v-for="item in runStatusOptions"
-            :key="item.value"
-            :label="item.label"
-            :value="item.value"
-          />
-        </el-select>
-      </el-form-item>
-      <el-form-item label="触发方式：" prop="triggerType">
-        <el-select
-          v-model="form.triggerType"
-          placeholder="全部"
-          clearable
-          class="!w-[130px]"
+  <div class="owl-list-pane">
+    <OwlTableBar title="执行记录" :loading="loading" :total="pagination.total" :columns="columns" @refresh="reload">
+      <template v-if="$slots.summary" #summary><slot name="summary" /></template>
+      <template #filters>
+        <OwlSearchBar
+          @submit.prevent="onSearch()"
+          ref="formRef"
+          :inline="true"
+          :model="form"
+          class="search-form"
         >
-          <el-option
-            v-for="item in triggerTypeOptions"
-            :key="item.value"
-            :label="item.label"
-            :value="item.value"
-          />
-        </el-select>
-      </el-form-item>
-      <el-form-item>
-        <el-button
-          type="primary"
-          :icon="useRenderIcon('ri:search-line')"
-          :loading="loading"
-          @click="onSearch()"
-        >
-          搜索
-        </el-button>
-        <el-button :icon="useRenderIcon(Refresh)" @click="resetForm(formRef)">
-          重置
-        </el-button>
-        <el-button v-if="jobFilter" link type="primary" @click="clearFilter">
-          清除任务筛选
-        </el-button>
-      </el-form-item>
-    </el-form>
-
-    <PureTableBar title="执行记录" :columns="columns" @refresh="reload">
+          <el-form-item prop="jobCode">
+            <el-input
+              aria-label="任务编码"
+              placeholder="任务编码（精确匹配）"
+              :prefix-icon="useRenderIcon('ri:search-line')"
+              v-model="form.jobCode"
+              clearable
+              class="!w-[220px]"
+            />
+          </el-form-item>
+          <el-form-item prop="status">
+            <el-select
+              aria-label="状态"
+              placeholder="全部状态"
+              v-model="form.status"
+              clearable
+              class="!w-[138px]"
+            >
+              <el-option
+                v-for="item in runStatusOptions"
+                :key="item.value"
+                :label="item.label"
+                :value="item.value"
+              />
+            </el-select>
+          </el-form-item>
+          <el-form-item prop="triggerType">
+            <el-select
+              aria-label="触发方式"
+              placeholder="全部触发方式"
+              v-model="form.triggerType"
+              clearable
+              class="!w-[170px]"
+            >
+              <el-option
+                v-for="item in triggerTypeOptions"
+                :key="item.value"
+                :label="item.label"
+                :value="item.value"
+              />
+            </el-select>
+          </el-form-item>
+          <el-form-item>
+            <OwlButton intent="search" type="primary" plain :loading="loading" native-type="submit">
+              搜索
+            </OwlButton>
+            <OwlButton intent="reset" plain @click="resetForm(formRef)"> 重置 </OwlButton>
+            <OwlButton
+              intent="reset"
+              v-if="jobFilter"
+              link
+              type="primary"
+              @click="clearFilter"
+            >
+              清除任务筛选
+            </OwlButton>
+          </el-form-item>
+        </OwlSearchBar>
+      </template>
       <template #title>
         <SchedulerSwitch
           :model-value="props.tab"
@@ -146,17 +148,20 @@ function clearFilter() {
           @update:model-value="toggleAutoRefresh"
         />
         <Perms :value="ADMIN_PERMS.scheduler.cleanup">
-          <el-button :icon="useRenderIcon(Delete)" @click="openCleanupRuns(reload)">
+          <OwlButton
+            intent="delete"
+            type="danger"
+            plain
+            @click="openCleanupRuns(reload)"
+          >
             清理历史
-          </el-button>
+          </OwlButton>
         </Perms>
       </template>
       <template #default="{ size, dynamicColumns }">
-        <pure-table
-          border
-          adaptive
-          :adaptiveConfig="{ offsetBottom: 160 }"
-          align-whole="center"
+        <OwlTable
+          height="100%"
+          align-whole="left"
           row-key="id"
           showOverflowTooltip
           table-layout="auto"
@@ -165,67 +170,46 @@ function clearFilter() {
           :data="dataList"
           :columns="dynamicColumns"
           :pagination="{ ...pagination, size }"
-          :header-cell-style="{
-            background: 'var(--el-fill-color-light)',
-            color: 'var(--el-text-color-primary)'
-          }"
           @page-size-change="handleSizeChange"
           @page-current-change="handleCurrentChange"
         >
           <template #operation="{ row }">
             <Perms :value="ADMIN_PERMS.scheduler.runDetail">
-              <el-button
-                class="reset-margin"
-                link
-                type="primary"
-                :size="size"
-                :icon="useRenderIcon(View)"
+              <OwlAction
+                action="view"
+                label="详情"
                 @click="openRunDetail(row)"
-              >
-                详情
-              </el-button>
+              />
             </Perms>
             <Perms :value="ADMIN_PERMS.scheduler.retryRun">
-              <el-button
+              <OwlButton
+                intent="retry"
                 v-if="canRetryRun(row.status)"
                 class="reset-margin"
                 link
                 type="warning"
                 :size="size"
-                :icon="useRenderIcon(RefreshRight)"
                 @click="confirmRetryRun(row, reload)"
               >
                 重试
-              </el-button>
+              </OwlButton>
             </Perms>
             <Perms :value="ADMIN_PERMS.scheduler.cancelRun">
-              <el-button
+              <OwlButton
+                intent="cancelTask"
                 v-if="canCancelRun(row.status)"
                 class="reset-margin"
                 link
                 type="danger"
                 :size="size"
-                :icon="useRenderIcon(CircleClose)"
                 @click="confirmCancelRun(row, reload)"
               >
                 取消
-              </el-button>
+              </OwlButton>
             </Perms>
           </template>
-        </pure-table>
+        </OwlTable>
       </template>
-    </PureTableBar>
+    </OwlTableBar>
   </div>
 </template>
-
-<style lang="scss" scoped>
-:deep(.el-table__inner-wrapper::before) {
-  height: 0;
-}
-
-.search-form {
-  :deep(.el-form-item) {
-    margin-bottom: 12px;
-  }
-}
-</style>

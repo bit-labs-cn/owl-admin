@@ -13,7 +13,7 @@ const userTypeLabel = computed(() => {
 </script>
 
 <template>
-  <el-descriptions :column="2" border>
+  <el-descriptions class="owl-detail" :column="2">
     <el-descriptions-item label="用户名">
       {{ log.userName || "—" }}
     </el-descriptions-item>

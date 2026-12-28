@@ -1,58 +1,60 @@
 <script setup lang="ts">
-import { computed } from "vue";
 import type { SchedulerStats } from "./types";
 
-const props = defineProps<{
+defineProps<{
   stats: SchedulerStats | null;
+  loading: boolean;
 }>();
 
-const items = computed(() => [
-  { label: "任务总数", value: props.stats?.jobTotal ?? 0, tone: "" },
-  { label: "已启用", value: props.stats?.jobEnabled ?? 0, tone: "text-[var(--el-color-success)]" },
-  { label: "已停用", value: props.stats?.jobDisabled ?? 0, tone: "" },
-  { label: "待执行", value: props.stats?.pending ?? 0, tone: "" },
-  { label: "执行中", value: props.stats?.running ?? 0, tone: "text-[var(--el-color-warning)]" },
-  { label: "今日成功", value: props.stats?.successToday ?? 0, tone: "text-[var(--el-color-success)]" },
-  { label: "今日失败", value: props.stats?.failedToday ?? 0, tone: "text-[var(--el-color-danger)]" }
-]);
+const items = [
+  { label: "任务总数", key: "jobTotal", icon: "ri:calendar-schedule-line", tone: "primary" },
+  { label: "已启用", key: "jobEnabled", icon: "ri:checkbox-circle-line", tone: "success" },
+  { label: "已停用", key: "jobDisabled", icon: "ri:pause-circle-line", tone: "muted" },
+  { label: "待执行", key: "pending", icon: "ri:time-line", tone: "warning" },
+  { label: "执行中", key: "running", icon: "ri:play-circle-line", tone: "primary" },
+  { label: "今日成功", key: "successToday", icon: "ri:calendar-check-line", tone: "success" },
+  { label: "今日失败", key: "failedToday", icon: "ri:close-circle-line", tone: "danger" }
+] as const;
 </script>
 
 <template>
-  <div class="scheduler-summary bg-bg_color">
-    <div v-for="item in items" :key="item.label" class="summary-item">
-      <span class="summary-label">{{ item.label }}</span>
-      <span class="summary-value" :class="item.tone">{{ item.value }}</span>
-    </div>
-  </div>
+  <section class="scheduler-summary" aria-label="定时任务汇总" :aria-busy="loading">
+    <article v-for="item in items" :key="item.key" class="owl-stat" :data-tone="item.tone">
+      <span>{{ item.label }}</span>
+      <IconifyIconOffline :icon="item.icon" class="owl-stat-icon" aria-hidden="true" />
+      <strong>{{ stats?.[item.key] ?? "—" }}</strong>
+    </article>
+  </section>
 </template>
 
-<style lang="scss" scoped>
+<style scoped>
 .scheduler-summary {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px 32px;
+  flex: none;
+  display: grid;
+  grid-template-columns: repeat(7, minmax(130px, 1fr));
+  overflow-x: auto;
+  gap: 12px;
+  padding: 2px;
+  margin: -2px -2px 14px;
+}
+.scheduler-summary article {
+  display: grid;
+  grid-template-columns: 1fr auto;
   align-items: center;
-  padding: 12px 20px;
-  margin-bottom: 12px;
-  border-radius: 6px;
-}
-
-.summary-item {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 64px;
-}
-
-.summary-label {
-  font-size: 12px;
+  gap: 4px 6px;
+  padding: 10px 14px;
+  font-size: var(--owl-text-sm);
   color: var(--el-text-color-secondary);
 }
-
-.summary-value {
-  font-size: 20px;
-  font-weight: 600;
-  line-height: 1.2;
+.scheduler-summary article .owl-stat-icon {
+  width: 26px;
+  height: 26px;
+  padding: 5px;
+}
+.scheduler-summary strong {
+  grid-column: 1 / -1;
   color: var(--el-text-color-primary);
+  font-size: var(--owl-text-lg);
+  line-height: 1.2;
 }
 </style>

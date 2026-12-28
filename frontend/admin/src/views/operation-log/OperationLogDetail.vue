@@ -9,9 +9,7 @@ const props = defineProps<{
 const userTypeInfo = computed(() => userTypeMeta(props.log.userType));
 const tenantLabel = computed(() => {
   if (!props.log.tenantId) return props.log.tenantName || "平台全局";
-  return props.log.tenantName
-    ? `${props.log.tenantName} (${props.log.tenantId})`
-    : props.log.tenantId;
+  return props.log.tenantName || "未知租户";
 });
 
 const bodyText = computed(() => {
@@ -26,7 +24,7 @@ const bodyText = computed(() => {
 </script>
 
 <template>
-  <el-descriptions :column="2" border>
+  <el-descriptions class="owl-detail" title="操作信息" :column="2">
     <el-descriptions-item label="所属租户" :span="2">
       {{ tenantLabel }}
     </el-descriptions-item>
@@ -34,13 +32,17 @@ const bodyText = computed(() => {
       {{ log.userName || "—" }}
     </el-descriptions-item>
     <el-descriptions-item label="操作身份">
-      <el-tag size="small" :type="userTypeInfo.type">{{ userTypeInfo.label }}</el-tag>
+      <el-tag size="small" :type="userTypeInfo.type">{{
+        userTypeInfo.label
+      }}</el-tag>
     </el-descriptions-item>
     <el-descriptions-item label="请求方式">
       {{ log.method || "—" }}
     </el-descriptions-item>
     <el-descriptions-item label="状态">
-      <el-tag :type="statusTagType(Number(log.status))">{{ log.status }}</el-tag>
+      <el-tag :type="statusTagType(Number(log.status))">{{
+        log.status
+      }}</el-tag>
     </el-descriptions-item>
     <el-descriptions-item label="接口名称">
       {{ log.apiName || "—" }}
@@ -48,6 +50,8 @@ const bodyText = computed(() => {
     <el-descriptions-item label="耗时">
       {{ log.costMs ?? "—" }} ms
     </el-descriptions-item>
+  </el-descriptions>
+  <el-descriptions class="owl-detail" title="请求详情" :column="2">
     <el-descriptions-item label="接口地址" :span="2">
       {{ log.path || "—" }}
     </el-descriptions-item>
@@ -76,6 +80,9 @@ const bodyText = computed(() => {
 
 .req-body {
   margin: 0;
+  background: var(--owl-heading);
+  padding: var(--owl-space-md);
+  border-radius: var(--owl-radius-md);
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 12px;
   line-height: 1.5;

@@ -3,7 +3,7 @@ import { computed } from "vue";
 import HealthGauge from "./HealthGauge.vue";
 import MonitorChart from "./MonitorChart.vue";
 import { useServerMonitor } from "./useServerMonitor";
-import { hasPerms } from "@bit-labs.cn/owl-ui/utils/auth";
+import { hasPerms } from "@bit-labs.cn/owl-ui/core";
 import { ADMIN_PERMS } from "../../../permissions";
 
 defineOptions({ name: "SystemServerMonitor" });
@@ -30,23 +30,54 @@ const {
 } = useServerMonitor({ enabled: canReadSnapshot });
 
 const cpuSeries = computed(() => [
-  { name: "用户态", color: "#5b8ff9", data: history.value.map(point => point.cpuUser || 0) },
-  { name: "内核态", color: "#f6bd16", data: history.value.map(point => point.cpuSystem || 0) },
-  { name: "IO 等待", color: "#5ad8a6", data: history.value.map(point => point.cpuIOWait || 0) }
+  {
+    name: "用户态",
+    color: "--el-color-primary",
+    data: history.value.map(point => point.cpuUser || 0)
+  },
+  {
+    name: "内核态",
+    color: "--el-color-warning",
+    data: history.value.map(point => point.cpuSystem || 0)
+  },
+  {
+    name: "IO 等待",
+    color: "--el-color-success",
+    data: history.value.map(point => point.cpuIOWait || 0)
+  }
 ]);
 
 const netSeries = computed(() => [
-  { name: "入网", color: "#5b8ff9", area: true, data: history.value.map(point => point.netIn) },
-  { name: "出网", color: "#f6bd16", area: true, data: history.value.map(point => point.netOut) }
+  {
+    name: "入网",
+    color: "--el-color-primary",
+    area: true,
+    data: history.value.map(point => point.netIn)
+  },
+  {
+    name: "出网",
+    color: "--el-color-warning",
+    area: true,
+    data: history.value.map(point => point.netOut)
+  }
 ]);
 
 const diskSeries = computed(() => [
-  { name: "读", color: "#5ad8a6", data: history.value.map(point => point.diskRead) },
-  { name: "写", color: "#e8684a", data: history.value.map(point => point.diskWrite) }
+  {
+    name: "读",
+    color: "--el-color-success",
+    data: history.value.map(point => point.diskRead)
+  },
+  {
+    name: "写",
+    color: "--el-color-danger",
+    data: history.value.map(point => point.diskWrite)
+  }
 ]);
 
 const diskIORate = computed(() => {
-  if (latest.value?.diskRead == null || latest.value.diskWrite == null) return null;
+  if (latest.value?.diskRead == null || latest.value.diskWrite == null)
+    return null;
   return latest.value.diskRead + latest.value.diskWrite;
 });
 
@@ -66,35 +97,44 @@ function percentAxis(value: number) {
       description="没有查看服务器运行概况的权限，请联系管理员分配「运行概况」权限"
     />
     <div v-else class="monitor">
-      <header class="monitor-head">
-        <div>
+      <header class="owl-page-heading">
+        <div class="owl-page-intro">
           <h2>{{ snapshot?.host.hostname || "运行概况" }}</h2>
           <p v-if="snapshot">
-            {{ snapshot.host.platform }} {{ snapshot.host.platformVersion }} · {{ snapshot.host.os }} /
-            {{ snapshot.host.arch }} · {{ snapshot.host.cpuCores }} 核 · 已运行
+            {{ snapshot.host.platform }} {{ snapshot.host.platformVersion }} ·
+            {{ snapshot.host.os }} / {{ snapshot.host.arch }} ·
+            {{ snapshot.host.cpuCores }} 核 · 已运行
             {{ formatDuration(snapshot.host.uptimeSeconds) }}
           </p>
           <p v-else>正在读取这台机器的运行情况</p>
-          <p>近 15 分钟的曲线留在这个页面里，每 3 秒一个点，离开后重新累计。</p>
+          <p>近 15 分钟 · 每 3 秒采样 · 离开页面后重置</p>
         </div>
         <div class="monitor-actions">
-          <span v-if="collectedText()" class="collected">采集于 {{ collectedText() }}</span>
+          <span v-if="collectedText()" class="collected"
+            >采集于 {{ collectedText() }}</span
+          >
           <el-switch
             v-model="autoRefresh"
             active-text="自动刷新"
             :disabled="!canReadSnapshot"
           />
           <Perms :value="ADMIN_PERMS.server.snapshot">
-            <el-button @click="load">刷新</el-button>
+            <OwlButton intent="refresh" type="info" plain @click="load">刷新</OwlButton>
           </Perms>
         </div>
       </header>
 
-      <el-alert v-if="loadError" :title="loadError" type="error" show-icon :closable="false" />
+      <el-alert
+        v-if="loadError"
+        :title="loadError"
+        type="error"
+        show-icon
+        :closable="false"
+      />
 
       <template v-if="snapshot">
         <div class="kpi-row">
-          <section class="metric">
+          <section class="owl-surface metric">
             <h3>CPU</h3>
             <p class="metric-value">
               {{ percent(snapshot.host.cpuPercent) }}%
@@ -109,11 +149,15 @@ function percentAxis(value: number) {
                 {{ shiftText(snapshot.host.cpuPercent, earlier?.cpu) }}
               </span>
             </p>
-            <p class="metric-note">{{ snapshot.host.cpuModel || "型号没有读到" }}</p>
-            <p v-if="snapshot.host.cpuError" class="metric-warn">{{ snapshot.host.cpuError }}</p>
+            <p class="metric-note">
+              {{ snapshot.host.cpuModel || "型号没有读到" }}
+            </p>
+            <p v-if="snapshot.host.cpuError" class="metric-warn">
+              {{ snapshot.host.cpuError }}
+            </p>
           </section>
 
-          <section class="metric">
+          <section class="owl-surface metric">
             <h3>内存</h3>
             <p class="metric-value">
               {{ percent(snapshot.host.memoryPercent) }}%
@@ -121,43 +165,62 @@ function percentAxis(value: number) {
                 v-if="shiftText(snapshot.host.memoryPercent, earlier?.memory)"
                 class="delta"
                 :class="{
-                  'is-up': earlier && snapshot.host.memoryPercent > earlier.memory,
-                  'is-down': earlier && snapshot.host.memoryPercent < earlier.memory
+                  'is-up':
+                    earlier && snapshot.host.memoryPercent > earlier.memory,
+                  'is-down':
+                    earlier && snapshot.host.memoryPercent < earlier.memory
                 }"
               >
                 {{ shiftText(snapshot.host.memoryPercent, earlier?.memory) }}
               </span>
             </p>
             <p class="metric-note">
-              {{ formatBytes(snapshot.host.memoryUsed) }} / {{ formatBytes(snapshot.host.memoryTotal) }}
+              {{ formatBytes(snapshot.host.memoryUsed) }} /
+              {{ formatBytes(snapshot.host.memoryTotal) }}
             </p>
-            <p v-if="snapshot.host.memoryError" class="metric-warn">{{ snapshot.host.memoryError }}</p>
+            <p v-if="snapshot.host.memoryError" class="metric-warn">
+              {{ snapshot.host.memoryError }}
+            </p>
           </section>
 
-          <section class="metric">
+          <section class="owl-surface metric">
             <h3>网络</h3>
             <p class="metric-value">{{ formatRate(latest?.netIn ?? null) }}</p>
-            <p class="metric-note">出 {{ formatRate(latest?.netOut ?? null) }}</p>
-            <p v-if="snapshot.host.netError" class="metric-warn">{{ snapshot.host.netError }}</p>
+            <p class="metric-note">
+              出 {{ formatRate(latest?.netOut ?? null) }}
+            </p>
+            <p v-if="snapshot.host.netError" class="metric-warn">
+              {{ snapshot.host.netError }}
+            </p>
           </section>
 
-          <section class="metric">
+          <section class="owl-surface metric">
             <h3>磁盘 IO</h3>
             <p class="metric-value">{{ formatRate(diskIORate) }}</p>
-            <p class="metric-note">读 {{ formatRate(latest?.diskRead ?? null) }} · 写 {{ formatRate(latest?.diskWrite ?? null) }}</p>
-            <p v-if="snapshot.host.diskIOError" class="metric-warn">{{ snapshot.host.diskIOError }}</p>
+            <p class="metric-note">
+              读 {{ formatRate(latest?.diskRead ?? null) }} · 写
+              {{ formatRate(latest?.diskWrite ?? null) }}
+            </p>
+            <p v-if="snapshot.host.diskIOError" class="metric-warn">
+              {{ snapshot.host.diskIOError }}
+            </p>
           </section>
         </div>
 
         <div class="chart-row">
-          <section class="metric">
+          <section class="owl-surface metric">
             <header class="chart-head">
               <h3>CPU 走势</h3>
               <span>每 3 秒</span>
             </header>
-            <MonitorChart :labels="labels" :series="cpuSeries" :y-max="100" :format-value="percentAxis" />
+            <MonitorChart
+              :labels="labels"
+              :series="cpuSeries"
+              :y-max="100"
+              :format-value="percentAxis"
+            />
           </section>
-          <section class="metric health">
+          <section class="owl-surface metric health">
             <header class="chart-head">
               <h3>主机健康</h3>
               <span>综合 CPU / 内存 / 磁盘占用</span>
@@ -166,55 +229,95 @@ function percentAxis(value: number) {
             <dl class="health-facts">
               <div>
                 <dt>负载</dt>
-                <dd>{{ snapshot.host.loadKnown ? snapshot.host.load1 : "没有读到" }}</dd>
+                <dd>
+                  {{
+                    snapshot.host.loadKnown ? snapshot.host.load1 : "没有读到"
+                  }}
+                </dd>
               </div>
               <div>
                 <dt>温度</dt>
-                <dd>{{ snapshot.host.temperatureKnown ? `${snapshot.host.temperatureC} °C` : "没有读到" }}</dd>
+                <dd>
+                  {{
+                    snapshot.host.temperatureKnown
+                      ? `${snapshot.host.temperatureC} °C`
+                      : "没有读到"
+                  }}
+                </dd>
               </div>
               <div>
                 <dt>进程</dt>
-                <dd>{{ snapshot.host.processCount > 0 ? snapshot.host.processCount : "没有读到" }}</dd>
+                <dd>
+                  {{
+                    snapshot.host.processCount > 0
+                      ? snapshot.host.processCount
+                      : "没有读到"
+                  }}
+                </dd>
               </div>
             </dl>
           </section>
         </div>
 
         <div class="chart-row chart-row--even">
-          <section class="metric">
+          <section class="owl-surface metric">
             <header class="chart-head">
               <h3>网络吞吐</h3>
               <span>每 3 秒</span>
             </header>
-            <MonitorChart :labels="labels" :series="netSeries" :format-value="rateAxis" />
+            <MonitorChart
+              :labels="labels"
+              :series="netSeries"
+              :format-value="rateAxis"
+            />
           </section>
-          <section class="metric">
+          <section class="owl-surface metric">
             <header class="chart-head">
               <h3>磁盘读写</h3>
               <span>每 3 秒</span>
             </header>
-            <MonitorChart :labels="labels" :series="diskSeries" :format-value="rateAxis" />
+            <MonitorChart
+              :labels="labels"
+              :series="diskSeries"
+              :format-value="rateAxis"
+            />
           </section>
         </div>
 
-        <section class="metric">
+        <section class="owl-surface metric">
           <h3>磁盘</h3>
-          <el-alert v-if="snapshot.host.diskError" :title="snapshot.host.diskError" type="warning" show-icon :closable="false" />
-          <p v-if="!snapshot.host.disks.length && !snapshot.host.diskError" class="metric-note">没有读到磁盘</p>
+          <el-alert
+            v-if="snapshot.host.diskError"
+            :title="snapshot.host.diskError"
+            type="warning"
+            show-icon
+            :closable="false"
+          />
+          <p
+            v-if="!snapshot.host.disks.length && !snapshot.host.diskError"
+            class="metric-note"
+          >
+            没有读到磁盘
+          </p>
           <ul v-else class="disk-list">
             <li v-for="disk in snapshot.host.disks" :key="disk.mount">
               <div class="disk-name">
                 <span>{{ disk.mount }}</span>
                 <span>{{ disk.fsType }} · {{ percent(disk.percent) }}%</span>
               </div>
-              <el-progress :percentage="percent(disk.percent)" :stroke-width="8" />
-              <p>{{ formatBytes(disk.used) }} / {{ formatBytes(disk.total) }}</p>
+              <el-progress
+                :percentage="percent(disk.percent)"
+                :stroke-width="8"
+              />
+              <p>
+                {{ formatBytes(disk.used) }} / {{ formatBytes(disk.total) }}
+              </p>
             </li>
           </ul>
         </section>
 
         <div class="detail-row">
-          <section class="metric">
+          <section class="owl-surface metric">
             <h3>进程</h3>
             <dl>
               <div>
@@ -231,7 +334,10 @@ function percentAxis(value: number) {
               </div>
               <div>
                 <dt>堆内存</dt>
-                <dd>{{ formatBytes(snapshot.runtime.heapAlloc) }} / {{ formatBytes(snapshot.runtime.heapSys) }}</dd>
+                <dd>
+                  {{ formatBytes(snapshot.runtime.heapAlloc) }} /
+                  {{ formatBytes(snapshot.runtime.heapSys) }}
+                </dd>
               </div>
               <div>
                 <dt>GC</dt>
@@ -240,13 +346,25 @@ function percentAxis(value: number) {
             </dl>
           </section>
 
-          <section class="metric">
+          <section class="owl-surface metric">
             <h3>数据库</h3>
-            <el-alert v-if="snapshot.database.error" :title="snapshot.database.error" type="warning" show-icon :closable="false" />
+            <el-alert
+              v-if="snapshot.database.error"
+              :title="snapshot.database.error"
+              type="warning"
+              show-icon
+              :closable="false"
+            />
             <dl>
               <div>
                 <dt>Ping</dt>
-                <dd>{{ snapshot.database.ok ? `${snapshot.database.pingMilliseconds} ms` : "没有连通" }}</dd>
+                <dd>
+                  {{
+                    snapshot.database.ok
+                      ? `${snapshot.database.pingMilliseconds} ms`
+                      : "没有连通"
+                  }}
+                </dd>
               </div>
               <div>
                 <dt>打开</dt>
@@ -267,7 +385,7 @@ function percentAxis(value: number) {
             </dl>
           </section>
 
-          <section class="metric">
+          <section class="owl-surface metric">
             <h3>Redis</h3>
             <el-alert
               v-if="!snapshot.redis.ok"
@@ -295,7 +413,13 @@ function percentAxis(value: number) {
               </div>
               <div>
                 <dt>命中率</dt>
-                <dd>{{ snapshot.redis.hitRateKnown ? `${snapshot.redis.hitRate}%` : "暂无访问" }}</dd>
+                <dd>
+                  {{
+                    snapshot.redis.hitRateKnown
+                      ? `${snapshot.redis.hitRate}%`
+                      : "暂无访问"
+                  }}
+                </dd>
               </div>
             </dl>
           </section>
@@ -310,30 +434,6 @@ function percentAxis(value: number) {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  padding: 20px 22px 22px;
-  background: var(--el-bg-color);
-  border: 1px solid var(--el-border-color-lighter);
-  border-radius: 12px;
-}
-
-.monitor-head {
-  display: flex;
-  gap: 16px;
-  align-items: flex-start;
-  justify-content: space-between;
-
-  h2 {
-    margin: 0;
-    font-size: 20px;
-    font-weight: 600;
-  }
-
-  p {
-    margin: 6px 0 0;
-    color: var(--el-text-color-secondary);
-    font-size: 13px;
-    line-height: 1.5;
-  }
 }
 
 .monitor-actions {
@@ -376,8 +476,7 @@ function percentAxis(value: number) {
 
 .metric {
   padding: 16px;
-  border: 1px solid var(--el-border-color-lighter);
-  border-radius: 10px;
+  min-width: 0;
 
   h3 {
     margin: 0;

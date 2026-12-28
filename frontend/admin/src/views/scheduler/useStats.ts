@@ -1,4 +1,6 @@
 import { onActivated, onMounted, ref } from "vue";
+import { hasPerms } from "@bit-labs.cn/owl-ui/core";
+import { ADMIN_PERMS } from "../../permissions";
 import { getSchedulerStats } from "@bit-labs.cn/owl-admin-ui/api/scheduler";
 import type { SchedulerStats } from "./types";
 
@@ -8,6 +10,10 @@ export function useSchedulerStats() {
   const loading = ref(false);
 
   async function load() {
+    if (!hasPerms(ADMIN_PERMS.scheduler.stats)) {
+      stats.value = null;
+      return;
+    }
     loading.value = true;
     try {
       const res = await getSchedulerStats();
@@ -20,7 +26,9 @@ export function useSchedulerStats() {
   }
 
   onMounted(load);
-  onActivated(load);
+  onActivated(() => {
+    if (!loading.value) void load();
+  });
 
   return { stats, loading, load };
 }

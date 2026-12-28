@@ -1,3 +1,4 @@
+import { DEFAULT_PAGE_SIZE } from "@bit-labs.cn/owl-ui/ui";
 import {
   onActivated,
   onDeactivated,
@@ -9,7 +10,11 @@ import {
 } from "vue";
 import type { PaginationProps } from "@pureadmin/table";
 import { getInboxList } from "@bit-labs.cn/owl-admin-ui/api/event";
-import { applyPageResult, useLatestRequest, usePaginationHandlers } from "../../latestRequest";
+import {
+  applyPageResult,
+  useLatestRequest,
+  usePaginationHandlers
+} from "../../latestRequest";
 import type { EventInboxRow } from "../types";
 
 const AUTO_REFRESH_INTERVAL = 5000;
@@ -30,7 +35,7 @@ export function useInboxList(initialStatus?: string | number) {
   const autoRefresh = ref(false);
   const pagination = reactive<PaginationProps>({
     total: 0,
-    pageSize: 20,
+    pageSize: DEFAULT_PAGE_SIZE,
     currentPage: 1,
     background: true
   });
@@ -45,7 +50,8 @@ export function useInboxList(initialStatus?: string | number) {
     };
     if (raw.eventId) params.eventId = raw.eventId.trim();
     if (raw.consumerGroup) params.consumerGroup = raw.consumerGroup.trim();
-    if (raw.status !== "" && raw.status != null) params.status = Number(raw.status);
+    if (raw.status !== "" && raw.status != null)
+      params.status = Number(raw.status);
     if (raw.processedAt && raw.processedAt.length === 2) {
       const start = Math.floor(new Date(raw.processedAt[0]).getTime() / 1000);
       const end = Math.floor(new Date(raw.processedAt[1]).getTime() / 1000);
@@ -76,7 +82,10 @@ export function useInboxList(initialStatus?: string | number) {
     onSearch();
   }
 
-  const { handleSizeChange, handleCurrentChange } = usePaginationHandlers(pagination, onSearch);
+  const { handleSizeChange, handleCurrentChange } = usePaginationHandlers(
+    pagination,
+    onSearch
+  );
 
   function stopTimer() {
     if (timer) {

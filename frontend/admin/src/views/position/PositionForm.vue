@@ -30,7 +30,7 @@ defineExpose({ getRef, getFormData: () => newFormInline.value });
     ref="ruleFormRef"
     :model="newFormInline"
     :rules="rules"
-    label-width="90px"
+    label-position="top"
   >
     <el-form-item label="岗位名称" prop="name">
       <el-input

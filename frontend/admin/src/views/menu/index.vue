@@ -4,17 +4,12 @@ import { useMenuList } from "./useMenuList";
 import { createColumns } from "./columns";
 import MenuForm from "./MenuForm.vue";
 import type { MenuFormData } from "./types";
-import { dialogService } from "@bit-labs.cn/owl-ui/components/ReDialog";
-import { message } from "@bit-labs.cn/owl-ui/utils/message";
-import { transformI18n } from "@bit-labs.cn/owl-ui/plugins/i18n";
+import { useDialog, message, useRenderIcon } from "@bit-labs.cn/owl-ui/ui";
+import { transformI18n } from "@bit-labs.cn/owl-ui/i18n";
 import { cloneDeep, deviceDetection } from "@pureadmin/utils";
-import { PureTableBar } from "@bit-labs.cn/owl-ui/components/RePureTableBar";
-import { useRenderIcon } from "@bit-labs.cn/owl-ui/components/ReIcon/src/hooks";
 
-import Delete from "@iconify-icons/ep/delete";
-import EditPen from "@iconify-icons/ep/edit-pen";
-import Refresh from "@iconify-icons/ep/refresh";
-import AddFill from "@iconify-icons/ri/add-circle-line";
+
+const dialogService = useDialog();
 
 defineOptions({
   name: "SystemMenu"
@@ -34,10 +29,6 @@ const {
   handleSelectionChange
 } = useMenuList();
 const columns = createColumns();
-
-function onFullscreen() {
-  tableRef.value.setAdaptive();
-}
 
 function openDialog(title = "新增", row?: MenuFormData) {
   dialogService.open({
@@ -73,95 +64,81 @@ function openDialog(title = "新增", row?: MenuFormData) {
     fullscreen: deviceDetection(),
     fullscreenIcon: true,
     closeOnClickModal: false,
-    contentRenderer: () =>
-      h(MenuForm, { ref: menuFormRef, formInline: null }),
+    contentRenderer: () => h(MenuForm, { ref: menuFormRef, formInline: null }),
     beforeSure: (done, { options }) => {
       const FormRef = menuFormRef.value.getRef();
       const curData = options.props.formInline as MenuFormData;
-      function chores() {
+      FormRef.validate(valid => {
+        if (!valid) return;
         message(
-          `您${title}了菜单名称为${transformI18n(curData.title)}的这条数据`,
-          { type: "success" }
+          "菜单「" + transformI18n(curData.title) + "」为预览，未写入后台",
+          { type: "info" }
         );
         done();
-        onSearch();
-      }
-      FormRef.validate(valid => {
-        if (valid) {
-          if (title === "新增") {
-            chores();
-          } else {
-            chores();
-          }
-        }
       });
     }
   });
 }
 
 function handleDelete(row) {
-  message(`您删除了菜单名称为${transformI18n(row.title)}的这条数据`, {
-    type: "success"
+  message("菜单「" + transformI18n(row.title) + "」由后台维护，未删除", {
+    type: "info"
   });
-  onSearch();
 }
 </script>
 
 <template>
-  <div class="main">
-    <el-form
-      ref="formRef"
-      :inline="true"
-      :model="form"
-      class="search-form bg-bg_color w-[99/100] pl-8 pt-[12px] overflow-auto"
-    >
-      <el-form-item label="菜单名称：" prop="title">
-        <el-input
-          v-model="form.title"
-          placeholder="请输入菜单名称"
-          clearable
-          class="!w-[180px]"
-        />
-      </el-form-item>
-      <el-form-item>
-        <el-button
-          type="primary"
-          :icon="useRenderIcon('ri:search-line')"
-          :loading="loading"
-          @click="onSearch"
-        >
-          搜索
-        </el-button>
-        <el-button :icon="useRenderIcon(Refresh)" @click="resetForm(formRef)">
-          重置
-        </el-button>
-      </el-form-item>
-    </el-form>
-
-    <PureTableBar
-      title="只显示菜单，不做管理，后台统一维护"
+  <div class="owl-list-page">
+    <OwlTableBar
+      title="菜单管理"
+      description="管理导航层级、页面入口和操作权限"
+      :loading="loading"
       :columns="columns"
       :isExpandAll="false"
       :tableRef="tableRef?.getTableRef()"
       @refresh="onSearch"
-      @fullscreen="onFullscreen"
     >
+      <template #filters>
+        <OwlSearchBar
+          @submit.prevent="onSearch"
+          ref="formRef"
+          :inline="true"
+          :model="form"
+          class="search-form"
+        >
+          <el-form-item prop="title">
+            <el-input
+              aria-label="菜单名称"
+              placeholder="搜索菜单名称"
+              :prefix-icon="useRenderIcon('ri:search-line')"
+              v-model="form.title"
+              clearable
+              class="!w-[180px]"
+            />
+          </el-form-item>
+          <el-form-item>
+            <OwlButton intent="search" type="primary" plain :loading="loading" native-type="submit">
+              搜索
+            </OwlButton>
+            <OwlButton intent="reset" plain @click="resetForm(formRef)"> 重置 </OwlButton>
+          </el-form-item>
+        </OwlSearchBar>
+      </template>
       <template #buttons>
-        <el-button
+        <el-tag type="info" effect="plain">后台统一维护，编辑仅供预览</el-tag>
+        <OwlButton
+          intent="add"
           type="primary"
-          :icon="useRenderIcon(AddFill)"
           @click="openDialog()"
         >
           新增菜单
-        </el-button>
+        </OwlButton>
       </template>
       <template v-slot="{ size, dynamicColumns }">
-        <pure-table
-          border
+        <OwlTable
           ref="tableRef"
-          adaptive
-          :adaptiveConfig="{ offsetBottom: 45 }"
-          align-whole="center"
+          height="100%"
+          align-whole="left"
           row-key="id"
           showOverflowTooltip
           table-layout="auto"
@@ -169,65 +146,30 @@ function handleDelete(row) {
           :size="size"
           :data="dataList"
           :columns="dynamicColumns"
-          :header-cell-style="{
-            background: 'var(--el-fill-color-light)',
-            color: 'var(--el-text-color-primary)'
-          }"
           @selection-change="handleSelectionChange"
         >
           <template #operation="{ row }">
-            <el-button
-              class="reset-margin"
-              link
-              type="primary"
-              :size="size"
-              :icon="useRenderIcon(EditPen)"
+            <OwlAction
+              action="edit"
+              label="修改"
               @click="openDialog('修改', row)"
-            >
-              修改
-            </el-button>
-            <el-button
-              v-show="row.menuType !== 3"
-              class="reset-margin"
-              link
-              type="success"
-              :size="size"
-              :icon="useRenderIcon(AddFill)"
+            />
+            <OwlAction
+              action="add"
+              label="新增子级"
               @click="openDialog('新增', { parentId: row.id } as any)"
-            >
-              新增
-            </el-button>
+            />
             <el-popconfirm
               :title="`是否确认删除菜单名称为${transformI18n(row.title)}的这条数据${row?.children?.length > 0 ? '。注意下级菜单也会一并删除，请谨慎操作' : ''}`"
               @confirm="handleDelete(row)"
             >
               <template #reference>
-                <el-button
-                  class="reset-margin"
-                  link
-                  type="danger"
-                  :size="size"
-                  :icon="useRenderIcon(Delete)"
-                >
-                  删除
-                </el-button>
+                <OwlAction action="delete" label="删除" />
               </template>
             </el-popconfirm>
           </template>
-        </pure-table>
+        </OwlTable>
       </template>
-    </PureTableBar>
+    </OwlTableBar>
   </div>
 </template>
-
-<style lang="scss" scoped>
-:deep(.el-table__inner-wrapper::before) {
-  height: 0;
-}
-
-.search-form {
-  :deep(.el-form-item) {
-    margin-bottom: 12px;
-  }
-}
-</style>

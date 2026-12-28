@@ -1,7 +1,7 @@
 import {
   tableIndexColumn,
   type TablePaginationInput
-} from "@bit-labs.cn/owl-ui/utils/tableIndexColumn";
+} from "@bit-labs.cn/owl-ui/ui";
 import { formatUnix } from "../format";
 import { eventPriorityLabel, eventPriorityTag, outboxStatusTag } from "../status";
 import type { EventOutboxRow } from "../types";
@@ -49,7 +49,7 @@ export function createOutboxColumns(
     {
       label: "操作",
       fixed: "right",
-      width: 150,
+      width: 170,
       align: "center",
       showOverflowTooltip: false,
       slot: "operation"

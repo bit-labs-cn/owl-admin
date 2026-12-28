@@ -30,7 +30,7 @@ defineExpose({ getRef, getFormData });
 </script>
 
 <template>
-  <el-form ref="formRef" :model="newFormInline" label-width="88px">
+  <el-form ref="formRef" :model="newFormInline" label-position="top">
     <el-form-item label="已选用户">
       <el-input :model-value="`${newFormInline.selectedCount} 人`" disabled />
     </el-form-item>
