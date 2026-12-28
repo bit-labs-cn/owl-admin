@@ -1,16 +1,19 @@
 <script setup lang="ts">
-import {ref, computed } from "vue";
+import { SMS_PERMS } from "../../permissions";
+import { ref, computed } from "vue";
 import type { FormInstance } from "element-plus";
-import { ElMessage } from "element-plus";
-import { PureTableBar } from "@bit-labs.cn/owl-ui/components/RePureTableBar";
-import { useRenderIcon } from "@bit-labs.cn/owl-ui/components/ReIcon/src/hooks";
+import { notify, useRenderIcon } from "@bit-labs.cn/owl-ui/ui";
 import type { SmsMessageRow } from "../../api/sms/message";
 import { smsMessageAPI } from "../../api/sms/message";
 import { createMessageColumns } from "./columns";
 import { useMessageList } from "./useMessageList";
 import MessageDetail from "./MessageDetail.vue";
 import SmsAdminDialog from "../../components/SmsAdminDialog.vue";
-import { MESSAGE_STATUS_MAP, canResendMessage, messageStatusTag } from "./types";
+import {
+  MESSAGE_STATUS_MAP,
+  canResendMessage,
+  messageStatusTag
+} from "./types";
 
 defineOptions({ name: "SmsMessage" });
 
@@ -42,7 +45,7 @@ function showDetail(row: SmsMessageRow) {
 
 async function handleDelete(row: SmsMessageRow) {
   await smsMessageAPI.remove(row.id);
-  ElMessage.success("删除成功");
+  notify.success("删除成功");
   await onSearch();
 }
 
@@ -50,7 +53,7 @@ async function handleResend(row: SmsMessageRow) {
   resendingId.value = row.id;
   try {
     await smsMessageAPI.resend(row.id);
-    ElMessage.success("重新发送成功");
+    notify.success("重新发送成功");
     await onSearch();
   } finally {
     resendingId.value = null;
@@ -59,28 +62,59 @@ async function handleResend(row: SmsMessageRow) {
 </script>
 
 <template>
-  <div class="main">
-    <el-form ref="formRef" :inline="true" :model="form" class="search-form bg-bg_color w-[99/100] pl-8 pt-[12px] overflow-auto">
-      <el-form-item label="手机号" prop="phone">
-        <el-input v-model="form.phone" placeholder="手机号" clearable class="!w-[160px]" @keyup.enter="onSearch" />
-      </el-form-item>
-      <el-form-item label="状态" prop="status">
-        <el-select v-model="form.status" placeholder="全部" clearable class="!w-[120px]">
-          <el-option v-for="(label, key) in MESSAGE_STATUS_MAP" :key="key" :label="label" :value="key" />
-        </el-select>
-      </el-form-item>
-      <el-form-item>
-        <el-button type="primary" :icon="useRenderIcon('ri:search-line')" :loading="loading" @click="onSearch">查询</el-button>
-        <el-button :icon="useRenderIcon('ep:refresh')" @click="resetSearchForm">重置</el-button>
-      </el-form-item>
-    </el-form>
-
-    <PureTableBar title="发送日志" :columns="columns" @refresh="onSearch">
+  <div class="owl-list-page">
+    <OwlTableBar
+      v-perms="SMS_PERMS.message.list"
+      title="发送日志"
+      :loading="loading" :total="pagination.total" :columns="columns"
+      @refresh="onSearch"
+    >
+      <template #filters>
+        <OwlSearchBar
+          @submit.prevent="onSearch"
+          ref="formRef"
+          :inline="true"
+          :model="form"
+          class="search-form"
+        >
+          <el-form-item prop="phone">
+            <el-input
+              aria-label="手机号"
+              placeholder="搜索手机号"
+              :prefix-icon="useRenderIcon('ri:search-line')"
+              v-model="form.phone"
+              clearable
+              class="!w-[180px]"
+            />
+          </el-form-item>
+          <el-form-item prop="status">
+            <el-select
+              aria-label="状态"
+              placeholder="全部状态"
+              v-model="form.status"
+              clearable
+              class="!w-[138px]"
+            >
+              <el-option
+                v-for="(label, key) in MESSAGE_STATUS_MAP"
+                :key="key"
+                :label="label"
+                :value="key"
+              />
+            </el-select>
+          </el-form-item>
+          <el-form-item>
+            <OwlButton intent="search" type="primary" plain :loading="loading" native-type="submit"
+              >查询</OwlButton
+            >
+            <OwlButton intent="reset" plain @click="resetSearchForm">重置</OwlButton>
+          </el-form-item>
+        </OwlSearchBar>
+      </template>
       <template v-slot="{ size, dynamicColumns }">
-        <pure-table
-          border
-          adaptive
-          align-whole="center"
+        <OwlTable
+          height="100%"
+          align-whole="left"
           show-overflow-tooltip
           :loading="loading"
           :size="size"
@@ -88,7 +122,6 @@ async function handleResend(row: SmsMessageRow) {
           :columns="dynamicColumns"
           :pagination="pagination"
           :pagination-small="size === 'small'"
-          :header-cell-style="{ background: 'var(--el-fill-color-light)' }"
           @page-size-change="handleSizeChange"
           @page-current-change="handleCurrentChange"
         >
@@ -99,27 +132,36 @@ async function handleResend(row: SmsMessageRow) {
           </template>
           <template #operation="{ row }">
             <div class="sms-message-ops">
-              <el-button link type="primary" :size="size" @click="showDetail(row)">详情</el-button>
-              <el-button
+              <OwlAction action="view" label="详情" @click="showDetail(row)" />
+              <OwlButton
+                intent="retry"
                 v-if="canResendMessage(row.status)"
                 link
                 type="warning"
                 :size="size"
                 :loading="resendingId === row.id"
+                v-perms="SMS_PERMS.message.resend"
                 @click="handleResend(row)"
               >
                 重发
-              </el-button>
-              <el-popconfirm title="确定删除该发送日志？" @confirm="handleDelete(row)">
+              </OwlButton>
+              <el-popconfirm
+                title="确定删除该发送日志？"
+                @confirm="handleDelete(row)"
+              >
                 <template #reference>
-                  <el-button link type="danger" :size="size" :icon="useRenderIcon('ep:delete')">删除</el-button>
+                  <OwlAction
+                    v-perms="SMS_PERMS.message.delete"
+                    action="delete"
+                    label="删除"
+                  />
                 </template>
               </el-popconfirm>
             </div>
           </template>
-        </pure-table>
+        </OwlTable>
       </template>
-    </PureTableBar>
+    </OwlTableBar>
 
     <SmsAdminDialog v-model="detailVisible" title="消息详情" width="680px">
       <MessageDetail v-if="detailData" :row="detailData" />

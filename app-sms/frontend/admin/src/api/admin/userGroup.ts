@@ -1,4 +1,4 @@
-import { http } from "@bit-labs.cn/owl-ui/utils/http";
+import { http } from "@bit-labs.cn/owl-ui/core";
 
 export interface UserGroupOption {
   id: string;

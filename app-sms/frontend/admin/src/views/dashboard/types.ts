@@ -16,24 +16,24 @@ export function createStatCards(): DashboardStatCard[] {
       title: "今日发送",
       value: "0",
       hint: "本月累计 0",
-      accent: "#2563eb",
-      icon: "Promotion"
+      accent: "var(--el-color-primary)",
+      icon: "ri:send-plane-line"
     },
     {
       key: "success",
       title: "今日成功",
       value: "0",
       hint: "成功率 0%",
-      accent: "#059669",
-      icon: "CircleCheck"
+      accent: "var(--el-color-success)",
+      icon: "ri:checkbox-circle-line"
     },
     {
       key: "failed",
       title: "今日失败",
       value: "0",
       hint: "本月失败 0",
-      accent: "#dc2626",
-      icon: "CircleClose"
+      accent: "var(--el-color-danger)",
+      icon: "ri:close-circle-line"
     },
     {
       key: "delivered",
@@ -41,15 +41,15 @@ export function createStatCards(): DashboardStatCard[] {
       value: "0",
       hint: "回执确认",
       accent: "#0891b2",
-      icon: "Message"
+      icon: "ri:mail-check-line"
     },
     {
       key: "cost",
       title: "今日费用",
       value: "¥0.00",
       hint: "本月 ¥0.00",
-      accent: "#d97706",
-      icon: "Money"
+      accent: "var(--el-color-warning)",
+      icon: "ri:wallet-3-line"
     },
     {
       key: "month",
@@ -57,12 +57,15 @@ export function createStatCards(): DashboardStatCard[] {
       value: "0",
       hint: "成功 0",
       accent: "#7c3aed",
-      icon: "DataAnalysis"
+      icon: "ri:bar-chart-2-line"
     }
   ];
 }
 
-export function applyDashboardStats(cards: DashboardStatCard[], data: SmsDashboardData) {
+export function applyDashboardStats(
+  cards: DashboardStatCard[],
+  data: SmsDashboardData
+) {
   const rate = Number(data.successRateToday ?? 0).toFixed(1);
   const byKey = Object.fromEntries(cards.map(c => [c.key, c]));
   byKey.total.value = String(data.totalToday ?? 0);
@@ -80,7 +83,10 @@ export function applyDashboardStats(cards: DashboardStatCard[], data: SmsDashboa
 }
 
 /** 将稀疏日统计补齐为连续日期，便于趋势图渲染 */
-export function fillDailyStats(stats: SmsDailyStat[] | undefined, days = 14): SmsDailyStat[] {
+export function fillDailyStats(
+  stats: SmsDailyStat[] | undefined,
+  days = 14
+): SmsDailyStat[] {
   const map = new Map<string, SmsDailyStat>();
   for (const item of stats ?? []) {
     const key = normalizeDateKey(item.date);
@@ -94,7 +100,14 @@ export function fillDailyStats(stats: SmsDailyStat[] | undefined, days = 14): Sm
     d.setDate(end.getDate() - i);
     const key = formatDateKey(d);
     result.push(
-      map.get(key) ?? { date: key, total: 0, sent: 0, failed: 0, delivered: 0, cost: 0 }
+      map.get(key) ?? {
+        date: key,
+        total: 0,
+        sent: 0,
+        failed: 0,
+        delivered: 0,
+        cost: 0
+      }
     );
   }
   return result;

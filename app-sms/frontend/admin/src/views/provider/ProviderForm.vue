@@ -18,10 +18,15 @@ const newFormInline = ref<ProviderFormData>({
   config: { ...props.formInline.config }
 });
 
-const currentType = computed(() => props.providerTypes.find(t => t.code === newFormInline.value.code));
+const currentType = computed(() =>
+  props.providerTypes.find(t => t.code === newFormInline.value.code)
+);
 const currentFields = computed(() => currentType.value?.fields ?? []);
 const codeAlreadyUsed = computed(
-  () => !props.isEdit && !!newFormInline.value.code && (props.existingCodes ?? []).includes(newFormInline.value.code)
+  () =>
+    !props.isEdit &&
+    !!newFormInline.value.code &&
+    (props.existingCodes ?? []).includes(newFormInline.value.code)
 );
 
 const formModel = computed(() => ({
@@ -39,7 +44,9 @@ const rules = computed(() => {
   };
   for (const f of currentFields.value) {
     if (f.required) {
-      base[`config.${f.key}`] = [{ required: true, message: `请填写${f.label}`, trigger: "blur" }];
+      base[`config.${f.key}`] = [
+        { required: true, message: `请填写${f.label}`, trigger: "blur" }
+      ];
     }
   }
   return base;
@@ -76,7 +83,10 @@ function getFormData() {
     id: newFormInline.value.id,
     name: newFormInline.value.name,
     code: newFormInline.value.code,
-    configJson: buildConfigJson(currentFields.value, newFormInline.value.config),
+    configJson: buildConfigJson(
+      currentFields.value,
+      newFormInline.value.config
+    ),
     isEnabled: newFormInline.value.isEnabled,
     remark: newFormInline.value.remark
   };
@@ -86,7 +96,12 @@ defineExpose({ getRef, getFormData });
 </script>
 
 <template>
-  <el-form ref="ruleFormRef" :model="formModel" :rules="rules" label-width="132px">
+  <el-form
+    ref="ruleFormRef"
+    :model="formModel"
+    :rules="rules"
+    label-position="top"
+  >
     <el-form-item label="服务商类型" prop="code">
       <el-select
         v-model="newFormInline.code"
@@ -96,7 +111,12 @@ defineExpose({ getRef, getFormData });
         filterable
         @change="onCodeChange"
       >
-        <el-option v-for="t in providerTypes" :key="t.code" :label="`${t.name} (${t.code})`" :value="t.code" />
+        <el-option
+          v-for="t in providerTypes"
+          :key="t.code"
+          :label="`${t.name} (${t.code})`"
+          :value="t.code"
+        />
       </el-select>
     </el-form-item>
     <el-alert
@@ -106,10 +126,13 @@ defineExpose({ getRef, getFormData });
       :closable="false"
       show-icon
       title="该服务商类型已配置"
-      description="每种类型只能添加一条记录，请关闭弹窗后编辑列表中已有项。"
+      description="每种类型限一条记录，请编辑已有配置。"
     />
     <el-form-item label="显示名称" prop="name">
-      <el-input v-model="newFormInline.name" placeholder="如：阿里云短信-生产环境" />
+      <el-input
+        v-model="newFormInline.name"
+        placeholder="如：阿里云短信-生产环境"
+      />
     </el-form-item>
 
     <template v-if="currentFields.length">
@@ -127,10 +150,18 @@ defineExpose({ getRef, getFormData });
           :show-password="field.type === 'password'"
           clearable
         />
-        <div v-if="field.hint" class="text-xs text-gray-400 mt-1">{{ field.hint }}</div>
+        <div v-if="field.hint" class="text-xs text-gray-400 mt-1">
+          {{ field.hint }}
+        </div>
       </el-form-item>
     </template>
-    <el-alert v-else-if="newFormInline.code" type="warning" :closable="false" show-icon title="未找到该类型的配置项定义" />
+    <el-alert
+      v-else-if="newFormInline.code"
+      type="warning"
+      :closable="false"
+      show-icon
+      title="未找到该类型的配置项定义"
+    />
 
     <el-form-item label="是否启用" prop="isEnabled">
       <el-switch v-model="newFormInline.isEnabled" />

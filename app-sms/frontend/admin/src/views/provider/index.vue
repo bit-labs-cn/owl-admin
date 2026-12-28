@@ -1,9 +1,9 @@
 <script setup lang="ts">
+import { hasPerms } from "@bit-labs.cn/owl-ui/core";
+import { SMS_PERMS } from "../../permissions";
 import { onMounted, ref, computed } from "vue";
 import type { FormInstance } from "element-plus";
-import { ElMessage } from "element-plus";
-import { PureTableBar } from "@bit-labs.cn/owl-ui/components/RePureTableBar";
-import { useRenderIcon } from "@bit-labs.cn/owl-ui/components/ReIcon/src/hooks";
+import { notify, useRenderIcon } from "@bit-labs.cn/owl-ui/ui";
 import {
   smsProviderAPI,
   type SmsProviderDetail,
@@ -44,7 +44,8 @@ const existingCodes = computed(() => dataList.value.map(r => r.code));
 
 async function loadProviderTypes() {
   const res = await smsProviderAPI.listTypes();
-  providerTypes.value = pickData<{ list: SmsProviderTypeInfo[] }>(res)?.list ?? [];
+  providerTypes.value =
+    pickData<{ list: SmsProviderTypeInfo[] }>(res)?.list ?? [];
 }
 
 function resetSearchForm() {
@@ -61,7 +62,7 @@ async function openDialog(row?: SmsProviderRow) {
       const res = await smsProviderAPI.detail(row.id);
       const d = pickData<SmsProviderDetail>(res);
       if (!d) {
-        ElMessage.error("加载服务商详情失败");
+        notify.error("加载服务商详情失败");
         dialogVisible.value = false;
         return;
       }
@@ -87,8 +88,11 @@ async function openDialog(row?: SmsProviderRow) {
 async function handleSubmit() {
   const comp = providerFormRef.value;
   if (!comp) return;
-  if (!isEdit.value && dataList.value.some(r => r.code === comp.getFormData().code)) {
-    ElMessage.warning("该服务商类型已存在，请直接编辑已有记录");
+  if (
+    !isEdit.value &&
+    dataList.value.some(r => r.code === comp.getFormData().code)
+  ) {
+    notify.warning("该服务商类型已存在，请直接编辑已有记录");
     return;
   }
   try {
@@ -101,10 +105,10 @@ async function handleSubmit() {
   try {
     if (isEdit.value && data.id) {
       await smsProviderAPI.update(data.id, data);
-      ElMessage.success("更新成功");
+      notify.success("更新成功");
     } else {
       await smsProviderAPI.create(data);
-      ElMessage.success("创建成功");
+      notify.success("创建成功");
     }
     dialogVisible.value = false;
     await onSearch();
@@ -115,37 +119,72 @@ async function handleSubmit() {
 
 async function handleDelete(row: SmsProviderRow) {
   await smsProviderAPI.remove(row.id);
-  ElMessage.success("删除成功");
+  notify.success("删除成功");
   await onSearch();
 }
 
-onMounted(() => loadProviderTypes());
+onMounted(() => {
+  if (hasPerms(SMS_PERMS.provider.types)) void loadProviderTypes();
+});
 </script>
 
 <template>
-  <div class="main">
-    <el-form ref="formRef" :inline="true" :model="form" class="search-form bg-bg_color w-[99/100] pl-8 pt-[12px] overflow-auto">
-      <el-form-item label="名称" prop="name">
-        <el-input v-model="form.name" placeholder="服务商名称" clearable class="!w-[160px]" />
-      </el-form-item>
-      <el-form-item label="编码" prop="code">
-        <el-input v-model="form.code" placeholder="服务商编码" clearable class="!w-[140px]" />
-      </el-form-item>
-      <el-form-item>
-        <el-button type="primary" :icon="useRenderIcon('ri:search-line')" :loading="loading" @click="onSearch">搜索</el-button>
-        <el-button :icon="useRenderIcon('ep:refresh')" @click="resetSearchForm">重置</el-button>
-      </el-form-item>
-    </el-form>
-
-    <PureTableBar title="服务商管理" :columns="columns" @refresh="onSearch">
+  <div class="owl-list-page">
+    <OwlTableBar
+      v-perms="SMS_PERMS.provider.list"
+      title="服务商管理"
+      :loading="loading" :total="pagination.total" :columns="columns"
+      @refresh="onSearch"
+    >
+      <template #filters>
+        <OwlSearchBar
+          @submit.prevent="onSearch"
+          ref="formRef"
+          :inline="true"
+          :model="form"
+          class="search-form"
+        >
+          <el-form-item prop="name">
+            <el-input
+              aria-label="名称"
+              placeholder="搜索服务商名称"
+              :prefix-icon="useRenderIcon('ri:search-line')"
+              v-model="form.name"
+              clearable
+              class="!w-[180px]"
+            />
+          </el-form-item>
+          <el-form-item prop="code">
+            <el-input
+              aria-label="编码"
+              placeholder="搜索服务商编码"
+              :prefix-icon="useRenderIcon('ri:search-line')"
+              v-model="form.code"
+              clearable
+              class="!w-[180px]"
+            />
+          </el-form-item>
+          <el-form-item>
+            <OwlButton intent="search" type="primary" plain :loading="loading" native-type="submit"
+              >搜索</OwlButton
+            >
+            <OwlButton intent="reset" plain @click="resetSearchForm">重置</OwlButton>
+          </el-form-item>
+        </OwlSearchBar>
+      </template>
       <template #buttons>
-        <el-button type="primary" :icon="useRenderIcon('ri:add-circle-line')" @click="openDialog()">添加服务商</el-button>
+        <OwlButton
+          intent="add"
+          type="primary"
+          v-perms="SMS_PERMS.provider.create"
+          @click="openDialog()"
+          >添加服务商</OwlButton
+        >
       </template>
       <template v-slot="{ size, dynamicColumns }">
-        <pure-table
-          border
-          adaptive
-          align-whole="center"
+        <OwlTable
+          height="100%"
+          align-whole="left"
           show-overflow-tooltip
           :loading="loading"
           :size="size"
@@ -153,24 +192,37 @@ onMounted(() => loadProviderTypes());
           :columns="dynamicColumns"
           :pagination="pagination"
           :pagination-small="size === 'small'"
-          :header-cell-style="{ background: 'var(--el-fill-color-light)' }"
           @page-size-change="handleSizeChange"
           @page-current-change="handleCurrentChange"
         >
           <template #isEnabled="{ row }">
-            <el-tag :type="row.isEnabled ? 'success' : 'info'">{{ row.isEnabled ? "启用" : "禁用" }}</el-tag>
+            <el-tag :type="row.isEnabled ? 'success' : 'info'">{{
+              row.isEnabled ? "启用" : "禁用"
+            }}</el-tag>
           </template>
           <template #operation="{ row }">
-            <el-button link type="primary" :size="size" :icon="useRenderIcon('ep:edit')" @click="openDialog(row)">编辑</el-button>
-            <el-popconfirm title="确定删除该服务商？" @confirm="handleDelete(row)">
+            <OwlAction
+              action="edit"
+              label="编辑"
+              v-perms="[SMS_PERMS.provider.update, SMS_PERMS.provider.detail]"
+              @click="openDialog(row)"
+            />
+            <el-popconfirm
+              title="确定删除该服务商？"
+              @confirm="handleDelete(row)"
+            >
               <template #reference>
-                <el-button link type="danger" :size="size" :icon="useRenderIcon('ep:delete')">删除</el-button>
+                <OwlAction
+                  v-perms="SMS_PERMS.provider.delete"
+                  action="delete"
+                  label="删除"
+                />
               </template>
             </el-popconfirm>
           </template>
-        </pure-table>
+        </OwlTable>
       </template>
-    </PureTableBar>
+    </OwlTableBar>
 
     <SmsAdminDialog v-model="dialogVisible" :title="dialogTitle" width="640px">
       <div v-loading="detailLoading">
@@ -184,8 +236,17 @@ onMounted(() => loadProviderTypes());
         />
       </div>
       <template #footer>
-        <el-button @click="dialogVisible = false">取消</el-button>
-        <el-button type="primary" :loading="submitting" @click="handleSubmit">确定</el-button>
+        <OwlButton intent="cancel" @click="dialogVisible = false">取消</OwlButton>
+        <OwlButton
+          intent="confirm"
+          type="primary"
+          :loading="submitting"
+          v-perms="
+            isEdit ? SMS_PERMS.provider.update : SMS_PERMS.provider.create
+          "
+          @click="handleSubmit"
+          >确定</OwlButton
+        >
       </template>
     </SmsAdminDialog>
   </div>

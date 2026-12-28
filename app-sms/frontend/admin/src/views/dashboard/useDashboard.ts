@@ -1,13 +1,38 @@
+import { hasPerms } from "@bit-labs.cn/owl-ui/core";
+import { SMS_PERMS } from "../../permissions";
 import { nextTick, onMounted, onUnmounted, reactive, ref } from "vue";
 import * as echarts from "echarts";
 import { smsDashboardAPI } from "../../api/sms/dashboard";
 import { pickData } from "../../utils/page";
-import type { SmsDashboardData, SmsDailyStat, SmsProviderStat, SmsStatusItem } from "../../api/sms/dashboard";
+import type {
+  SmsDashboardData,
+  SmsDailyStat,
+  SmsProviderStat,
+  SmsStatusItem
+} from "../../api/sms/dashboard";
 import { applyDashboardStats, createStatCards, fillDailyStats } from "./types";
 
-const CHART_COLORS = ["#2563eb", "#059669", "#dc2626", "#0891b2", "#d97706", "#7c3aed", "#64748b"];
+function chartColors() {
+  const style = getComputedStyle(document.documentElement);
+  const read = (key: string) => style.getPropertyValue("--el-" + key).trim();
+  return {
+    primary: read("color-primary"),
+    success: read("color-success"),
+    danger: read("color-danger"),
+    warning: read("color-warning"),
+    label: read("text-color-regular"),
+    muted: read("text-color-secondary"),
+    line: read("border-color-lighter")
+  };
+}
 
 export function useDashboard() {
+  let colors = chartColors();
+  let snapshot: SmsDashboardData | undefined;
+  const observer = new MutationObserver(() => {
+    colors = chartColors();
+    if (snapshot) renderCharts(snapshot);
+  });
   const loading = ref(false);
   const loadError = ref("");
   const warnings = ref<string[]>([]);
@@ -39,7 +64,15 @@ export function useDashboard() {
     if (!trendChart) trendChart = echarts.init(trendChartRef.value);
     const labels = data.map(d => d.date.slice(5));
     trendChart.setOption({
-      color: CHART_COLORS,
+      color: [
+        colors.primary,
+        colors.success,
+        colors.danger,
+        "#0891b2",
+        colors.warning,
+        "#7c3aed",
+        colors.muted
+      ],
       tooltip: { ...baseTooltip(), trigger: "axis" },
       legend: {
         top: 0,
@@ -47,22 +80,22 @@ export function useDashboard() {
         icon: "roundRect",
         itemWidth: 12,
         itemHeight: 8,
-        textStyle: { color: "#64748b" }
+        textStyle: { color: colors.muted }
       },
       grid: { left: 48, right: 24, top: 40, bottom: 28 },
       xAxis: {
         type: "category",
         data: labels,
         boundaryGap: true,
-        axisLine: { lineStyle: { color: "#e2e8f0" } },
-        axisLabel: { color: "#64748b" },
+        axisLine: { lineStyle: { color: colors.line } },
+        axisLabel: { color: colors.muted },
         axisTick: { show: false }
       },
       yAxis: {
         type: "value",
         minInterval: 1,
-        splitLine: { lineStyle: { color: "#f1f5f9", type: "dashed" } },
-        axisLabel: { color: "#94a3b8" }
+        splitLine: { lineStyle: { color: colors.line, type: "dashed" } },
+        axisLabel: { color: colors.muted }
       },
       series: [
         {
@@ -73,7 +106,7 @@ export function useDashboard() {
           itemStyle: {
             borderRadius: [6, 6, 0, 0],
             color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
-              { offset: 0, color: "#3b82f6" },
+              { offset: 0, color: colors.primary },
               { offset: 1, color: "#93c5fd" }
             ])
           }
@@ -85,8 +118,8 @@ export function useDashboard() {
           symbol: "circle",
           symbolSize: 7,
           data: data.map(d => d.sent),
-          lineStyle: { width: 3, color: "#059669" },
-          itemStyle: { color: "#059669" },
+          lineStyle: { width: 3, color: colors.success },
+          itemStyle: { color: colors.success },
           areaStyle: {
             color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
               { offset: 0, color: "rgba(5, 150, 105, 0.22)" },
@@ -101,8 +134,8 @@ export function useDashboard() {
           symbol: "circle",
           symbolSize: 6,
           data: data.map(d => d.failed),
-          lineStyle: { width: 2, color: "#dc2626" },
-          itemStyle: { color: "#dc2626" }
+          lineStyle: { width: 2, color: colors.danger },
+          itemStyle: { color: colors.danger }
         }
       ]
     });
@@ -116,13 +149,23 @@ export function useDashboard() {
       ? items.map(d => ({ name: d.label, value: d.count }))
       : [{ name: "暂无数据", value: 0 }];
     statusChart.setOption({
-      color: ["#0891b2", "#2563eb", "#dc2626", "#d97706", "#94a3b8"],
-      tooltip: { ...baseTooltip(), trigger: "item", formatter: "{b}: {c} ({d}%)" },
+      color: [
+        "#0891b2",
+        colors.primary,
+        colors.danger,
+        colors.warning,
+        colors.muted
+      ],
+      tooltip: {
+        ...baseTooltip(),
+        trigger: "item",
+        formatter: "{b}: {c} ({d}%)"
+      },
       legend: {
         orient: "vertical",
         right: 8,
         top: "middle",
-        textStyle: { color: "#64748b" }
+        textStyle: { color: colors.muted }
       },
       series: [
         {
@@ -145,9 +188,21 @@ export function useDashboard() {
     if (!providerPieRef.value) return;
     if (!pieChart) pieChart = echarts.init(providerPieRef.value);
     pieChart.setOption({
-      color: CHART_COLORS,
-      tooltip: { ...baseTooltip(), trigger: "item", formatter: "{b}<br/>发送 {c} ({d}%)" },
-      legend: { bottom: 0, textStyle: { color: "#64748b" } },
+      color: [
+        colors.primary,
+        colors.success,
+        colors.danger,
+        "#0891b2",
+        colors.warning,
+        "#7c3aed",
+        colors.muted
+      ],
+      tooltip: {
+        ...baseTooltip(),
+        trigger: "item",
+        formatter: "{b}<br/>发送 {c} ({d}%)"
+      },
+      legend: { bottom: 0, textStyle: { color: colors.muted } },
       series: [
         {
           type: "pie",
@@ -155,8 +210,11 @@ export function useDashboard() {
           center: ["50%", "46%"],
           roseType: "radius",
           itemStyle: { borderRadius: 5, borderColor: "#fff", borderWidth: 2 },
-          label: { color: "#475569", formatter: "{b}" },
-          data: data.map(d => ({ name: d.providerCode || "未知", value: d.total })),
+          label: { color: colors.label, formatter: "{b}" },
+          data: data.map(d => ({
+            name: d.providerCode || "未知",
+            value: d.total
+          })),
           emphasis: {
             itemStyle: { shadowBlur: 12, shadowColor: "rgba(15, 23, 42, 0.18)" }
           }
@@ -169,25 +227,29 @@ export function useDashboard() {
     if (!providerBarRef.value) return;
     if (!barChart) barChart = echarts.init(providerBarRef.value);
     barChart.setOption({
-      tooltip: { ...baseTooltip(), trigger: "axis", axisPointer: { type: "shadow" } },
+      tooltip: {
+        ...baseTooltip(),
+        trigger: "axis",
+        axisPointer: { type: "shadow" }
+      },
       legend: {
         top: 0,
         right: 0,
-        textStyle: { color: "#64748b" }
+        textStyle: { color: colors.muted }
       },
       grid: { left: 48, right: 16, top: 36, bottom: 28 },
       xAxis: {
         type: "category",
         data: data.map(d => d.providerCode || "未知"),
-        axisLabel: { color: "#64748b" },
-        axisLine: { lineStyle: { color: "#e2e8f0" } },
+        axisLabel: { color: colors.muted },
+        axisLine: { lineStyle: { color: colors.line } },
         axisTick: { show: false }
       },
       yAxis: {
         type: "value",
         minInterval: 1,
-        splitLine: { lineStyle: { color: "#f1f5f9", type: "dashed" } },
-        axisLabel: { color: "#94a3b8" }
+        splitLine: { lineStyle: { color: colors.line, type: "dashed" } },
+        axisLabel: { color: colors.muted }
       },
       series: [
         {
@@ -196,7 +258,7 @@ export function useDashboard() {
           stack: "total",
           barMaxWidth: 36,
           data: data.map(d => d.success),
-          itemStyle: { color: "#059669", borderRadius: [0, 0, 0, 0] }
+          itemStyle: { color: colors.success, borderRadius: [0, 0, 0, 0] }
         },
         {
           name: "失败",
@@ -224,14 +286,14 @@ export function useDashboard() {
         type: "category",
         data: data.map(d => d.date.slice(5)),
         boundaryGap: false,
-        axisLabel: { color: "#64748b" },
-        axisLine: { lineStyle: { color: "#e2e8f0" } },
+        axisLabel: { color: colors.muted },
+        axisLine: { lineStyle: { color: colors.line } },
         axisTick: { show: false }
       },
       yAxis: {
         type: "value",
-        splitLine: { lineStyle: { color: "#f1f5f9", type: "dashed" } },
-        axisLabel: { color: "#94a3b8", formatter: (v: number) => `¥${v}` }
+        splitLine: { lineStyle: { color: colors.line, type: "dashed" } },
+        axisLabel: { color: colors.muted, formatter: (v: number) => `¥${v}` }
       },
       series: [
         {
@@ -240,8 +302,8 @@ export function useDashboard() {
           symbol: "circle",
           symbolSize: 6,
           data: data.map(d => Number(d.cost ?? 0)),
-          lineStyle: { width: 3, color: "#d97706" },
-          itemStyle: { color: "#d97706" },
+          lineStyle: { width: 3, color: colors.warning },
+          itemStyle: { color: colors.warning },
           areaStyle: {
             color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
               { offset: 0, color: "rgba(217, 119, 6, 0.28)" },
@@ -272,13 +334,13 @@ export function useDashboard() {
       xAxis: {
         type: "value",
         max: 100,
-        axisLabel: { color: "#94a3b8", formatter: "{value}%" },
-        splitLine: { lineStyle: { color: "#f1f5f9", type: "dashed" } }
+        axisLabel: { color: colors.muted, formatter: "{value}%" },
+        splitLine: { lineStyle: { color: colors.line, type: "dashed" } }
       },
       yAxis: {
         type: "category",
         data: rows.map(d => d.providerCode || "未知"),
-        axisLabel: { color: "#64748b" },
+        axisLabel: { color: colors.muted },
         axisTick: { show: false },
         axisLine: { show: false }
       },
@@ -286,18 +348,20 @@ export function useDashboard() {
         {
           type: "bar",
           barMaxWidth: 18,
-          data: rows.map(d => (d.total ? Number(((d.success / d.total) * 100).toFixed(1)) : 0)),
+          data: rows.map(d =>
+            d.total ? Number(((d.success / d.total) * 100).toFixed(1)) : 0
+          ),
           itemStyle: {
             borderRadius: [0, 8, 8, 0],
             color: new echarts.graphic.LinearGradient(0, 0, 1, 0, [
               { offset: 0, color: "#67e8f9" },
-              { offset: 1, color: "#2563eb" }
+              { offset: 1, color: colors.primary }
             ])
           },
           label: {
             show: true,
             position: "right",
-            color: "#475569",
+            color: colors.label,
             formatter: "{c}%"
           }
         }
@@ -314,7 +378,19 @@ export function useDashboard() {
     rateChart?.resize();
   }
 
+  function renderCharts(data: SmsDashboardData) {
+    const daily = fillDailyStats(data.dailyStats, 14);
+    const providers = data.providerStats ?? [];
+    renderTrendChart(daily);
+    renderStatusChart(data.statusToday);
+    renderCostChart(daily);
+    renderProviderPie(providers);
+    renderProviderBar(providers);
+    renderRateChart(providers);
+  }
+
   async function loadDashboard() {
+    if (loading.value || !hasPerms(SMS_PERMS.dashboard.summary)) return;
     loading.value = true;
     loadError.value = "";
     warnings.value = [];
@@ -327,21 +403,9 @@ export function useDashboard() {
       }
       warnings.value = data.warnings ?? [];
       applyDashboardStats(statCards, data);
-      const daily = fillDailyStats(data.dailyStats, 14);
-      const providers = data.providerStats ?? [];
+      snapshot = data;
       await nextTick();
-      renderTrendChart(daily);
-      renderStatusChart(data.statusToday);
-      renderCostChart(daily);
-      if (providers.length) {
-        renderProviderPie(providers);
-        renderProviderBar(providers);
-        renderRateChart(providers);
-      } else {
-        renderProviderPie([]);
-        renderProviderBar([]);
-        renderRateChart([]);
-      }
+      renderCharts(data);
     } catch (err) {
       loadError.value = err instanceof Error ? err.message : "加载短信看板失败";
     } finally {
@@ -350,11 +414,16 @@ export function useDashboard() {
   }
 
   onMounted(() => {
-    loadDashboard();
+    observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["style", "class"]
+    });
+    if (hasPerms(SMS_PERMS.dashboard.summary)) void loadDashboard();
     window.addEventListener("resize", handleResize);
   });
 
   onUnmounted(() => {
+    observer.disconnect();
     window.removeEventListener("resize", handleResize);
     trendChart?.dispose();
     statusChart?.dispose();
@@ -365,6 +434,7 @@ export function useDashboard() {
   });
 
   return {
+    loadDashboard,
     loading,
     loadError,
     warnings,

@@ -1,10 +1,14 @@
-import { tableIndexColumn, type TablePaginationInput } from "@bit-labs.cn/owl-ui/utils/tableIndexColumn";
+import {
+  tableIndexColumn,
+  type TablePaginationInput
+} from "@bit-labs.cn/owl-ui/ui";
 import type { TableColumnList } from "@pureadmin/table";
 
-export function createProviderColumns(pagination?: TablePaginationInput): TableColumnList {
+export function createProviderColumns(
+  pagination?: TablePaginationInput
+): TableColumnList {
   return [
     tableIndexColumn(pagination),
-    { label: "ID", prop: "id", width: 80 },
     { label: "名称", prop: "name", minWidth: 140 },
     { label: "编码", prop: "code", width: 120 },
     { label: "启用", prop: "isEnabled", width: 80, slot: "isEnabled" },

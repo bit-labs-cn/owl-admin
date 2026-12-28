@@ -1,10 +1,12 @@
 <script setup lang="ts">
+import { SMS_PERMS } from "../../permissions";
 import { useDashboard } from "./useDashboard";
 
 defineOptions({ name: "SmsDashboard" });
 
 const {
   loading,
+  loadDashboard,
   loadError,
   warnings,
   statCards,
@@ -18,7 +20,24 @@ const {
 </script>
 
 <template>
-  <div class="main sms-dashboard" v-loading="loading">
+  <div
+    v-perms="SMS_PERMS.dashboard.summary"
+    class="main sms-dashboard"
+    v-loading="loading"
+  >
+    <header class="owl-page-heading">
+      <div class="owl-page-intro">
+        <h2>短信看板</h2>
+      </div>
+      <OwlButton
+        intent="refresh"
+        v-perms="SMS_PERMS.dashboard.summary"
+        :loading="loading"
+        @click="loadDashboard"
+      >
+        刷新数据
+      </OwlButton>
+    </header>
     <el-alert
       v-if="loadError"
       type="error"
@@ -35,20 +54,19 @@ const {
       class="mb-4"
       :title="warnings.join('；')"
     />
-    <el-row :gutter="16" class="mb-4">
-      <el-col v-for="card in statCards" :key="card.key" :xs="24" :sm="12" :md="8" :xl="4">
-        <div class="kpi-card" :style="{ '--accent': card.accent }">
-          <div class="kpi-card__icon">
-            <el-icon :size="22"><component :is="card.icon" /></el-icon>
-          </div>
-          <div class="kpi-card__body">
-            <div class="kpi-card__title">{{ card.title }}</div>
-            <div class="kpi-card__value">{{ card.value }}</div>
-            <div class="kpi-card__hint">{{ card.hint }}</div>
-          </div>
-        </div>
-      </el-col>
-    </el-row>
+    <section class="owl-metrics" aria-label="短信统计">
+      <article
+        v-for="card in statCards"
+        :key="card.key"
+        class="owl-metric"
+        :style="{ '--accent': card.accent }"
+      >
+        <span>{{ card.title }}</span>
+        <IconifyIconOffline :icon="card.icon" aria-hidden="true" />
+        <strong>{{ card.value }}</strong>
+        <small>{{ card.hint }}</small>
+      </article>
+    </section>
 
     <el-row :gutter="16" class="mb-4">
       <el-col :xs="24" :lg="16">
@@ -56,7 +74,7 @@ const {
           <div class="panel__header">
             <div>
               <div class="panel__title">发送趋势</div>
-              <div class="panel__subtitle">近 14 天发送量 / 成功 / 失败</div>
+              <div class="panel__subtitle">近 14 天</div>
             </div>
           </div>
           <div ref="trendChartRef" class="chart chart--lg" />
@@ -67,7 +85,6 @@ const {
           <div class="panel__header">
             <div>
               <div class="panel__title">今日状态分布</div>
-              <div class="panel__subtitle">送达 · 发送 · 失败 · 处理中</div>
             </div>
           </div>
           <div ref="statusChartRef" class="chart chart--lg" />
@@ -81,7 +98,7 @@ const {
           <div class="panel__header">
             <div>
               <div class="panel__title">服务商发送占比</div>
-              <div class="panel__subtitle">近 30 天流量结构</div>
+              <div class="panel__subtitle">近 30 天</div>
             </div>
           </div>
           <div ref="providerPieRef" class="chart" />
@@ -92,7 +109,6 @@ const {
           <div class="panel__header">
             <div>
               <div class="panel__title">服务商成败对比</div>
-              <div class="panel__subtitle">成功与失败堆叠</div>
             </div>
           </div>
           <div ref="providerBarRef" class="chart" />
@@ -117,7 +133,7 @@ const {
           <div class="panel__header">
             <div>
               <div class="panel__title">费用趋势</div>
-              <div class="panel__subtitle">近 14 天短信费用变化</div>
+              <div class="panel__subtitle">近 14 天</div>
             </div>
           </div>
           <div ref="costChartRef" class="chart" />
@@ -129,73 +145,18 @@ const {
 
 <style scoped>
 .sms-dashboard {
-  --dash-ink: #0f172a;
-  --dash-muted: #64748b;
-  --dash-line: #e2e8f0;
-  --dash-surface: #ffffff;
-  --dash-soft: #f8fafc;
+  --dash-ink: var(--el-text-color-primary);
+  --dash-muted: var(--el-text-color-secondary);
   min-height: 100%;
 }
 
-.kpi-card {
-  display: flex;
-  gap: 14px;
-  align-items: flex-start;
-  min-height: 108px;
-  margin-bottom: 16px;
-  padding: 18px 16px;
-  border-radius: 14px;
-  background: var(--dash-surface);
-  border: 1px solid var(--dash-line);
-  border-left: 4px solid var(--accent);
-  box-shadow: 0 8px 20px rgba(15, 23, 42, 0.04);
-  transition: transform 0.2s ease, box-shadow 0.2s ease;
-}
-
-.kpi-card:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 14px 28px rgba(15, 23, 42, 0.08);
-}
-
-.kpi-card__icon {
-  display: grid;
-  place-items: center;
-  width: 42px;
-  height: 42px;
-  border-radius: 12px;
-  color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 12%, white);
-  flex-shrink: 0;
-}
-
-.kpi-card__title {
-  color: var(--dash-muted);
-  font-size: 13px;
-}
-
-.kpi-card__value {
-  margin-top: 4px;
-  color: var(--dash-ink);
-  font-size: 26px;
-  font-weight: 700;
-  line-height: 1.15;
-  letter-spacing: -0.02em;
-}
-
-.kpi-card__hint {
-  margin-top: 6px;
-  color: #94a3b8;
-  font-size: 12px;
-}
-
 .panel {
-  height: 100%;
+  height: calc(100% - 16px);
   margin-bottom: 16px;
   padding: 18px 18px 8px;
-  border-radius: 16px;
-  background: var(--dash-surface);
-  border: 1px solid var(--dash-line);
-  box-shadow: 0 10px 24px rgba(15, 23, 42, 0.04);
+  border-radius: var(--owl-radius-card);
+  background: var(--owl-surface);
+  box-shadow: var(--owl-edge);
 }
 
 .panel__header {
@@ -232,9 +193,7 @@ const {
 }
 
 @media (max-width: 768px) {
-  .kpi-card__value {
-    font-size: 22px;
-  }
+
 
   .chart,
   .chart--lg {

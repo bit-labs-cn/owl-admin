@@ -1,5 +1,5 @@
 import { ref } from "vue";
-import { ElMessage } from "element-plus";
+import { notify } from "@bit-labs.cn/owl-ui/ui";
 import { smsProviderAPI, type SmsProviderRow } from "../api/sms/provider";
 import { pickPageList } from "../utils/page";
 
@@ -15,7 +15,7 @@ export function useSmsProviderOptions() {
       providerOptions.value = pickPageList<SmsProviderRow>(res).list;
     } catch {
       providerOptions.value = [];
-      ElMessage.error("加载服务商列表失败");
+      notify.error("加载服务商列表失败");
     } finally {
       loading.value = false;
     }

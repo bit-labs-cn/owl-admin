@@ -14,12 +14,16 @@ const ruleFormRef = ref<FormInstance>();
 const newFormInline = ref<ChannelFormData>({ ...props.formInline });
 const selectedProviderIds = ref<string[]>([]);
 
-const enabledOptions = computed(() => props.providerOptions.filter(p => p.isEnabled));
+const enabledOptions = computed(() =>
+  props.providerOptions.filter(p => p.isEnabled)
+);
 const hasProviders = computed(() => props.providerOptions.length > 0);
 
 const rules = {
   name: [{ required: true, message: "请输入通道名称", trigger: "blur" }],
-  providerIds: [{ required: true, message: "请选择至少一个服务商", trigger: "change" }]
+  providerIds: [
+    { required: true, message: "请选择至少一个服务商", trigger: "change" }
+  ]
 };
 
 const strategyHint = computed(() => {
@@ -67,17 +71,33 @@ defineExpose({ getRef, getFormData });
 </script>
 
 <template>
-  <el-form ref="ruleFormRef" :model="newFormInline" :rules="rules" label-width="132px">
+  <el-form
+    class="owl-field-grid"
+    ref="ruleFormRef"
+    :model="newFormInline"
+    :rules="rules"
+    label-position="top"
+  >
     <el-form-item label="通道名称" prop="name">
-      <el-input v-model="newFormInline.name" placeholder="如：主通道-国内短信" />
+      <el-input
+        v-model="newFormInline.name"
+        placeholder="如：主通道-国内短信"
+      />
     </el-form-item>
     <el-form-item label="路由策略" prop="strategy">
       <el-select v-model="newFormInline.strategy" class="w-full">
-        <el-option v-for="(label, key) in CHANNEL_STRATEGY_MAP" :key="key" :label="label" :value="key" />
+        <el-option
+          v-for="(label, key) in CHANNEL_STRATEGY_MAP"
+          :key="key"
+          :label="label"
+          :value="key"
+        />
       </el-select>
-      <div v-if="strategyHint" class="text-xs text-gray-400 mt-1">{{ strategyHint }}</div>
+      <div v-if="strategyHint" class="text-xs text-gray-400 mt-1">
+        {{ strategyHint }}
+      </div>
     </el-form-item>
-    <el-form-item label="关联服务商" prop="providerIds">
+    <el-form-item class="full-field" label="关联服务商" prop="providerIds">
       <el-select
         v-model="selectedProviderIds"
         class="w-full"
@@ -96,21 +116,27 @@ defineExpose({ getRef, getFormData });
           :value="String(p.id)"
         />
       </el-select>
-      <div v-if="!providersLoading && !hasProviders" class="text-xs text-orange-500 mt-1">
-        暂无服务商，请先在「短信服务商」中添加并启用
+      <div
+        v-if="!providersLoading && !hasProviders"
+        class="text-xs text-orange-500 mt-1"
+      >
+        暂无启用的服务商
       </div>
-      <div v-else class="text-xs text-gray-400 mt-1">发送短信时，通道决定使用哪些服务商及失败重试策略</div>
     </el-form-item>
     <el-form-item label="最大重试次数" prop="retryCount">
       <el-input-number v-model="newFormInline.retryCount" :min="0" :max="10" />
     </el-form-item>
     <el-form-item label="重试间隔(秒)" prop="retryInterval">
-      <el-input-number v-model="newFormInline.retryInterval" :min="1" :max="60" />
+      <el-input-number
+        v-model="newFormInline.retryInterval"
+        :min="1"
+        :max="60"
+      />
     </el-form-item>
-    <el-form-item label="是否启用">
+    <el-form-item class="full-field" label="是否启用">
       <el-switch v-model="newFormInline.isEnabled" />
     </el-form-item>
-    <el-form-item label="备注">
+    <el-form-item class="full-field" label="备注">
       <el-input v-model="newFormInline.remark" type="textarea" :rows="2" />
     </el-form-item>
   </el-form>

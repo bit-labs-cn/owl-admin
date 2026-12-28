@@ -11,7 +11,7 @@ withDefaults(
 </script>
 
 <template>
-  <el-dialog
+  <OwlDialog
     v-model="visible"
     :title="title"
     :width="width"
@@ -24,15 +24,5 @@ withDefaults(
     <template v-if="$slots.footer" #footer>
       <slot name="footer" />
     </template>
-  </el-dialog>
+  </OwlDialog>
 </template>
-
-<style scoped>
-.sms-admin-dialog :deep(.el-dialog__body) {
-  width: 100%;
-}
-
-.sms-admin-dialog :deep(.el-form-item__label) {
-  white-space: nowrap;
-}
-</style>

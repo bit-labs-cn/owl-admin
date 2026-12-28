@@ -27,7 +27,9 @@ const newFormInline = ref<TemplateFormData>({
   providerTplByCode: { ...props.formInline.providerTplByCode }
 });
 
-const enabledProviders = computed(() => props.providerOptions.filter(p => p.isEnabled));
+const enabledProviders = computed(() =>
+  props.providerOptions.filter(p => p.isEnabled)
+);
 const hasProviders = computed(() => enabledProviders.value.length > 0);
 
 const rules = {
@@ -75,21 +77,33 @@ defineExpose({ getRef, getFormData });
 </script>
 
 <template>
-  <el-form ref="ruleFormRef" :model="newFormInline" :rules="rules" label-width="132px">
+  <el-form
+    class="owl-field-grid"
+    ref="ruleFormRef"
+    :model="newFormInline"
+    :rules="rules"
+    label-position="top"
+  >
     <el-form-item label="模板名称" prop="name">
       <el-input v-model="newFormInline.name" placeholder="如：登录验证码" />
     </el-form-item>
     <el-form-item label="模板编码" prop="code">
-      <el-input v-model="newFormInline.code" placeholder="如：LOGIN_VERIFY" :disabled="isEdit" />
+      <el-input
+        v-model="newFormInline.code"
+        placeholder="如：LOGIN_VERIFY"
+        :disabled="isEdit"
+      />
     </el-form-item>
-    <el-form-item label="模板内容" prop="content">
+    <el-form-item class="full-field" label="模板内容" prop="content">
       <el-input
         v-model="newFormInline.content"
         type="textarea"
         :rows="3"
         placeholder="如：您的验证码是${code}，有效期${expire}分钟"
       />
-      <div class="text-xs text-gray-400 mt-1">变量格式：${'{变量名}'}，发送时按变量名填写</div>
+      <div class="text-xs text-gray-400 mt-1">
+        变量格式：${'{变量名}'}，发送时按变量名填写
+      </div>
     </el-form-item>
 
     <el-divider content-position="left">服务商侧模板 ID</el-divider>
@@ -110,7 +124,7 @@ defineExpose({ getRef, getFormData });
           </el-input>
         </el-form-item>
         <div class="text-xs text-gray-400 mb-3">
-          各短信平台模板需单独申请；此处填写对应平台控制台中的模板编号（如阿里云 SMS_xxx）
+          填写各平台审核通过的模板编号，如 SMS_xxx。
         </div>
       </template>
       <el-alert
@@ -119,18 +133,17 @@ defineExpose({ getRef, getFormData });
         :closable="false"
         show-icon
         title="暂无已启用的服务商"
-        description="请先在「短信服务商」中配置并启用，再填写各平台模板 ID"
       />
     </div>
 
-    <el-form-item label="短信通道" prop="channelId">
+    <el-form-item class="full-field" label="短信通道" prop="channelId">
       <el-select
         v-model="newFormInline.channelId"
         class="w-full"
         clearable
         filterable
         :loading="optionsLoading"
-        placeholder="默认（不指定则使用系统默认通道）"
+        placeholder="系统默认通道"
       >
         <el-option
           v-for="c in channelOptions"
@@ -139,19 +152,31 @@ defineExpose({ getRef, getFormData });
           :value="String(c.id)"
         />
       </el-select>
-      <div class="text-xs text-gray-400 mt-1">可选：绑定后该模板固定走指定通道发送</div>
+      <div class="text-xs text-gray-400 mt-1">
+        绑定后仅使用此通道。
+      </div>
     </el-form-item>
     <el-form-item label="分类" prop="category">
       <el-select v-model="newFormInline.category" class="w-full">
-        <el-option v-for="(label, key) in TEMPLATE_CATEGORY_MAP" :key="key" :label="label" :value="key" />
+        <el-option
+          v-for="(label, key) in TEMPLATE_CATEGORY_MAP"
+          :key="key"
+          :label="label"
+          :value="key"
+        />
       </el-select>
     </el-form-item>
     <el-form-item label="状态" prop="status">
       <el-select v-model="newFormInline.status" class="w-full">
-        <el-option v-for="(label, key) in TEMPLATE_STATUS_MAP" :key="key" :label="label" :value="key" />
+        <el-option
+          v-for="(label, key) in TEMPLATE_STATUS_MAP"
+          :key="key"
+          :label="label"
+          :value="key"
+        />
       </el-select>
     </el-form-item>
-    <el-form-item label="备注">
+    <el-form-item class="full-field" label="备注">
       <el-input v-model="newFormInline.remark" type="textarea" :rows="2" />
     </el-form-item>
   </el-form>

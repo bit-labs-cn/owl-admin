@@ -1,22 +1,30 @@
 <script setup lang="ts">
-import {ref, computed } from "vue";
+import { hasPerms } from "@bit-labs.cn/owl-ui/core";
+import { SMS_PERMS } from "../../permissions";
+import { ref, computed, onMounted } from "vue";
 import type { FormInstance } from "element-plus";
-import { ElMessage } from "element-plus";
-import { PureTableBar } from "@bit-labs.cn/owl-ui/components/RePureTableBar";
-import { useRenderIcon } from "@bit-labs.cn/owl-ui/components/ReIcon/src/hooks";
+import { notify, useRenderIcon } from "@bit-labs.cn/owl-ui/ui";
 import { smsChannelAPI, type SmsChannelRow } from "../../api/sms/channel";
 import { createChannelColumns } from "./columns";
 import { useChannelList } from "./useChannelList";
 import ChannelForm from "./ChannelForm.vue";
 import SmsAdminDialog from "../../components/SmsAdminDialog.vue";
-import { CHANNEL_STRATEGY_MAP, defaultChannelForm, type ChannelFormData } from "./types";
+import {
+  CHANNEL_STRATEGY_MAP,
+  defaultChannelForm,
+  type ChannelFormData
+} from "./types";
 import { useSmsProviderOptions } from "../../composables/useSmsProviderOptions";
 
 defineOptions({ name: "SmsChannel" });
 
 const formRef = ref<FormInstance>();
 const channelFormRef = ref<InstanceType<typeof ChannelForm>>();
-const { providerOptions, loading: providersLoading, loadProviderOptions } = useSmsProviderOptions();
+const {
+  providerOptions,
+  loading: providersLoading,
+  loadProviderOptions
+} = useSmsProviderOptions();
 const columns = computed(() => createChannelColumns(pagination));
 const {
   form,
@@ -35,12 +43,31 @@ const submitting = ref(false);
 const isEdit = ref(false);
 const dialogFormModel = ref<ChannelFormData>(defaultChannelForm());
 
+const providerNames = computed(
+  () => new Map(providerOptions.value.map(item => [String(item.id), item.name]))
+);
+
+function providerSummary(value: string) {
+  const ids = (value || "")
+    .split(",")
+    .map(id => id.trim())
+    .filter(Boolean);
+  if (!ids.length) return "未关联";
+  const names = ids.map(id => providerNames.value.get(id)).filter(Boolean);
+  return names.length === ids.length
+    ? names.join("、")
+    : ids.length + " 家服务商";
+}
+
 function resetSearchForm() {
   resetForm(formRef.value);
 }
 
+onMounted(() => {
+  if (hasPerms(SMS_PERMS.provider.list)) void loadProviderOptions();
+});
+
 function openDialog(row?: SmsChannelRow) {
-  void loadProviderOptions();
   if (row) {
     isEdit.value = true;
     dialogTitle.value = "编辑通道";
@@ -75,10 +102,10 @@ async function handleSubmit() {
   try {
     if (isEdit.value && data.id) {
       await smsChannelAPI.update(data.id, data);
-      ElMessage.success("更新成功");
+      notify.success("更新成功");
     } else {
       await smsChannelAPI.create(data);
-      ElMessage.success("创建成功");
+      notify.success("创建成功");
     }
     dialogVisible.value = false;
     await onSearch();
@@ -89,32 +116,58 @@ async function handleSubmit() {
 
 async function handleDelete(row: SmsChannelRow) {
   await smsChannelAPI.remove(row.id);
-  ElMessage.success("删除成功");
+  notify.success("删除成功");
   await onSearch();
 }
 </script>
 
 <template>
-  <div class="main">
-    <el-form ref="formRef" :inline="true" :model="form" class="search-form bg-bg_color w-[99/100] pl-8 pt-[12px] overflow-auto">
-      <el-form-item label="通道名称" prop="name">
-        <el-input v-model="form.name" placeholder="通道名称" clearable class="!w-[160px]" />
-      </el-form-item>
-      <el-form-item>
-        <el-button type="primary" :icon="useRenderIcon('ri:search-line')" :loading="loading" @click="onSearch">搜索</el-button>
-        <el-button :icon="useRenderIcon('ep:refresh')" @click="resetSearchForm">重置</el-button>
-      </el-form-item>
-    </el-form>
-
-    <PureTableBar title="通道管理" :columns="columns" @refresh="onSearch">
+  <div class="owl-list-page">
+    <OwlTableBar
+      v-perms="SMS_PERMS.channel.list"
+      title="通道管理"
+      :loading="loading" :total="pagination.total" :columns="columns"
+      @refresh="onSearch"
+    >
+      <template #filters>
+        <OwlSearchBar
+          @submit.prevent="onSearch"
+          ref="formRef"
+          :inline="true"
+          :model="form"
+          class="search-form"
+        >
+          <el-form-item prop="name">
+            <el-input
+              aria-label="通道名称"
+              placeholder="搜索通道名称"
+              :prefix-icon="useRenderIcon('ri:search-line')"
+              v-model="form.name"
+              clearable
+              class="!w-[180px]"
+            />
+          </el-form-item>
+          <el-form-item>
+            <OwlButton intent="search" type="primary" plain :loading="loading" native-type="submit"
+              >搜索</OwlButton
+            >
+            <OwlButton intent="reset" plain @click="resetSearchForm">重置</OwlButton>
+          </el-form-item>
+        </OwlSearchBar>
+      </template>
       <template #buttons>
-        <el-button type="primary" :icon="useRenderIcon('ri:add-circle-line')" @click="openDialog()">添加通道</el-button>
+        <OwlButton
+          intent="add"
+          type="primary"
+          v-perms="SMS_PERMS.channel.create"
+          @click="openDialog()"
+          >添加通道</OwlButton
+        >
       </template>
       <template v-slot="{ size, dynamicColumns }">
-        <pure-table
-          border
-          adaptive
-          align-whole="center"
+        <OwlTable
+          height="100%"
+          align-whole="left"
           show-overflow-tooltip
           :loading="loading"
           :size="size"
@@ -122,27 +175,45 @@ async function handleDelete(row: SmsChannelRow) {
           :columns="dynamicColumns"
           :pagination="pagination"
           :pagination-small="size === 'small'"
-          :header-cell-style="{ background: 'var(--el-fill-color-light)' }"
           @page-size-change="handleSizeChange"
           @page-current-change="handleCurrentChange"
         >
+          <template #providers="{ row }">
+            {{ providerSummary(row.providerIds) }}
+          </template>
           <template #strategy="{ row }">
-            <el-tag>{{ CHANNEL_STRATEGY_MAP[row.strategy] ?? row.strategy }}</el-tag>
+            <el-tag>{{
+              CHANNEL_STRATEGY_MAP[row.strategy] ?? row.strategy
+            }}</el-tag>
           </template>
           <template #isEnabled="{ row }">
-            <el-tag :type="row.isEnabled ? 'success' : 'info'">{{ row.isEnabled ? "启用" : "禁用" }}</el-tag>
+            <el-tag :type="row.isEnabled ? 'success' : 'info'">{{
+              row.isEnabled ? "启用" : "禁用"
+            }}</el-tag>
           </template>
           <template #operation="{ row }">
-            <el-button link type="primary" :size="size" :icon="useRenderIcon('ep:edit')" @click="openDialog(row)">编辑</el-button>
-            <el-popconfirm title="确定删除该通道？" @confirm="handleDelete(row)">
+            <OwlAction
+              action="edit"
+              label="编辑"
+              v-perms="SMS_PERMS.channel.update"
+              @click="openDialog(row)"
+            />
+            <el-popconfirm
+              title="确定删除该通道？"
+              @confirm="handleDelete(row)"
+            >
               <template #reference>
-                <el-button link type="danger" :size="size" :icon="useRenderIcon('ep:delete')">删除</el-button>
+                <OwlAction
+                  v-perms="SMS_PERMS.channel.delete"
+                  action="delete"
+                  label="删除"
+                />
               </template>
             </el-popconfirm>
           </template>
-        </pure-table>
+        </OwlTable>
       </template>
-    </PureTableBar>
+    </OwlTableBar>
 
     <SmsAdminDialog v-model="dialogVisible" :title="dialogTitle" width="640px">
       <ChannelForm
@@ -153,8 +224,15 @@ async function handleDelete(row: SmsChannelRow) {
         :providers-loading="providersLoading"
       />
       <template #footer>
-        <el-button @click="dialogVisible = false">取消</el-button>
-        <el-button type="primary" :loading="submitting" @click="handleSubmit">确定</el-button>
+        <OwlButton intent="cancel" @click="dialogVisible = false">取消</OwlButton>
+        <OwlButton
+          intent="confirm"
+          type="primary"
+          :loading="submitting"
+          v-perms="isEdit ? SMS_PERMS.channel.update : SMS_PERMS.channel.create"
+          @click="handleSubmit"
+          >确定</OwlButton
+        >
       </template>
     </SmsAdminDialog>
   </div>

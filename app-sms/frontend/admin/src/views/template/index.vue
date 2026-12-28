@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import {ref, computed } from "vue";
+import { hasPerms } from "@bit-labs.cn/owl-ui/core";
+import { SMS_PERMS } from "../../permissions";
+import { ref, computed } from "vue";
 import type { FormInstance } from "element-plus";
-import { ElMessage } from "element-plus";
-import { PureTableBar } from "@bit-labs.cn/owl-ui/components/RePureTableBar";
-import { useRenderIcon } from "@bit-labs.cn/owl-ui/components/ReIcon/src/hooks";
+import { notify, useRenderIcon } from "@bit-labs.cn/owl-ui/ui";
 import { useSmsChannelOptions } from "../../composables/useSmsChannelOptions";
 import { useSmsProviderOptions } from "../../composables/useSmsProviderOptions";
 import { smsTemplateAPI, type SmsTemplateRow } from "../../api/sms/template";
@@ -24,8 +24,16 @@ defineOptions({ name: "SmsTemplate" });
 
 const formRef = ref<FormInstance>();
 const templateFormRef = ref<InstanceType<typeof TemplateForm>>();
-const { providerOptions, loading: providersLoading, loadProviderOptions } = useSmsProviderOptions();
-const { channelOptions, loading: channelsLoading, loadChannelOptions } = useSmsChannelOptions();
+const {
+  providerOptions,
+  loading: providersLoading,
+  loadProviderOptions
+} = useSmsProviderOptions();
+const {
+  channelOptions,
+  loading: channelsLoading,
+  loadChannelOptions
+} = useSmsChannelOptions();
 const optionsLoading = ref(false);
 
 const columns = computed(() => createTemplateColumns(pagination));
@@ -49,7 +57,10 @@ const dialogFormModel = ref<TemplateFormData>(defaultTemplateForm());
 async function loadFormOptions() {
   optionsLoading.value = true;
   try {
-    await Promise.all([loadProviderOptions(), loadChannelOptions()]);
+    await Promise.all([
+      hasPerms(SMS_PERMS.provider.list) && loadProviderOptions(),
+      hasPerms(SMS_PERMS.channel.list) && loadChannelOptions()
+    ]);
   } finally {
     optionsLoading.value = false;
   }
@@ -96,10 +107,10 @@ async function handleSubmit() {
   try {
     if (isEdit.value && data.id) {
       await smsTemplateAPI.update(data.id, data);
-      ElMessage.success("更新成功");
+      notify.success("更新成功");
     } else {
       await smsTemplateAPI.create(data);
-      ElMessage.success("创建成功");
+      notify.success("创建成功");
     }
     dialogVisible.value = false;
     await onSearch();
@@ -110,40 +121,84 @@ async function handleSubmit() {
 
 async function handleDelete(row: SmsTemplateRow) {
   await smsTemplateAPI.remove(row.id);
-  ElMessage.success("删除成功");
+  notify.success("删除成功");
   await onSearch();
 }
 </script>
 
 <template>
-  <div class="main">
-    <el-form ref="formRef" :inline="true" :model="form" class="search-form bg-bg_color w-[99/100] pl-8 pt-[12px] overflow-auto">
-      <el-form-item label="名称" prop="name">
-        <el-input v-model="form.name" placeholder="模板名称" clearable class="!w-[140px]" />
-      </el-form-item>
-      <el-form-item label="编码" prop="code">
-        <el-input v-model="form.code" placeholder="模板编码" clearable class="!w-[140px]" />
-      </el-form-item>
-      <el-form-item label="状态" prop="status">
-        <el-select v-model="form.status" clearable placeholder="全部" class="!w-[120px]">
-          <el-option v-for="(label, key) in TEMPLATE_STATUS_MAP" :key="key" :label="label" :value="key" />
-        </el-select>
-      </el-form-item>
-      <el-form-item>
-        <el-button type="primary" :icon="useRenderIcon('ri:search-line')" :loading="loading" @click="onSearch">搜索</el-button>
-        <el-button :icon="useRenderIcon('ep:refresh')" @click="resetSearchForm">重置</el-button>
-      </el-form-item>
-    </el-form>
-
-    <PureTableBar title="模板管理" :columns="columns" @refresh="onSearch">
+  <div class="owl-list-page">
+    <OwlTableBar
+      v-perms="SMS_PERMS.template.list"
+      title="模板管理"
+      :loading="loading" :total="pagination.total" :columns="columns"
+      @refresh="onSearch"
+    >
+      <template #filters>
+        <OwlSearchBar
+          @submit.prevent="onSearch"
+          ref="formRef"
+          :inline="true"
+          :model="form"
+          class="search-form"
+        >
+          <el-form-item prop="name">
+            <el-input
+              aria-label="名称"
+              placeholder="搜索模板名称"
+              :prefix-icon="useRenderIcon('ri:search-line')"
+              v-model="form.name"
+              clearable
+              class="!w-[180px]"
+            />
+          </el-form-item>
+          <el-form-item prop="code">
+            <el-input
+              aria-label="编码"
+              placeholder="搜索模板编码"
+              :prefix-icon="useRenderIcon('ri:search-line')"
+              v-model="form.code"
+              clearable
+              class="!w-[180px]"
+            />
+          </el-form-item>
+          <el-form-item prop="status">
+            <el-select
+              aria-label="状态"
+              placeholder="全部状态"
+              v-model="form.status"
+              clearable
+              class="!w-[138px]"
+            >
+              <el-option
+                v-for="(label, key) in TEMPLATE_STATUS_MAP"
+                :key="key"
+                :label="label"
+                :value="key"
+              />
+            </el-select>
+          </el-form-item>
+          <el-form-item>
+            <OwlButton intent="search" type="primary" plain :loading="loading" native-type="submit"
+              >搜索</OwlButton
+            >
+            <OwlButton intent="reset" plain @click="resetSearchForm">重置</OwlButton>
+          </el-form-item>
+        </OwlSearchBar>
+      </template>
       <template #buttons>
-        <el-button type="primary" :icon="useRenderIcon('ri:add-circle-line')" @click="openDialog()">添加模板</el-button>
+        <OwlButton
+          intent="add"
+          type="primary"
+          v-perms="SMS_PERMS.template.create"
+          @click="openDialog()"
+          >添加模板</OwlButton
+        >
       </template>
       <template v-slot="{ size, dynamicColumns }">
-        <pure-table
-          border
-          adaptive
-          align-whole="center"
+        <OwlTable
+          height="100%"
+          align-whole="left"
           show-overflow-tooltip
           :loading="loading"
           :size="size"
@@ -151,27 +206,42 @@ async function handleDelete(row: SmsTemplateRow) {
           :columns="dynamicColumns"
           :pagination="pagination"
           :pagination-small="size === 'small'"
-          :header-cell-style="{ background: 'var(--el-fill-color-light)' }"
           @page-size-change="handleSizeChange"
           @page-current-change="handleCurrentChange"
         >
           <template #status="{ row }">
-            <el-tag :type="templateStatusTag(row.status)">{{ TEMPLATE_STATUS_MAP[row.status] ?? row.status }}</el-tag>
+            <el-tag :type="templateStatusTag(row.status)">{{
+              TEMPLATE_STATUS_MAP[row.status] ?? row.status
+            }}</el-tag>
           </template>
           <template #category="{ row }">
-            <el-tag>{{ TEMPLATE_CATEGORY_MAP[row.category] ?? row.category }}</el-tag>
+            <el-tag>{{
+              TEMPLATE_CATEGORY_MAP[row.category] ?? row.category
+            }}</el-tag>
           </template>
           <template #operation="{ row }">
-            <el-button link type="primary" :size="size" :icon="useRenderIcon('ep:edit')" @click="openDialog(row)">编辑</el-button>
-            <el-popconfirm title="确定删除该模板？" @confirm="handleDelete(row)">
+            <OwlAction
+              action="edit"
+              label="编辑"
+              v-perms="SMS_PERMS.template.update"
+              @click="openDialog(row)"
+            />
+            <el-popconfirm
+              title="确定删除该模板？"
+              @confirm="handleDelete(row)"
+            >
               <template #reference>
-                <el-button link type="danger" :size="size" :icon="useRenderIcon('ep:delete')">删除</el-button>
+                <OwlAction
+                  v-perms="SMS_PERMS.template.delete"
+                  action="delete"
+                  label="删除"
+                />
               </template>
             </el-popconfirm>
           </template>
-        </pure-table>
+        </OwlTable>
       </template>
-    </PureTableBar>
+    </OwlTableBar>
 
     <SmsAdminDialog v-model="dialogVisible" :title="dialogTitle" width="680px">
       <TemplateForm
@@ -184,8 +254,17 @@ async function handleDelete(row: SmsTemplateRow) {
         :options-loading="optionsLoading || providersLoading || channelsLoading"
       />
       <template #footer>
-        <el-button @click="dialogVisible = false">取消</el-button>
-        <el-button type="primary" :loading="submitting" @click="handleSubmit">确定</el-button>
+        <OwlButton intent="cancel" @click="dialogVisible = false">取消</OwlButton>
+        <OwlButton
+          intent="confirm"
+          type="primary"
+          :loading="submitting"
+          v-perms="
+            isEdit ? SMS_PERMS.template.update : SMS_PERMS.template.create
+          "
+          @click="handleSubmit"
+          >确定</OwlButton
+        >
       </template>
     </SmsAdminDialog>
   </div>
