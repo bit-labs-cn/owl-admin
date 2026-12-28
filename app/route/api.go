@@ -29,69 +29,41 @@ var (
 // IdentityMenuName 是「统一身份」目录的根菜单 Name。
 const IdentityMenuName = "UnifiedIdentity"
 
-// WithoutIdentityMenus 去掉「统一身份」目录。非统一身份认证中心的业务系统注册菜单时使用。
+// WithoutIdentityMenus 递归去掉「统一身份」目录。非统一身份认证中心的业务系统注册菜单时使用。
 func WithoutIdentityMenus(menus []*router.Menu) []*router.Menu {
+	filtered, _ := stripIdentityMenus(menus)
+	return filtered
+}
+
+func stripIdentityMenus(menus []*router.Menu) ([]*router.Menu, bool) {
 	filtered := make([]*router.Menu, 0, len(menus))
+	removed := false
 	for _, menu := range menus {
-		if menu == nil || menu.Name == IdentityMenuName {
+		if menu == nil {
 			continue
 		}
-		filtered = append(filtered, menu)
+		if menu.Name == IdentityMenuName {
+			removed = true
+			continue
+		}
+		cloned := menu.Clone()
+		if len(cloned.Children) > 0 {
+			next, childRemoved := stripIdentityMenus(cloned.Children)
+			cloned.Children = next
+			if childRemoved {
+				removed = true
+				if cloned.MenuType == router.MenuTypeDir && len(cloned.Children) == 0 {
+					continue
+				}
+			}
+		}
+		filtered = append(filtered, cloned)
 	}
-	return filtered
+	return filtered, removed
 }
 
 func InitMenu() []*router.Menu {
 	return []*router.Menu{
-		{
-			Path: "/system/identity",
-			Name: IdentityMenuName,
-			Meta: router.Meta{
-				Title:      "统一身份",
-				Icon:       "ri:shield-user-line",
-				ShowParent: true,
-				ShowLink:   true,
-			},
-			MenuType: router.MenuTypeDir,
-			Children: []*router.Menu{
-				oauthClientMenu,
-				oauthGrantMenu,
-				ssoSessionMenu,
-			},
-		},
-		{
-			Path: "/system/rbac",
-			Name: "SystemRbac",
-			Meta: router.Meta{
-				Title:      "用户权限",
-				Icon:       "ep:user",
-				ShowParent: true,
-				ShowLink:   true,
-			},
-			MenuType: router.MenuTypeDir,
-			Children: []*router.Menu{
-				userMenu,
-				roleMenu,
-				userGroupMenu,
-				deptMenu,
-				positionMenu,
-			},
-		},
-		{
-			Path: "/tenant",
-			Name: "Tenant",
-			Meta: router.Meta{
-				Title:      "租户管理",
-				Icon:       "ep:office-building",
-				ShowParent: true,
-				ShowLink:   true,
-			},
-			MenuType: router.MenuTypeDir,
-			Children: []*router.Menu{
-				tenantMenu,
-				tenantManagerMenu,
-			},
-		},
 		{
 			Path: "/system",
 			Name: "System",
@@ -103,68 +75,130 @@ func InitMenu() []*router.Menu {
 			},
 			MenuType: router.MenuTypeDir,
 			Children: []*router.Menu{
-				menuMenu,
-				apiMenu,
-				dictMenu,
-				appVersionMenu,
-				legalMenu,
-				settingMenu,
-				schedulerMenu,
-			},
-		},
-		{
-			Path: "/system/logs",
-			Name: "SystemLogs",
-			Meta: router.Meta{
-				Title:      "日志管理",
-				Icon:       "ep:monitor",
-				ShowParent: true,
-				ShowLink:   true,
-			},
-			MenuType: router.MenuTypeDir,
-			Children: []*router.Menu{
-				loginLogMenu,
-				operationLogMenu,
-			},
-		},
-		{
-			Path: "/system/event",
-			Name: "EventBus",
-			Meta: router.Meta{
-				Title:      "事件总线",
-				Icon:       "ep:connection",
-				ShowParent: true,
-				ShowLink:   true,
-			},
-			MenuType: router.MenuTypeDir,
-			Children: []*router.Menu{
-				eventWorkbenchMenu,
-				eventLogMenu,
-			},
-		},
-		{
-			Path: "/system/tools",
-			Name: "SystemToolbox",
-			Meta: router.Meta{
-				Title:      "系统工具",
-				Icon:       "ri:tools-line",
-				ShowParent: true,
-				ShowLink:   true,
-			},
-			MenuType: router.MenuTypeDir,
-			Children: []*router.Menu{
-				passwordToolMenu,
-				serverMonitorMenu,
 				{
-					Path: "/system/tools/codec/index",
-					Name: "SystemCodecTool",
+					Path: "/system/identity",
+					Name: IdentityMenuName,
 					Meta: router.Meta{
-						Title:      "编码转换",
-						Icon:       "ep:edit",
+						Title:      "统一身份",
+						Icon:       "ri:shield-user-line",
 						ShowParent: true,
 						ShowLink:   true,
 					},
-					MenuType: router.MenuTypeMenu,
+					MenuType: router.MenuTypeDir,
+					Children: []*router.Menu{
+						oauthClientMenu,
+						oauthGrantMenu,
+						ssoSessionMenu,
+					},
+				},
+				{
+					Path: "/system/rbac",
+					Name: "SystemRbac",
+					Meta: router.Meta{
+						Title:      "用户权限",
+						Icon:       "ep:user",
+						ShowParent: true,
+						ShowLink:   true,
+					},
+					MenuType: router.MenuTypeDir,
+					Children: []*router.Menu{
+						userMenu,
+						roleMenu,
+						userGroupMenu,
+						deptMenu,
+						positionMenu,
+					},
+				},
+				{
+					Path: "/tenant",
+					Name: "Tenant",
+					Meta: router.Meta{
+						Title:      "租户管理",
+						Icon:       "ep:office-building",
+						ShowParent: true,
+						ShowLink:   true,
+					},
+					MenuType: router.MenuTypeDir,
+					Children: []*router.Menu{
+						tenantMenu,
+						tenantManagerMenu,
+					},
+				},
+				{
+					Path: "/system/base",
+					Name: "SystemBase",
+					Meta: router.Meta{
+						Title:      "基础配置",
+						Icon:       "ep:operation",
+						ShowParent: true,
+						ShowLink:   true,
+					},
+					MenuType: router.MenuTypeDir,
+					Children: []*router.Menu{
+						menuMenu,
+						apiMenu,
+						dictMenu,
+						appVersionMenu,
+						legalMenu,
+						settingMenu,
+						schedulerMenu,
+					},
+				},
+				{
+					Path: "/system/logs",
+					Name: "SystemLogs",
+					Meta: router.Meta{
+						Title:      "日志管理",
+						Icon:       "ep:monitor",
+						ShowParent: true,
+						ShowLink:   true,
+					},
+					MenuType: router.MenuTypeDir,
+					Children: []*router.Menu{
+						loginLogMenu,
+						operationLogMenu,
+					},
+				},
+				{
+					Path: "/system/event",
+					Name: "EventBus",
+					Meta: router.Meta{
+						Title:      "事件总线",
+						Icon:       "ep:connection",
+						ShowParent: true,
+						ShowLink:   true,
+					},
+					MenuType: router.MenuTypeDir,
+					Children: []*router.Menu{
+						eventWorkbenchMenu,
+						eventLogMenu,
+					},
+				},
+				{
+					Path: "/system/tools",
+					Name: "SystemToolbox",
+					Meta: router.Meta{
+						Title:      "系统工具",
+						Icon:       "ri:tools-line",
+						ShowParent: true,
+						ShowLink:   true,
+					},
+					MenuType: router.MenuTypeDir,
+					Children: []*router.Menu{
+						passwordToolMenu,
+						serverMonitorMenu,
+						{
+							Path: "/system/tools/codec/index",
+							Name: "SystemCodecTool",
+							Meta: router.Meta{
+								Title:      "编码转换",
+								Icon:       "ep:edit",
+								ShowParent: true,
+								ShowLink:   true,
+							},
+							MenuType: router.MenuTypeMenu,
+						},
+					},
 				},
 			},
 		},
