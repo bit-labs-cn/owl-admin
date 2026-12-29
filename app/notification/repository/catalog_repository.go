@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"bit-labs.cn/owl-admin/app/notification/model"
+	"bit-labs.cn/owl/provider/db/pagesort"
 	"gorm.io/gorm"
 )
 
@@ -163,7 +164,7 @@ func (r *CatalogRepository) ListTypes(ctx context.Context, q TypeQuery) (int64, 
 		return 0, nil, err
 	}
 	var list []model.NotifyType
-	err := base.Order("id desc").Offset((q.Page - 1) * q.PageSize).Limit(q.PageSize).Find(&list).Error
+	err := base.Order("id desc").Offset((q.Page - 1) * q.PageSize).Limit(q.PageSize).Scopes(pagesort.Target).Find(&list).Error
 	return total, list, err
 }
 
@@ -219,7 +220,7 @@ func (r *CatalogRepository) ListTemplates(ctx context.Context, q TemplateQuery) 
 		return 0, nil, err
 	}
 	var list []model.NotifyTemplate
-	err := base.Order("id desc").Offset((q.Page - 1) * q.PageSize).Limit(q.PageSize).Find(&list).Error
+	err := base.Order("id desc").Offset((q.Page - 1) * q.PageSize).Limit(q.PageSize).Scopes(pagesort.Target).Find(&list).Error
 	return total, list, err
 }
 

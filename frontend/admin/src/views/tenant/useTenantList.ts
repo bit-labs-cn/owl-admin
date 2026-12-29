@@ -73,14 +73,13 @@ export function useTenantList() {
     });
   }
 
-  const { handleSizeChange, handleCurrentChange } = usePaginationHandlers(pagination, onSearch);
+  const { tableSort, handleSizeChange, handleCurrentChange } = usePaginationHandlers(pagination, onSearch);
 
   const runSearch = useLatestRequest(loading);
   async function onSearch() {
     const raw = toRaw(form);
     const params: Record<string, any> = {
-      page: pagination.currentPage,
-      pageSize: pagination.pageSize
+      ...tableSort.params()
     };
     if (raw.code?.trim()) params.code = raw.code.trim();
     if (raw.name?.trim()) params.name = raw.name.trim();
@@ -88,6 +87,7 @@ export function useTenantList() {
       params.status = raw.status;
     }
     await runSearch(() => tenantAPI.getTenants(params), res => {
+      tableSort.accept(res?.sortableFields);
       applyPageResult(pagination, res as any, dataList);
     });
   }
@@ -113,6 +113,7 @@ export function useTenantList() {
     resetForm,
     onBeforeStatusChange,
     handleDelete,
+    tableSort,
     handleSizeChange,
     handleCurrentChange
   };

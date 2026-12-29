@@ -49,8 +49,7 @@ export function useTenantManagerList() {
   const runSearch = useLatestRequest(loading);
   async function onSearch() {
     const params: Record<string, any> = {
-      page: pagination.currentPage,
-      pageSize: pagination.pageSize
+      ...tableSort.params()
     };
     if (!isAllEmpty(form.username)) params.username = form.username;
     if (!isAllEmpty(form.tenantCode)) params.tenantCode = form.tenantCode;
@@ -59,12 +58,13 @@ export function useTenantManagerList() {
     await runSearch(
       () => tenantManagerAPI.getManagers(params),
       res => {
+        tableSort.accept(res?.sortableFields);
         applyPageResult(pagination, res as any, dataList);
       }
     );
   }
 
-  const { handleSizeChange, handleCurrentChange } = usePaginationHandlers(
+  const { tableSort, handleSizeChange, handleCurrentChange } = usePaginationHandlers(
     pagination,
     onSearch
   );
@@ -119,6 +119,7 @@ export function useTenantManagerList() {
     resetForm,
     onBeforeStatusChange,
     handleDelete,
+    tableSort,
     handleSizeChange,
     handleCurrentChange
   };

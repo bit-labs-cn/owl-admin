@@ -61,6 +61,9 @@ func (i *EventHandle) RetrieveOutbox(ctx *gin.Context) {
 		router.BadRequest(ctx, "参数绑定失败")
 		return
 	}
+	if !router.BindSort(ctx, outboxOrder, req.PageReq) {
+		return
+	}
 
 	count, list, err := i.svc.RetrieveOutbox(ctx.Request.Context(), &req)
 	if err != nil {
@@ -172,6 +175,9 @@ func (i *EventHandle) RetrieveInbox(ctx *gin.Context) {
 	var req service.RetrieveInboxReq
 	if err := ctx.ShouldBindQuery(&req); err != nil {
 		router.BadRequest(ctx, "参数绑定失败")
+		return
+	}
+	if !router.BindSort(ctx, inboxOrder, req.PageReq) {
 		return
 	}
 

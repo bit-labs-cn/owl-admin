@@ -104,6 +104,9 @@ func (i *PositionHandle) Retrieve(ctx *gin.Context) {
 		router.BadRequest(ctx, "参数绑定失败")
 		return
 	}
+	if !router.BindSort(ctx, positionsOrder, req.PageReq) {
+		return
+	}
 
 	count, list, err := i.svc.RetrievePositions(ctx.Request.Context(), &req)
 	if err != nil {

@@ -24,6 +24,7 @@ const {
   onSearch,
   resetForm,
   onChange,
+  tableSort,
   handleSizeChange,
   handleCurrentChange
 } = useDocumentList();
@@ -159,7 +160,7 @@ function handleDelete(row: LegalDocumentRow) {
           :loading="loading"
           :size="size"
           :data="dataList"
-          :columns="dynamicColumns"
+          v-bind="tableSort.bind(dynamicColumns)"
           :pagination="{ ...pagination, size }"
           @page-size-change="handleSizeChange"
           @page-current-change="handleCurrentChange"

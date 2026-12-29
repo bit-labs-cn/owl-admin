@@ -82,3 +82,56 @@ test("applyPageResult and usePaginationHandlers update pagination consistently",
   assert.equal(pagination.currentPage, 3);
   assert.equal(searched, 2);
 });
+
+test("remote sort uses the current server fields without modifying toolbar columns", () => {
+  const pagination = reactive({ pageSize: 10, currentPage: 4 });
+  let searches = 0;
+  const { tableSort, handleCurrentChange } = usePaginationHandlers(pagination, () => searches++);
+  const columns = [
+    { prop: "roles", label: "角色" },
+    { prop: "createdAt", label: "创建时间" },
+    { prop: "phone", label: "手机号码", hide: true },
+    { type: "selection" },
+    { label: "操作" }
+  ];
+  tableSort.accept(["phone", "createdAt"]);
+  const table = tableSort.bind(columns);
+  assert.deepEqual(table.columns.map(c => "sortable" in c && c.sortable),
+    [false, "custom", "custom", false, false]);
+  assert.equal("sortable" in columns[1], false);
+  table.onSortChange({ prop: "roles", order: "ascending" });
+  assert.equal(searches, 0);
+
+  table.onSortChange({ prop: "createdAt", order: "descending" });
+  assert.deepEqual(tableSort.params(), {
+    page: 1, pageSize: 10, sortField: "createdAt", sortOrder: "desc"
+  });
+  handleCurrentChange(3);
+  assert.equal(tableSort.params().page, 3);
+  assert.equal(tableSort.params().sortField, "createdAt");
+  table.onSortChange({ prop: "phone", order: "ascending" });
+  assert.deepEqual(tableSort.params(), {
+    page: 1, pageSize: 10, sortField: "phone", sortOrder: "asc"
+  });
+  table.onSortChange({ prop: "phone", order: null });
+  assert.deepEqual(tableSort.params(), { page: 1, pageSize: 10 });
+  assert.equal(searches, 4);
+});
+
+test("late responses and loss of permissions cannot re-enable a column", async () => {
+  const state = reactive({ currentPage: 1, pageSize: 10 });
+  const { tableSort } = usePaginationHandlers(state, () => {});
+  const request = useLatestRequest(ref(false));
+  const delayed = deferred<string[]>();
+  const pending = request(() => delayed.promise, tableSort.accept);
+  await request(async () => ["phone"], tableSort.accept);
+  delayed.resolve(["roles"]);
+  await pending;
+  const columns = [{ prop: "phone" }, { prop: "roles" }];
+  const table = tableSort.bind(columns);
+  assert.deepEqual(table.columns, [{ prop: "phone", sortable: "custom" }, { prop: "roles" }]);
+  table.onSortChange({ prop: "phone", order: "ascending" });
+  tableSort.accept([]);
+  assert.deepEqual(tableSort.bind(columns).columns, columns);
+  assert.deepEqual(tableSort.params(), { page: 1, pageSize: 10 });
+});

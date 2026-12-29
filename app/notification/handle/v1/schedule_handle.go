@@ -21,6 +21,10 @@ func (h *ScheduleHandle) ModuleName() (string, string) { return "notify-schedule
 
 // Retrieve 分页列出定时发送任务。
 func (h *ScheduleHandle) Retrieve(ctx *gin.Context) {
+	if !router.BindQuerySort(ctx, schedulesOrder) {
+		return
+	}
+
 	page := cast.ToInt(ctx.DefaultQuery("page", "1"))
 	pageSize := cast.ToInt(ctx.DefaultQuery("pageSize", "10"))
 	total, list, err := h.svc.AdminSchedules(ctx.Request.Context(), repository.ScheduleQuery{

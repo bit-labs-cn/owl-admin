@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"bit-labs.cn/owl-admin/app/notification/model"
+	"bit-labs.cn/owl/provider/db/pagesort"
 	"gorm.io/gorm"
 )
 
@@ -74,7 +75,7 @@ func (r *CatalogRepository) ListDeliveryBatches(ctx context.Context, q DeliveryQ
 		Group("d.message_id, m.title, m.kind, m.sender_id, t.name, m.created_at").
 		Order("MAX(d.id) desc").
 		Offset((q.Page - 1) * q.PageSize).
-		Limit(q.PageSize).
+		Limit(q.PageSize).Scopes(pagesort.Target).
 		Scan(&list).Error
 	return total, list, err
 }

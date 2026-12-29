@@ -27,6 +27,7 @@ const {
   onSearch,
   loadDetail,
   resetForm,
+  tableSort,
   handleSizeChange,
   handleCurrentChange
 } = useMessageList();
@@ -106,7 +107,7 @@ async function showDetail(row: MessageRow) {
           :loading="loading"
           :size="size"
           :data="dataList"
-          :columns="dynamicColumns"
+          v-bind="tableSort.bind(dynamicColumns)"
           :pagination="{ ...pagination, size }"
           @page-size-change="handleSizeChange"
           @page-current-change="handleCurrentChange"

@@ -9,6 +9,7 @@ import (
 	"bit-labs.cn/owl-admin/app/tenant"
 	"bit-labs.cn/owl/contract"
 	"bit-labs.cn/owl/provider/db"
+	"bit-labs.cn/owl/provider/db/pagesort"
 	"gorm.io/gorm"
 )
 
@@ -95,13 +96,25 @@ func (r *TenantManagerRepository) ListUsers(page, pageSize int, username, tenant
 		return 0, []TenantManagerGrantView{}, nil
 	}
 
-	var userIDs []uint
-	if err := base.
-		Select("tm.user_id").
-		Group("tm.user_id").
+	// 按用户分组分页。排序时才计算整组授权的值，和后续返回的全部授权范围一致。
+	keys := base.Select("tm.user_id").Group("tm.user_id").
 		Order("MAX(tm.updated_at) DESC, tm.user_id DESC").
-		Scopes(db.Paginate(page, pageSize)).
-		Pluck("tm.user_id", &userIDs).Error; err != nil {
+		Scopes(db.Paginate(page, pageSize))
+	var userIDs []uint
+	if pagesort.Requested(keys.Statement.Context) {
+		var rows []struct{ UserID uint }
+		err := keys.Select(`tm.user_id, MAX(u.username) AS username, MAX(u.nickname) AS nickname, MAX(u.phone) AS phone,
+        (SELECT MAX(g.updated_at) FROM admin_tenant_manager g WHERE g.user_id = tm.user_id AND g.deleted_at IS NULL) AS updated_at,
+        (SELECT CASE WHEN COUNT(*) > 0 THEN ? ELSE ? END FROM admin_tenant_manager g
+        WHERE g.user_id = tm.user_id AND g.status = ? AND g.deleted_at IS NULL) AS status`,
+			model.TenantStatusEnabled, model.TenantStatusDisabled, model.TenantStatusEnabled).Find(&rows).Error
+		if err != nil {
+			return 0, nil, err
+		}
+		for _, row := range rows {
+			userIDs = append(userIDs, row.UserID)
+		}
+	} else if err := keys.Pluck("tm.user_id", &userIDs).Error; err != nil {
 		return 0, nil, err
 	}
 	if len(userIDs) == 0 {

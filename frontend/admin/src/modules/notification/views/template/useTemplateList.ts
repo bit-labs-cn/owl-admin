@@ -22,11 +22,11 @@ export function useTemplateList() {
     await runSearch(
       () =>
         templateAPI.getList({
-          page: pagination.currentPage,
-          pageSize: pagination.pageSize,
+          ...tableSort.params(),
           typeCode: form.typeCode || undefined
         }),
       res => {
+        tableSort.accept(res?.sortableFields);
         applyPageResult(pagination, res as any, dataList);
       }
     );
@@ -39,7 +39,7 @@ export function useTemplateList() {
     onSearch();
   }
 
-  const { handleSizeChange, handleCurrentChange } = usePaginationHandlers(pagination, onSearch);
+  const { tableSort, handleSizeChange, handleCurrentChange } = usePaginationHandlers(pagination, onSearch);
 
   onMounted(() => {
     loadTypes();
@@ -54,6 +54,7 @@ export function useTemplateList() {
     pagination,
     onSearch,
     resetForm,
+    tableSort,
     handleSizeChange,
     handleCurrentChange
   };

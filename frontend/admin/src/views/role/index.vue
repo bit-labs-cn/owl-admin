@@ -74,6 +74,7 @@ const {
   filterMethod,
   transformI18n,
   onQueryChanged,
+  tableSort,
   handleSizeChange,
   handleCurrentChange,
   handleSelectionChange
@@ -297,7 +298,7 @@ function openDialog(title = "新增", row?: RoleFormData) {
           height="100%"
           :row-style="rowStyle"
           :data="dataList"
-          :columns="dynamicColumns"
+          v-bind="tableSort.bind(dynamicColumns)"
           :pagination="{ ...pagination, size }"
           @selection-change="handleSelectionChange"
           @page-size-change="handleSizeChange"

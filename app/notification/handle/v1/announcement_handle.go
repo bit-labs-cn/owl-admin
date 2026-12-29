@@ -67,6 +67,10 @@ func (h *AnnouncementHandle) Dismiss(ctx *gin.Context) {
 
 // Retrieve 管理员分页检索公告
 func (h *AnnouncementHandle) Retrieve(ctx *gin.Context) {
+	if !router.BindQuerySort(ctx, announcementsOrder) {
+		return
+	}
+
 	page := cast.ToInt(ctx.DefaultQuery("page", "1"))
 	pageSize := cast.ToInt(ctx.DefaultQuery("pageSize", "10"))
 	keyword := ctx.Query("keyword")

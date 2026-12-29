@@ -1,3 +1,4 @@
+import { useTableSort } from "@bit-labs.cn/owl-ui/table-sort";
 import { getCurrentScope, onScopeDispose, type Ref } from "vue";
 import type { PaginationProps } from "@pureadmin/table";
 
@@ -85,5 +86,6 @@ export function usePaginationHandlers(pagination: PaginationProps, onSearch: () 
     void onSearch();
   }
 
-  return { handleSizeChange, handleCurrentChange };
+  const tableSort = useTableSort(pagination, onSearch);
+  return { tableSort, handleSizeChange, handleCurrentChange };
 }

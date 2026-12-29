@@ -8,6 +8,7 @@ import (
 
 	"bit-labs.cn/owl-admin/app/notification/contract"
 	"bit-labs.cn/owl-admin/app/notification/model"
+	"bit-labs.cn/owl/provider/db/pagesort"
 	"gorm.io/gorm"
 )
 
@@ -49,7 +50,7 @@ type ScheduleDTO struct {
 	TypeCode        string     `json:"typeCode"`
 	TypeName        string     `json:"typeName"`
 	Title           string     `json:"title"`
-	Channels        []string   `json:"channels"`
+	Channels        []string   `gorm:"-" json:"channels"`
 	AudienceSummary string     `json:"audienceSummary"`
 	RecipientCount  int        `json:"recipientCount"`
 	PlanAt          time.Time  `json:"planAt"`
@@ -150,7 +151,7 @@ func (r *CatalogRepository) ListSchedules(ctx context.Context, q ScheduleQuery) 
 		Select(scheduleSelectFields).
 		Order("s.plan_at desc, s.id desc").
 		Offset((q.Page - 1) * q.PageSize).
-		Limit(q.PageSize).
+		Limit(q.PageSize).Scopes(pagesort.Target).
 		Scan(&rows).Error
 	if err != nil {
 		return 0, nil, err

@@ -22,9 +22,9 @@ export function useSceneList() {
   const runSearch = useLatestRequest(loading);
   async function onSearch() {
     const payload: Record<string, unknown> = { ...toRaw(form) };
-    payload.page = pagination.currentPage;
-    payload.pageSize = pagination.pageSize;
+    Object.assign(payload, tableSort.params());
     await runSearch(() => legalAPI.getScenes(payload), res => {
+      tableSort.accept(res?.sortableFields);
       applyPageResult(pagination, res as any, dataList);
     });
   }
@@ -36,11 +36,11 @@ export function useSceneList() {
     onSearch();
   }
 
-  const { handleSizeChange, handleCurrentChange } = usePaginationHandlers(pagination, onSearch);
+  const { tableSort, handleSizeChange, handleCurrentChange } = usePaginationHandlers(pagination, onSearch);
 
   onMounted(() => {
     onSearch();
   });
 
-  return { form, loading, dataList, pagination, onSearch, resetForm, handleSizeChange, handleCurrentChange };
+  return { form, loading, dataList, pagination, onSearch, resetForm, tableSort, handleSizeChange, handleCurrentChange };
 }

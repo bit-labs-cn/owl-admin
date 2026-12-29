@@ -44,8 +44,7 @@ export function useDictList() {
   const runSearch = useLatestRequest(loading);
   async function onSearch() {
     const params: Record<string, unknown> = {
-      page: pagination.currentPage,
-      pageSize: pagination.pageSize
+      ...tableSort.params()
     };
     if (!isAllEmpty(form.name)) params.name = form.name.trim();
     if (!isAllEmpty(form.type)) params.type = form.type.trim();
@@ -54,6 +53,7 @@ export function useDictList() {
     await runSearch(
       () => dictAPI.getDicts(params),
       async res => {
+        tableSort.accept(res?.sortableFields);
         applyPageResult(pagination, res as any, dataList as any);
         const list = dataList.value;
         if (list.length === 0) {
@@ -71,7 +71,7 @@ export function useDictList() {
     );
   }
 
-  const { handleSizeChange, handleCurrentChange } = usePaginationHandlers(pagination, onSearch);
+  const { tableSort, handleSizeChange, handleCurrentChange } = usePaginationHandlers(pagination, onSearch);
 
   function resetForm(formEl: any) {
     if (!formEl) return;
@@ -116,6 +116,7 @@ export function useDictList() {
     selectDict,
     refreshItems,
     rowStyle,
+    tableSort,
     handleSizeChange,
     handleCurrentChange
   };

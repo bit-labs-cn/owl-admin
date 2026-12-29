@@ -66,6 +66,7 @@ func testAnonymousDB(t *testing.T, dialect gorm.Dialector) {
 	if err := b.Create(&testOrder{ID: 3, Name: "third"}).Error; err != nil {
 		t.Fatal(err)
 	}
+	checkSortedOrders(t, db, "a", []int64{2, 1})
 	var names []string
 	if err := a.Raw("SELECT o.name FROM orders o LEFT JOIN admin_tenant t ON t.code = ? WHERE o.id = ? AND o.name <> ?", "default", 2, "other").Scan(&names).Error; err != nil || len(names) != 1 || names[0] != "second" {
 		t.Fatalf("join = %v, %v", names, err)

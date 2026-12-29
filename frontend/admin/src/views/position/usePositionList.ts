@@ -39,8 +39,9 @@ export function usePositionList() {
 
   const runSearch = useLatestRequest(loading);
   async function onSearch() {
-    const payload = { ...toRaw(form), page: pagination.currentPage, pageSize: pagination.pageSize };
+    const payload = { ...toRaw(form), ...tableSort.params() };
     await runSearch(() => positionAPI.getPositions(payload), res => {
+      tableSort.accept(res?.sortableFields);
       applyPageResult(pagination, res as any, dataList);
     });
   }
@@ -52,7 +53,7 @@ export function usePositionList() {
     onSearch();
   }
 
-  const { handleSizeChange, handleCurrentChange } = usePaginationHandlers(pagination, onSearch);
+  const { tableSort, handleSizeChange, handleCurrentChange } = usePaginationHandlers(pagination, onSearch);
 
   onMounted(() => {
     onSearch();
@@ -67,6 +68,7 @@ export function usePositionList() {
     onSearch,
     resetForm,
     onChange,
+    tableSort,
     handleSizeChange,
     handleCurrentChange
   };

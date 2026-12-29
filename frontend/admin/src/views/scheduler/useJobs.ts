@@ -1,3 +1,4 @@
+import { applyPageResult, useLatestRequest, usePaginationHandlers } from "../latestRequest";
 import { DEFAULT_PAGE_SIZE } from "@bit-labs.cn/owl-ui/ui";
 import { onActivated, onMounted, reactive, ref, toRaw } from "vue";
 import type { PaginationProps } from "@pureadmin/table";
@@ -25,8 +26,7 @@ export function useJobs() {
   function buildParams() {
     const raw = toRaw(form);
     const params: Record<string, unknown> = {
-      page: pagination.currentPage,
-      pageSize: pagination.pageSize
+      ...tableSort.params()
     };
     if (raw.name) params.name = raw.name.trim();
     if (raw.ownerApp) params.ownerApp = raw.ownerApp.trim();
@@ -35,17 +35,16 @@ export function useJobs() {
     return params;
   }
 
+  const runSearch = useLatestRequest(loading);
   async function onSearch(silent = false) {
-    if (!silent) loading.value = true;
-    try {
-      const res = await getSchedulerJobs(buildParams());
-      dataList.value = (res?.data?.list ?? []) as SchedulerJobRow[];
-      pagination.total = res?.total ?? 0;
-      pagination.pageSize = res?.pageSize ?? pagination.pageSize;
-      pagination.currentPage = res?.currentPage ?? pagination.currentPage;
-    } finally {
-      loading.value = false;
-    }
+    await runSearch(
+      () => getSchedulerJobs(buildParams()),
+      res => {
+        tableSort.accept(res?.sortableFields);
+        applyPageResult(pagination, res, dataList);
+      },
+      { silentLoading: silent }
+    );
   }
 
   function resetForm(formEl) {
@@ -59,16 +58,7 @@ export function useJobs() {
     onSearch();
   }
 
-  function handleSizeChange(val: number) {
-    pagination.pageSize = val;
-    pagination.currentPage = 1;
-    onSearch();
-  }
-
-  function handleCurrentChange(val: number) {
-    pagination.currentPage = val;
-    onSearch();
-  }
+  const { tableSort, handleSizeChange, handleCurrentChange } = usePaginationHandlers(pagination, onSearch);
 
   onMounted(() => onSearch());
   onActivated(() => onSearch(true));
@@ -81,6 +71,7 @@ export function useJobs() {
     pagination,
     onSearch,
     resetForm,
+    tableSort,
     handleSizeChange,
     handleCurrentChange
   };

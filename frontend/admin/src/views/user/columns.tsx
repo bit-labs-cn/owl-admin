@@ -158,13 +158,13 @@ export function createColumns({
     {
       label: "创建时间",
       minWidth: 154,
-      prop: "createTime",
+      prop: "createdAt",
       className: "owl-cell-meta",
-      cellRenderer: ({ row }) => (
-        <time title={dayjs(row.createTime).format("YYYY-MM-DD HH:mm:ss")}>
-          {dayjs(row.createTime).format("YYYY-MM-DD HH:mm")}
+      cellRenderer: ({ row }) => row.createdAt ? (
+        <time title={dayjs(row.createdAt).format("YYYY-MM-DD HH:mm:ss")}>
+          {dayjs(row.createdAt).format("YYYY-MM-DD HH:mm")}
         </time>
-      )
+      ) : "—"
     },
     { label: "操作", fixed: "right", width: 221, slot: "operation" }
   ];

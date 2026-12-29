@@ -105,6 +105,7 @@ func TestPostgresPluginScopesReadsWritesAndTransactions(t *testing.T) {
 	if err := b.Create(&[]testOrder{{ID: 2, Name: "two"}, {ID: 3, Name: "three"}}).Error; err != nil {
 		t.Fatal(err)
 	}
+	checkSortedOrders(t, runtime, "t20", []int64{2, 3})
 	for db, want := range map[*gorm.DB][]int64{a: {1}, b: {2, 3}} {
 		var ids []int64
 		if err := db.Model(&testOrder{}).Order("id").Pluck("id", &ids).Error; err != nil {

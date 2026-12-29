@@ -21,6 +21,7 @@ const {
   autoRefresh,
   onSearch,
   resetForm,
+  tableSort,
   handleSizeChange,
   handleCurrentChange,
   toggleAutoRefresh
@@ -116,7 +117,7 @@ const columns = computed(() => createInboxColumns(pagination));
           :loading="loading"
           :size="size"
           :data="dataList"
-          :columns="dynamicColumns"
+          v-bind="tableSort.bind(dynamicColumns)"
           :pagination="{ ...pagination, size }"
           @page-size-change="handleSizeChange"
           @page-current-change="handleCurrentChange"

@@ -42,6 +42,9 @@ func (i *SchedulerHandle) RetrieveJobs(ctx *gin.Context) {
 		router.BadRequest(ctx, "参数绑定失败")
 		return
 	}
+	if !router.BindSort(ctx, jobsOrder, req.PageReq) {
+		return
+	}
 
 	count, list, err := i.svc.RetrieveJobs(ctx.Request.Context(), &req)
 	if err != nil {
@@ -249,6 +252,9 @@ func (i *SchedulerHandle) RetrieveRuns(ctx *gin.Context) {
 	var req service.RetrieveRunReq
 	if err := ctx.ShouldBindQuery(&req); err != nil {
 		router.BadRequest(ctx, "参数绑定失败")
+		return
+	}
+	if !router.BindSort(ctx, runsOrder, req.PageReq) {
 		return
 	}
 

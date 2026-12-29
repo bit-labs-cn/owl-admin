@@ -137,7 +137,7 @@ export function useRoleList(menuTreeRef: Ref) {
     });
   }
 
-  const { handleSizeChange, handleCurrentChange } = usePaginationHandlers(pagination, onSearch);
+  const { tableSort, handleSizeChange, handleCurrentChange } = usePaginationHandlers(pagination, onSearch);
 
   function handleSelectionChange(val) {
     console.log("handleSelectionChange", val);
@@ -149,10 +149,10 @@ export function useRoleList(menuTreeRef: Ref) {
     const query = { ...form };
     await runSearch(() => roleAPI.getRoles({
       ...query,
-      page: pagination.currentPage,
-      pageSize: pagination.pageSize
+      ...tableSort.params()
     }), res => {
       applied.value = query;
+      tableSort.accept(res?.sortableFields);
       applyPageResult(pagination, res as any, dataList);
     });
   }
@@ -281,6 +281,7 @@ export function useRoleList(menuTreeRef: Ref) {
     filterMethod,
     transformI18n,
     onQueryChanged,
+    tableSort,
     handleSizeChange,
     handleCurrentChange,
     handleSelectionChange

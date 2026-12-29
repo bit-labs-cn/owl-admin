@@ -50,6 +50,7 @@ const {
   handleRole,
   handleIdentities,
   onChange,
+  tableSort,
   handleSizeChange,
   onSelectionCancel,
   handleCurrentChange,
@@ -271,7 +272,7 @@ const columns = computed(() =>
           :loading="loading"
           :size="size"
           :data="dataList"
-          :columns="dynamicColumns"
+          v-bind="tableSort.bind(dynamicColumns)"
           :pagination="{ ...pagination, size }"
           @selection-change="handleSelectionChange"
           @page-size-change="handleSizeChange"

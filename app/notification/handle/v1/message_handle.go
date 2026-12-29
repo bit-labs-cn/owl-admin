@@ -69,6 +69,10 @@ func (h *MessageHandle) Counts(ctx *gin.Context) {
 
 // Retrieve 分页查询当前用户的消息（可根据 kind/readStatus 筛选）
 func (h *MessageHandle) Retrieve(ctx *gin.Context) {
+	if !router.BindQuerySort(ctx, messagesOrder) {
+		return
+	}
+
 	uid := getUserID(ctx)
 	if uid == 0 {
 		router.Fail(ctx, service.NotAllowed("未登录"))

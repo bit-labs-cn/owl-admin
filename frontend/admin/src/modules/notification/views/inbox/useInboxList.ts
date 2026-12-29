@@ -34,14 +34,14 @@ export function useInboxList() {
     await runSearch(
       () =>
         inboxAPI.getList({
-          page: pagination.currentPage,
-          pageSize: pagination.pageSize,
+          ...tableSort.params(),
           title: form.title || undefined,
           // 未读取值是 0，不能用 || 判断，否则会被当成「未选」
           readStatus: form.readStatus ?? undefined,
           typeCode: form.typeCode || undefined
         }),
       async res => {
+        tableSort.accept(res?.sortableFields);
         applyPageResult(pagination, res as any, dataList);
         await loadCounts();
       }
@@ -56,7 +56,7 @@ export function useInboxList() {
     onSearch();
   }
 
-  const { handleSizeChange, handleCurrentChange } = usePaginationHandlers(pagination, onSearch);
+  const { tableSort, handleSizeChange, handleCurrentChange } = usePaginationHandlers(pagination, onSearch);
 
   onMounted(async () => {
     try {
@@ -77,6 +77,7 @@ export function useInboxList() {
     pagination,
     onSearch,
     resetForm,
+    tableSort,
     handleSizeChange,
     handleCurrentChange
   };

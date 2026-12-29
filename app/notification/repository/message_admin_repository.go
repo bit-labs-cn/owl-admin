@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"bit-labs.cn/owl-admin/app/notification/model"
+	"bit-labs.cn/owl/provider/db/pagesort"
 	"gorm.io/gorm"
 )
 
@@ -103,7 +104,7 @@ func (r *CatalogRepository) ListMessages(ctx context.Context, q MessageQuery) (i
 	err := base.Select(messageSummaryFields()).
 		Order("m.id desc").
 		Offset((q.Page - 1) * q.PageSize).
-		Limit(q.PageSize).
+		Limit(q.PageSize).Scopes(pagesort.Target).
 		Scan(&list).Error
 	if err != nil {
 		return 0, nil, err

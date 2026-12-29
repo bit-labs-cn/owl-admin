@@ -16,12 +16,12 @@ export function useTypeList() {
     await runSearch(
       () =>
         typeAPI.getList({
-          page: pagination.currentPage,
-          pageSize: pagination.pageSize,
+          ...tableSort.params(),
           name: form.name || undefined,
           status: form.status || undefined
         }),
       res => {
+        tableSort.accept(res?.sortableFields);
         applyPageResult(pagination, res as any, dataList);
       }
     );
@@ -34,9 +34,9 @@ export function useTypeList() {
     onSearch();
   }
 
-  const { handleSizeChange, handleCurrentChange } = usePaginationHandlers(pagination, onSearch);
+  const { tableSort, handleSizeChange, handleCurrentChange } = usePaginationHandlers(pagination, onSearch);
 
   onMounted(() => onSearch());
 
-  return { form, dataList, loading, pagination, onSearch, resetForm, handleSizeChange, handleCurrentChange };
+  return { form, dataList, loading, pagination, onSearch, resetForm, tableSort, handleSizeChange, handleCurrentChange };
 }

@@ -124,6 +124,9 @@ func (i *LegalHandle) RetrieveDocuments(ctx *gin.Context) {
 		router.Fail(ctx, err)
 		return
 	}
+	if !router.BindSort(ctx, documentsOrder, req.PageReq) {
+		return
+	}
 
 	count, list, err := i.svc.RetrieveDocuments(ctx.Request.Context(), &req)
 	if err != nil {
@@ -252,6 +255,9 @@ func (i *LegalHandle) RetrieveVersions(ctx *gin.Context) {
 		router.Fail(ctx, err)
 		return
 	}
+	if !router.BindSort(ctx, legalVersionsOrder, req.PageReq) {
+		return
+	}
 
 	count, list, err := i.svc.RetrieveVersions(ctx.Request.Context(), &req)
 	if err != nil {
@@ -341,6 +347,9 @@ func (i *LegalHandle) RetrieveScenes(ctx *gin.Context) {
 		router.Fail(ctx, err)
 		return
 	}
+	if !router.BindSort(ctx, scenesOrder, req.PageReq) {
+		return
+	}
 
 	count, list, err := i.svc.RetrieveScenes(ctx.Request.Context(), &req)
 	if err != nil {
@@ -381,6 +390,9 @@ func (i *LegalHandle) RetrieveEvents(ctx *gin.Context) {
 	var req service.RetrieveLegalEventReq
 	if err := ctx.ShouldBindQuery(&req); err != nil {
 		router.Fail(ctx, err)
+		return
+	}
+	if !router.BindSort(ctx, eventsOrder, req.PageReq) {
 		return
 	}
 

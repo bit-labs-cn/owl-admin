@@ -26,6 +26,7 @@ const {
   onSearch,
   resetForm,
   onChange,
+  tableSort,
   handleSizeChange,
   handleCurrentChange
 } = useAppVersionList();
@@ -165,7 +166,7 @@ function handleDelete(row: { id: string; version?: string }) {
           :loading="loading"
           :size="size"
           :data="dataList"
-          :columns="dynamicColumns"
+          v-bind="tableSort.bind(dynamicColumns)"
           :pagination="{ ...pagination, size }"
           @page-size-change="handleSizeChange"
           @page-current-change="handleCurrentChange"

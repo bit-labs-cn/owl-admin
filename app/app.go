@@ -20,6 +20,7 @@ import (
 	schedulerContract "bit-labs.cn/owl/contract/scheduler"
 	"bit-labs.cn/owl/provider/captcha"
 	"bit-labs.cn/owl/provider/db"
+	"bit-labs.cn/owl/provider/db/sortplugin"
 	"bit-labs.cn/owl/provider/mailer"
 	"bit-labs.cn/owl/provider/permission"
 	"bit-labs.cn/owl/provider/redis"
@@ -171,6 +172,7 @@ func (i *SubAppAdmin) ServiceProviders() []foundation.ServiceProvider {
 		&mailer.MailerServiceProvider{},
 		&oauth2.Oauth2ServiceProvider{},
 		&tenant.Provider{},
+		&sortplugin.Provider{},
 	}
 }
 func (i *SubAppAdmin) RegisterMenus() []*router.Menu {

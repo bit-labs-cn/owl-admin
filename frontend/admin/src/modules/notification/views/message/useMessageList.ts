@@ -30,12 +30,12 @@ export function useMessageList() {
     await runSearch(
       () =>
         messageAPI.getList({
-          page: pagination.currentPage,
-          pageSize: pagination.pageSize,
+          ...tableSort.params(),
           title: form.title || undefined,
           typeCode: form.typeCode || undefined
         }),
       res => {
+        tableSort.accept(res?.sortableFields);
         applyPageResult(pagination, res as any, dataList);
       }
     );
@@ -54,7 +54,7 @@ export function useMessageList() {
     onSearch();
   }
 
-  const { handleSizeChange, handleCurrentChange } = usePaginationHandlers(pagination, onSearch);
+  const { tableSort, handleSizeChange, handleCurrentChange } = usePaginationHandlers(pagination, onSearch);
 
   onMounted(() => {
     loadTypes();
@@ -71,6 +71,7 @@ export function useMessageList() {
     onSearch,
     loadDetail,
     resetForm,
+    tableSort,
     handleSizeChange,
     handleCurrentChange
   };

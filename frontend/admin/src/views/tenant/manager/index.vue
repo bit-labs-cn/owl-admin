@@ -36,6 +36,7 @@ const {
   resetForm,
   onBeforeStatusChange,
   handleDelete,
+  tableSort,
   handleSizeChange,
   handleCurrentChange
 } = useTenantManagerList();
@@ -211,7 +212,7 @@ function openDialog(title: string, row?: TenantManagerGrantView) {
           :loading="loading"
           :size="size"
           :data="dataList"
-          :columns="dynamicColumns"
+          v-bind="tableSort.bind(dynamicColumns)"
           :pagination="{ ...pagination, size }"
           @page-size-change="handleSizeChange"
           @page-current-change="handleCurrentChange"

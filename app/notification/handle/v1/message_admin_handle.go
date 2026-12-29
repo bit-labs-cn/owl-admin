@@ -21,6 +21,10 @@ func (h *MessageAdminHandle) ModuleName() (string, string) { return "notify-mess
 
 // Retrieve 分页列出已发消息及已读、未读和待办统计。
 func (h *MessageAdminHandle) Retrieve(ctx *gin.Context) {
+	if !router.BindQuerySort(ctx, adminMessagesOrder) {
+		return
+	}
+
 	page := cast.ToInt(ctx.DefaultQuery("page", "1"))
 	pageSize := cast.ToInt(ctx.DefaultQuery("pageSize", "10"))
 	keyword := ctx.Query("keyword")

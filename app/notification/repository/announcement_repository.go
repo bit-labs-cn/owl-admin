@@ -6,6 +6,7 @@ import (
 
 	"bit-labs.cn/owl-admin/app/notification/model"
 	"bit-labs.cn/owl/contract"
+	"bit-labs.cn/owl/provider/db/pagesort"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -85,7 +86,7 @@ func (r *AnnouncementRepository) RetrieveAdmin(ctx context.Context, page, pageSi
 		return 0, nil, err
 	}
 	var list []model.NotifyAnnouncement
-	err := tx.Order("id desc").Offset((page - 1) * pageSize).Limit(pageSize).Find(&list).Error
+	err := tx.Order("id desc").Offset((page - 1) * pageSize).Limit(pageSize).Scopes(pagesort.Target).Find(&list).Error
 	return total, list, err
 }
 

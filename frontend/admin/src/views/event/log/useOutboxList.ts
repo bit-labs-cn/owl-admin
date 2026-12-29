@@ -47,8 +47,7 @@ export function useOutboxList(initialStatus?: string | number) {
   function buildParams() {
     const raw = toRaw(form);
     const params: Record<string, unknown> = {
-      page: pagination.currentPage,
-      pageSize: pagination.pageSize
+      ...tableSort.params()
     };
     if (raw.eventId) params.eventId = raw.eventId.trim();
     if (raw.eventType) params.eventType = raw.eventType.trim();
@@ -69,6 +68,7 @@ export function useOutboxList(initialStatus?: string | number) {
     await runSearch(
       () => getOutboxList(buildParams()),
       res => {
+        tableSort.accept(res?.sortableFields);
         applyPageResult(pagination, res as any, dataList);
       },
       { silentLoading: silent }
@@ -88,7 +88,7 @@ export function useOutboxList(initialStatus?: string | number) {
     onSearch();
   }
 
-  const { handleSizeChange, handleCurrentChange } = usePaginationHandlers(
+  const { tableSort, handleSizeChange, handleCurrentChange } = usePaginationHandlers(
     pagination,
     onSearch
   );
@@ -124,6 +124,7 @@ export function useOutboxList(initialStatus?: string | number) {
     autoRefresh,
     onSearch,
     resetForm,
+    tableSort,
     handleSizeChange,
     handleCurrentChange,
     toggleAutoRefresh

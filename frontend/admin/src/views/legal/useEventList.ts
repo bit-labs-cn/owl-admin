@@ -31,9 +31,9 @@ export function useEventList() {
   const runSearch = useLatestRequest(loading);
   async function onSearch() {
     const payload: Record<string, unknown> = { ...toRaw(form) };
-    payload.page = pagination.currentPage;
-    payload.pageSize = pagination.pageSize;
+    Object.assign(payload, tableSort.params());
     await runSearch(() => legalAPI.getEvents(payload), res => {
+      tableSort.accept(res?.sortableFields);
       applyPageResult(pagination, res as any, dataList);
     });
   }
@@ -45,7 +45,7 @@ export function useEventList() {
     onSearch();
   }
 
-  const { handleSizeChange, handleCurrentChange } = usePaginationHandlers(pagination, onSearch);
+  const { tableSort, handleSizeChange, handleCurrentChange } = usePaginationHandlers(pagination, onSearch);
 
   onMounted(() => {
     loadOptions();
@@ -61,6 +61,7 @@ export function useEventList() {
     pagination,
     onSearch,
     resetForm,
+    tableSort,
     handleSizeChange,
     handleCurrentChange
   };

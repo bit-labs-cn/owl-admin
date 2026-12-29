@@ -189,6 +189,10 @@ func (i *UserHandle) Retrieve(ctx *gin.Context) {
 		router.BadRequest(ctx, "参数绑定失败")
 		return
 	}
+	if !router.BindSort(ctx, usersOrder, req.PageReq) {
+		return
+	}
+
 	count, list, err := i.userSvc.RetrieveUsers(ctx.Request.Context(), &req)
 	if err != nil {
 		router.Fail(ctx, err)

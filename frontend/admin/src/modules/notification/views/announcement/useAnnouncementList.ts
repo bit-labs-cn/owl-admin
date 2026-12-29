@@ -16,12 +16,12 @@ export function useAnnouncementList() {
     await runSearch(
       () =>
         announcementAPI.getList({
-          page: pagination.currentPage,
-          pageSize: pagination.pageSize,
+          ...tableSort.params(),
           title: form.title || undefined,
           status: form.status || undefined
         }),
       res => {
+        tableSort.accept(res?.sortableFields);
         applyPageResult(pagination, res as any, dataList);
       }
     );
@@ -34,9 +34,9 @@ export function useAnnouncementList() {
     onSearch();
   }
 
-  const { handleSizeChange, handleCurrentChange } = usePaginationHandlers(pagination, onSearch);
+  const { tableSort, handleSizeChange, handleCurrentChange } = usePaginationHandlers(pagination, onSearch);
 
   onMounted(() => onSearch());
 
-  return { form, dataList, loading, pagination, onSearch, resetForm, handleSizeChange, handleCurrentChange };
+  return { form, dataList, loading, pagination, onSearch, resetForm, tableSort, handleSizeChange, handleCurrentChange };
 }

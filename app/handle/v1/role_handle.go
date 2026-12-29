@@ -120,6 +120,9 @@ func (i *RoleHandle) Retrieve(ctx *gin.Context) {
 		router.BadRequest(ctx, "参数绑定失败")
 		return
 	}
+	if !router.BindSort(ctx, rolesOrder, req.PageReq) {
+		return
+	}
 
 	count, list, err := i.roleService.RetrieveRoles(ctx.Request.Context(), &req)
 	if err != nil {

@@ -53,6 +53,9 @@ func (i *LogHandle) LoginLogs(ctx *gin.Context) {
 		router.Fail(ctx, err)
 		return
 	}
+	if !router.BindSort(ctx, loginsOrder, req.PageReq) {
+		return
+	}
 
 	count, list, err := i.logSvc.RetrieveLoginLogs(ctx.Request.Context(), &req)
 	if err != nil {
@@ -76,6 +79,9 @@ func (i *LogHandle) OperationLogs(ctx *gin.Context) {
 	var req service.RetrieveOperationLogsReq
 	if err := ctx.ShouldBindJSON(&req); err != nil {
 		router.Fail(ctx, err)
+		return
+	}
+	if !router.BindSort(ctx, operationsOrder, req.PageReq) {
 		return
 	}
 

@@ -71,17 +71,17 @@ export function useUserGroupList() {
     await runSearch(
       () => userGroupAPI.getList({
         ...query,
-        page: pagination.currentPage,
-        pageSize: pagination.pageSize
+        ...tableSort.params()
       }),
       res => {
         applied.value = query;
+        tableSort.accept(res?.sortableFields);
         applyPageResult(pagination, res as any, dataList);
       }
     );
   }
 
-  const { handleSizeChange, handleCurrentChange } = usePaginationHandlers(pagination, onSearch);
+  const { tableSort, handleSizeChange, handleCurrentChange } = usePaginationHandlers(pagination, onSearch);
 
   function resetForm(formEl) {
     if (!formEl) return;
@@ -106,6 +106,7 @@ export function useUserGroupList() {
     resetForm,
     onBeforeStatusChange,
     handleDelete,
+    tableSort,
     handleSizeChange,
     handleCurrentChange
   };

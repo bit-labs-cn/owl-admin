@@ -23,6 +23,7 @@ const {
   selectDict,
   refreshItems,
   rowStyle,
+  tableSort,
   handleSizeChange,
   handleCurrentChange
 } = useDictList();
@@ -111,7 +112,7 @@ function handleSearch() {
             :loading="loading"
             :size="size"
             :data="dataList"
-            :columns="dynamicColumns"
+            v-bind="tableSort.bind(dynamicColumns)"
             :pagination="{ ...pagination, size }"
             :row-style="rowStyle"
             @row-click="selectDict"

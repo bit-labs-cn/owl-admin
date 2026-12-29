@@ -46,8 +46,7 @@ export function useOperationLogList() {
   const runSearch = useLatestRequest(loading);
   async function onSearch() {
     const payload: Record<string, unknown> = {
-      page: pagination.currentPage,
-      pageSize: pagination.pageSize
+      ...tableSort.params()
     };
     if (!isAllEmpty(form.userName)) payload.userName = form.userName;
     if (!isAllEmpty(form.path)) payload.path = form.path;
@@ -64,12 +63,13 @@ export function useOperationLogList() {
     await runSearch(
       () => getOperationLogsList(payload),
       res => {
+        tableSort.accept(res?.sortableFields);
         applyPageResult(pagination, res as any, dataList);
       }
     );
   }
 
-  const { handleSizeChange, handleCurrentChange } = usePaginationHandlers(
+  const { tableSort, handleSizeChange, handleCurrentChange } = usePaginationHandlers(
     pagination,
     onSearch
   );
@@ -85,6 +85,7 @@ export function useOperationLogList() {
     pagination,
     onSearch,
     resetForm,
+    tableSort,
     handleSizeChange,
     handleCurrentChange
   };

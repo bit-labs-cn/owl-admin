@@ -1,5 +1,7 @@
 # 多租户插件
 
+租户和分页排序共用框架的 `provider/db/sqlast`。租户策略先检查全部查询层级，排序只调整标记的结果层。接线和测试见[管理端列表排序](../../LIST_SORTING.md)。
+
 ## 数据库与 SQL 范围
 
 在 `conf/database.yaml` 中设置 `driver`。本轮验证使用 PostgreSQL 14、MySQL 8.0 和项目内置的 SQLite 驱动。

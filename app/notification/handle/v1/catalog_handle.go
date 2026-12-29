@@ -20,6 +20,10 @@ func NewTypeHandle(svc *service.NotificationService) *TypeHandle {
 func (h *TypeHandle) ModuleName() (string, string) { return "notify-type", "消息类型" }
 
 func (h *TypeHandle) Retrieve(ctx *gin.Context) {
+	if !router.BindQuerySort(ctx, typesOrder) {
+		return
+	}
+
 	page := cast.ToInt(ctx.DefaultQuery("page", "1"))
 	pageSize := cast.ToInt(ctx.DefaultQuery("pageSize", "10"))
 	keyword := ctx.Query("keyword")
@@ -108,6 +112,10 @@ func NewTemplateHandle(svc *service.NotificationService) *TemplateHandle {
 func (h *TemplateHandle) ModuleName() (string, string) { return "notify-template", "消息模板" }
 
 func (h *TemplateHandle) Retrieve(ctx *gin.Context) {
+	if !router.BindQuerySort(ctx, templatesOrder) {
+		return
+	}
+
 	page := cast.ToInt(ctx.DefaultQuery("page", "1"))
 	pageSize := cast.ToInt(ctx.DefaultQuery("pageSize", "10"))
 	total, list, err := h.svc.AdminTemplates(ctx.Request.Context(), repository.TemplateQuery{
@@ -203,6 +211,10 @@ func NewDeliveryHandle(svc *service.NotificationService) *DeliveryHandle {
 func (h *DeliveryHandle) ModuleName() (string, string) { return "notify-delivery", "发送记录" }
 
 func (h *DeliveryHandle) Retrieve(ctx *gin.Context) {
+	if !router.BindQuerySort(ctx, deliveriesOrder) {
+		return
+	}
+
 	page := cast.ToInt(ctx.DefaultQuery("page", "1"))
 	pageSize := cast.ToInt(ctx.DefaultQuery("pageSize", "10"))
 	total, list, err := h.svc.AdminDeliveryBatches(ctx.Request.Context(), repository.DeliveryQuery{

@@ -24,14 +24,14 @@ export function useDocumentList() {
   const runSearch = useLatestRequest(loading);
   async function onSearch() {
     const payload: Record<string, unknown> = { ...toRaw(form) };
-    payload.page = pagination.currentPage;
-    payload.pageSize = pagination.pageSize;
+    Object.assign(payload, tableSort.params());
     await runSearch(() => legalAPI.getDocuments(payload), res => {
+      tableSort.accept(res?.sortableFields);
       applyPageResult(pagination, res as any, dataList);
     });
   }
 
-  const { handleSizeChange, handleCurrentChange } = usePaginationHandlers(pagination, onSearch);
+  const { tableSort, handleSizeChange, handleCurrentChange } = usePaginationHandlers(pagination, onSearch);
 
   function onChange({ row, index }: { row: LegalDocumentRow; index: number }) {
     switchLoadMap.value[index] = { loading: true };
@@ -68,6 +68,7 @@ export function useDocumentList() {
     onSearch,
     resetForm,
     onChange,
+    tableSort,
     handleSizeChange,
     handleCurrentChange
   };

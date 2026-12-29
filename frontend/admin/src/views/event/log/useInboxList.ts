@@ -45,8 +45,7 @@ export function useInboxList(initialStatus?: string | number) {
   function buildParams() {
     const raw = toRaw(form);
     const params: Record<string, unknown> = {
-      page: pagination.currentPage,
-      pageSize: pagination.pageSize
+      ...tableSort.params()
     };
     if (raw.eventId) params.eventId = raw.eventId.trim();
     if (raw.consumerGroup) params.consumerGroup = raw.consumerGroup.trim();
@@ -65,6 +64,7 @@ export function useInboxList(initialStatus?: string | number) {
     await runSearch(
       () => getInboxList(buildParams()),
       res => {
+        tableSort.accept(res?.sortableFields);
         applyPageResult(pagination, res as any, dataList);
       },
       { silentLoading: silent }
@@ -82,7 +82,7 @@ export function useInboxList(initialStatus?: string | number) {
     onSearch();
   }
 
-  const { handleSizeChange, handleCurrentChange } = usePaginationHandlers(
+  const { tableSort, handleSizeChange, handleCurrentChange } = usePaginationHandlers(
     pagination,
     onSearch
   );
@@ -118,6 +118,7 @@ export function useInboxList(initialStatus?: string | number) {
     autoRefresh,
     onSearch,
     resetForm,
+    tableSort,
     handleSizeChange,
     handleCurrentChange,
     toggleAutoRefresh

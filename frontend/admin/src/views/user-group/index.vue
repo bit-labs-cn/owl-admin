@@ -38,6 +38,7 @@ const {
   resetForm,
   onBeforeStatusChange,
   handleDelete,
+  tableSort,
   handleSizeChange,
   handleCurrentChange
 } = useUserGroupList();
@@ -253,7 +254,7 @@ async function openDialog(title = "新增", row?: UserGroupFormData) {
           :size="size"
           height="100%"
           :data="dataList"
-          :columns="dynamicColumns"
+          v-bind="tableSort.bind(dynamicColumns)"
           :pagination="{ ...pagination, size }"
           @page-size-change="handleSizeChange"
           @page-current-change="handleCurrentChange"

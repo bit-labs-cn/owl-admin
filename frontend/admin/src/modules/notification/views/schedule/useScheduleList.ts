@@ -19,12 +19,12 @@ export function useScheduleList() {
     await runSearch(
       () =>
         scheduleAPI.getList({
-          page: pagination.currentPage,
-          pageSize: pagination.pageSize,
+          ...tableSort.params(),
           keyword: form.keyword || undefined,
           status: form.status ?? undefined
         }),
       res => {
+        tableSort.accept(res?.sortableFields);
         applyPageResult(pagination, res as any, dataList);
       },
       {
@@ -45,7 +45,7 @@ export function useScheduleList() {
     onSearch();
   }
 
-  const { handleSizeChange, handleCurrentChange } = usePaginationHandlers(pagination, onSearch);
+  const { tableSort, handleSizeChange, handleCurrentChange } = usePaginationHandlers(pagination, onSearch);
 
   onMounted(() => onSearch());
 
@@ -56,6 +56,7 @@ export function useScheduleList() {
     pagination,
     onSearch,
     resetForm,
+    tableSort,
     handleSizeChange,
     handleCurrentChange
   };

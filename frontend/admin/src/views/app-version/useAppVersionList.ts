@@ -43,13 +43,13 @@ export function useAppVersionList() {
   async function onSearch() {
     const raw = toRaw(form);
     const payload: Record<string, unknown> = {
-      page: pagination.currentPage,
-      pageSize: pagination.pageSize
+      ...tableSort.params()
     };
     if (raw.version) payload.version = raw.version;
     if (raw.apkType !== "" && raw.apkType != null) payload.apkType = raw.apkType;
     if (raw.status !== "" && raw.status != null) payload.status = raw.status;
     await runSearch(() => appVersionAPI.getList(payload), res => {
+      tableSort.accept(res?.sortableFields);
       applyPageResult(pagination, res as any, dataList, (row: Record<string, unknown>) => ({
         ...row,
         status: row.status == null ? 1 : row.status
@@ -64,7 +64,7 @@ export function useAppVersionList() {
     onSearch();
   }
 
-  const { handleSizeChange, handleCurrentChange } = usePaginationHandlers(pagination, onSearch);
+  const { tableSort, handleSizeChange, handleCurrentChange } = usePaginationHandlers(pagination, onSearch);
 
   onMounted(() => {
     onSearch();
@@ -79,6 +79,7 @@ export function useAppVersionList() {
     onSearch,
     resetForm,
     onChange,
+    tableSort,
     handleSizeChange,
     handleCurrentChange
   };

@@ -58,6 +58,9 @@ func (i *DictHandle) Retrieve(ctx *gin.Context) {
 		router.BadRequest(ctx, "参数绑定失败")
 		return
 	}
+	if !router.BindSort(ctx, dictsOrder, req.PageReq) {
+		return
+	}
 
 	page := req.Page
 	if page <= 0 {

@@ -147,7 +147,7 @@ export function useUserList(tableRef: Ref, treeRef: Ref) {
     });
   }
 
-  const { handleSizeChange, handleCurrentChange } = usePaginationHandlers(
+  const { tableSort, handleSizeChange, handleCurrentChange } = usePaginationHandlers(
     pagination,
     onSearch
   );
@@ -310,8 +310,7 @@ export function useUserList(tableRef: Ref, treeRef: Ref) {
     const selectedDepartment = department.value;
     const params: Record<string, unknown> = {
       ...query,
-      page: pagination.currentPage,
-      pageSize: pagination.pageSize
+      ...tableSort.params()
     };
     if (!params.source) delete params.source;
     await runSearch(
@@ -319,6 +318,7 @@ export function useUserList(tableRef: Ref, treeRef: Ref) {
       res => {
         appliedDepartment.value = selectedDepartment;
         applied.value = query;
+        tableSort.accept(res?.sortableFields);
         applyPageResult(pagination, res as any, dataList);
       }
     );
@@ -611,6 +611,7 @@ export function useUserList(tableRef: Ref, treeRef: Ref) {
     handleRole,
     handleIdentities,
     onChange,
+    tableSort,
     handleSizeChange,
     onSelectionCancel,
     handleCurrentChange,

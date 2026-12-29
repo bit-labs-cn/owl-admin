@@ -1,3 +1,4 @@
+import { applyPageResult, useLatestRequest, usePaginationHandlers } from "../latestRequest";
 import {
   onActivated,
   onDeactivated,
@@ -36,8 +37,7 @@ export function useRuns() {
   function buildParams() {
     const raw = toRaw(form);
     const params: Record<string, unknown> = {
-      page: pagination.currentPage,
-      pageSize: pagination.pageSize
+      ...tableSort.params()
     };
     if (jobFilter.value?.jobId) params.jobId = jobFilter.value.jobId;
     if (jobFilter.value?.jobCode) params.jobCode = jobFilter.value.jobCode;
@@ -49,17 +49,16 @@ export function useRuns() {
     return params;
   }
 
+  const runSearch = useLatestRequest(loading);
   async function onSearch(silent = false) {
-    if (!silent) loading.value = true;
-    try {
-      const res = await getSchedulerRuns(buildParams());
-      dataList.value = (res?.data?.list ?? []) as SchedulerRunRow[];
-      pagination.total = res?.total ?? 0;
-      pagination.pageSize = res?.pageSize ?? pagination.pageSize;
-      pagination.currentPage = res?.currentPage ?? pagination.currentPage;
-    } finally {
-      loading.value = false;
-    }
+    await runSearch(
+      () => getSchedulerRuns(buildParams()),
+      res => {
+        tableSort.accept(res?.sortableFields);
+        applyPageResult(pagination, res, dataList);
+      },
+      { silentLoading: silent }
+    );
   }
 
   /** 从任务列表跳到执行记录时，按任务过滤。 */
@@ -84,16 +83,7 @@ export function useRuns() {
     onSearch();
   }
 
-  function handleSizeChange(val: number) {
-    pagination.pageSize = val;
-    pagination.currentPage = 1;
-    onSearch();
-  }
-
-  function handleCurrentChange(val: number) {
-    pagination.currentPage = val;
-    onSearch();
-  }
+  const { tableSort, handleSizeChange, handleCurrentChange } = usePaginationHandlers(pagination, onSearch);
 
   function stopTimer() {
     if (timer) {
@@ -129,6 +119,7 @@ export function useRuns() {
     filterByJob,
     clearJobFilter,
     resetForm,
+    tableSort,
     handleSizeChange,
     handleCurrentChange,
     toggleAutoRefresh

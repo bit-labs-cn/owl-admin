@@ -22,13 +22,13 @@ export function useDeliveryList() {
     await runSearch(
       () =>
         deliveryAPI.getList({
-          page: pagination.currentPage,
-          pageSize: pagination.pageSize,
+          ...tableSort.params(),
           channel: form.channel || undefined,
           status: form.status ?? undefined,
           recipientType: form.recipientType ?? undefined
         }),
       res => {
+        tableSort.accept(res?.sortableFields);
         applyPageResult(pagination, res as any, dataList);
       },
       {
@@ -61,7 +61,7 @@ export function useDeliveryList() {
     onSearch();
   }
 
-  const { handleSizeChange, handleCurrentChange } = usePaginationHandlers(pagination, onSearch);
+  const { tableSort, handleSizeChange, handleCurrentChange } = usePaginationHandlers(pagination, onSearch);
 
   onMounted(() => onSearch());
 
@@ -75,6 +75,7 @@ export function useDeliveryList() {
     onSearch,
     loadDetail,
     resetForm,
+    tableSort,
     handleSizeChange,
     handleCurrentChange
   };

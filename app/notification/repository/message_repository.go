@@ -7,6 +7,7 @@ import (
 
 	"bit-labs.cn/owl-admin/app/notification/model"
 	"bit-labs.cn/owl/contract"
+	"bit-labs.cn/owl/provider/db/pagesort"
 	"gorm.io/gorm"
 )
 
@@ -142,7 +143,7 @@ func (r *MessageRepository) RetrieveUserMessages(ctx context.Context, userID uin
 	err := base.Select("r.id, r.message_id, m.kind, m.type_code, COALESCE(t.name, '') as type_name, m.title, m.content, m.link, m.biz_key, m.due_at, r.read_status, r.read_at, r.todo_status, r.done_at, r.created_at").
 		Order("r.id desc").
 		Offset((page - 1) * pageSize).
-		Limit(pageSize).
+		Limit(pageSize).Scopes(pagesort.Target).
 		Scan(&list).Error
 	if err != nil {
 		return 0, nil, err

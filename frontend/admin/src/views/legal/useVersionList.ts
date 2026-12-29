@@ -30,19 +30,20 @@ export function useVersionList() {
   const runSearch = useLatestRequest(loading);
   async function onSearch() {
     if (!form.documentId) {
+      tableSort.accept();
       dataList.value = [];
       pagination.total = 0;
       return;
     }
     const payload: Record<string, unknown> = { ...toRaw(form) };
-    payload.page = pagination.currentPage;
-    payload.pageSize = pagination.pageSize;
+    Object.assign(payload, tableSort.params());
     await runSearch(() => legalAPI.getVersions(payload), res => {
+      tableSort.accept(res?.sortableFields);
       applyPageResult(pagination, res as any, dataList);
     });
   }
 
-  const { handleSizeChange, handleCurrentChange } = usePaginationHandlers(pagination, onSearch);
+  const { tableSort, handleSizeChange, handleCurrentChange } = usePaginationHandlers(pagination, onSearch);
 
   watch(
     () => form.documentId,
@@ -64,6 +65,7 @@ export function useVersionList() {
     pagination,
     loadDocuments,
     onSearch,
+    tableSort,
     handleSizeChange,
     handleCurrentChange
   };

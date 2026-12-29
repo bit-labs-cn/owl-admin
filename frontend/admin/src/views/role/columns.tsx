@@ -62,6 +62,7 @@ export function createColumns({
     },
     {
       label: "状态",
+      prop: "status",
       cellRenderer: scope => (
         <el-switch
           size={scope.props.size === "small" ? "small" : "default"}
