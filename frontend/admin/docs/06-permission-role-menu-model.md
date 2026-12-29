@@ -23,6 +23,7 @@ permission = <appName>:<moduleEn>:<处理函数名>
 
 ## 代码入口
 
+- 登录日志和操作日志的菜单图标由 `src/index.ts` 的 `menuIcons` 按完整路径指定，展示时不依赖菜单标题。
 - 权限常量：`src/permissions.ts` 的 `ADMIN_PERMS`，页面只引用它，不散落裸字符串
 - 角色-菜单分配界面：`src/views/role/`（角色列表、分配菜单）
 - 菜单编辑与 auths：`src/views/menu/MenuForm.vue`、`rules.ts`、`README.md`

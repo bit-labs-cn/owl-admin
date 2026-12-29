@@ -12,6 +12,10 @@ const notifyViewModules = Object.fromEntries(
 
 export default defineSubsystem({
   name: "admin",
+  menuIcons: {
+    "/system/login-log/index": "login-log",
+    "/system/operation-log/index": "operation-log"
+  },
   viewModulesPathPrefix: "/system",
   viewModules: {
     ...import.meta.glob("./views/**/*.{vue,tsx}"),
