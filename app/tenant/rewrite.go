@@ -4,11 +4,11 @@ import (
 	"context"
 	"fmt"
 	"maps"
-	"math"
 	"slices"
 
+	"bit-labs.cn/owl/provider/db/sqlast"
 	pg "github.com/pganalyze/pg_query_go/v6"
-	pgquery "github.com/wasilibs/go-pgquery"
+
 	"google.golang.org/protobuf/reflect/protoreflect"
 )
 
@@ -50,25 +50,11 @@ func (r *Rewriter) IsOwnedTable(table string) bool {
 
 // Rewrite scopes a single GORM statement and binds the tenant as a new parameter.
 func (r *Rewriter) Rewrite(ctx context.Context, sql string, args []any) (string, []any, error) {
-	if r.dialect == "mysql" || r.dialect == "sqlite" {
-		return r.rewriteAnonymous(ctx, sql, args)
-	}
-	query, params, _, err := r.rewriteSQL(ctx, sql, args)
-	return query, params, err
+	c := sqlast.Compiler{Dialect: r.dialect, Transforms: []sqlast.Transform{r.scope}, Duplicate: r.duplicate}
+	return c.Rewrite(ctx, sql, args)
 }
 
-// rewriteSQL also returns the INSERT target for dialect-specific upserts.
-func (r *Rewriter) rewriteSQL(ctx context.Context, sql string, args []any) (string, []any, string, error) {
-	if len(args) >= math.MaxInt32 {
-		return "", nil, "", fmt.Errorf("%w: too many parameters", ErrUnsupportedSQL)
-	}
-	tree, err := pgquery.Parse(sql)
-	if err != nil {
-		return "", nil, "", fmt.Errorf("%w: parse PostgreSQL statement: %v", ErrUnsupportedSQL, err)
-	}
-	if len(tree.Stmts) != 1 {
-		return "", nil, "", fmt.Errorf("%w: expected one statement", ErrUnsupportedSQL)
-	}
+func (r *Rewriter) scope(ctx context.Context, root *pg.Node, args []any) ([]any, error) {
 	id, _ := ID(ctx)
 	rw := rewrite{
 		registry:      r,
@@ -78,18 +64,13 @@ func (r *Rewriter) rewriteSQL(ctx context.Context, sql string, args []any) (stri
 		platformAdmin: IsPlatformAdmin(ctx),
 		globalUser:    IsGlobalUser(ctx),
 	}
-	if err := rw.statement(tree.Stmts[0].Stmt, nil); err != nil {
-		return "", nil, "", err
-	}
-	sql, err = pgquery.Deparse(tree)
-	if err != nil {
-		return "", nil, "", fmt.Errorf("%w: deparse PostgreSQL statement: %v", ErrUnsupportedSQL, err)
+	if err := rw.statement(root, nil); err != nil {
+		return nil, err
 	}
 	if rw.bound {
 		args = append(slices.Clone(args), id)
 	}
-	target := tree.Stmts[0].Stmt.GetInsertStmt().GetRelation().GetRelname()
-	return sql, args, target, nil
+	return args, nil
 }
 
 type oauthLookupKey struct{}

@@ -6,13 +6,14 @@ import (
 	"errors"
 
 	"bit-labs.cn/owl/contract/tenantctx"
+	"bit-labs.cn/owl/provider/db/sqlast"
 )
 
 // ErrMissingID indicates that a tenant-owned operation has no tenant context.
 var ErrMissingID = errors.New("tenant context is required")
 
 // ErrUnsupportedSQL indicates that the statement cannot be safely scoped.
-var ErrUnsupportedSQL = errors.New("unsupported tenant SQL")
+var ErrUnsupportedSQL = sqlast.ErrUnsupportedSQL
 
 // Owned embeds the tenant ownership column managed by GORM AutoMigrate.
 // Models embedding Owned are automatically classified as tenant-owned tables.

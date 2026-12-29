@@ -2,15 +2,12 @@ package tenant
 
 import (
 	"context"
-	"database/sql"
-	"database/sql/driver"
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 
+	"bit-labs.cn/owl/provider/db/sqlast"
 	"gorm.io/gorm"
-	"gorm.io/gorm/callbacks"
 )
 
 var _ gorm.Plugin = (*Plugin)(nil)
@@ -73,7 +70,6 @@ func (p *Plugin) Initialize(db *gorm.DB) error {
 		return errors.New("tenant plugin requires a rewriter")
 	}
 	// 每个连接使用独立的方言配置，避免复用插件时修改其他连接的回调。
-	local := *p
 	rw := *p.rewriter
 	rw.dialect = db.Dialector.Name()
 	switch rw.dialect {
@@ -83,56 +79,22 @@ func (p *Plugin) Initialize(db *gorm.DB) error {
 	default:
 		return fmt.Errorf("unsupported tenant dialect %q", rw.dialect)
 	}
-	local.rewriter = &rw
-	p = &local
 
-	cb := db.Callback()
-	for _, entry := range []struct {
-		name            string
-		get             func(string) func(*gorm.DB)
-		replace         func(string, func(*gorm.DB)) error
-		row             bool
-		omitTenantWrite bool
-	}{
-		{"gorm:query", cb.Query().Get, cb.Query().Replace, false, false},
-		{"gorm:create", cb.Create().Get, cb.Create().Replace, false, true},
-		{"gorm:update", cb.Update().Get, cb.Update().Replace, false, true},
-		{"gorm:delete", cb.Delete().Get, cb.Delete().Replace, false, false},
-		{"gorm:raw", cb.Raw().Get, cb.Raw().Replace, false, false},
-		{"gorm:row", cb.Row().Get, cb.Row().Replace, true, false},
-	} {
-		original := entry.get(entry.name)
-		if original == nil {
-			return fmt.Errorf("tenant plugin requires callback %s", entry.name)
-		}
-		wrapped := p.wrap(original, entry.omitTenantWrite)
-		if entry.row {
-			wrapped = p.wrapRow(original)
-		}
-		if err := entry.replace(entry.name, wrapped); err != nil {
-			return fmt.Errorf("wrap %s for tenant isolation: %w", entry.name, err)
-		}
-	}
-	return nil
-}
-
-func (p *Plugin) wrap(original func(*gorm.DB), omitTenantWrite bool) func(*gorm.DB) {
-	return func(db *gorm.DB) {
-		if shouldSkip(db) {
-			original(db)
-			return
-		}
-		stmt := db.Statement
-		if omitTenantWrite && shouldOmitTenantColumn(stmt, p.rewriter) {
-			origOmits := stmt.Omits
-			stmt.Omits = append(slices.Clone(origOmits), tenantColumn)
-			defer func() { stmt.Omits = origOmits }()
-		}
-		pool := stmt.ConnPool
-		stmt.ConnPool = &scopedPool{ConnPool: pool, statement: stmt, rewriter: p.rewriter}
-		defer func() { stmt.ConnPool = pool }()
-		original(db)
-	}
+	return sqlast.Register(db, sqlast.Policy{
+		Transform: func(tx *gorm.DB) sqlast.Transform {
+			if shouldSkip(tx) {
+				return nil
+			}
+			return rw.scope
+		},
+		OmitOnWrite: func(stmt *gorm.Statement) string {
+			if shouldOmitTenantColumn(stmt, &rw) {
+				return tenantColumn
+			}
+			return ""
+		},
+		Duplicate: rw.duplicate,
+	})
 }
 
 // shouldOmitTenantColumn 仅对租户表的常规结构体 Create/Save/Updates 省略 tenant_id，
@@ -211,94 +173,4 @@ func mapHasTenantKey(stmt *gorm.Statement, m map[string]any) bool {
 		}
 	}
 	return false
-}
-
-// wrapRow rewrites before QueryRowContext, whose interface cannot return an error.
-func (p *Plugin) wrapRow(original func(*gorm.DB)) func(*gorm.DB) {
-	return func(db *gorm.DB) {
-		if shouldSkip(db) {
-			original(db)
-			return
-		}
-		callbacks.BuildQuerySQL(db)
-		if db.Error != nil {
-			return
-		}
-		stmt := db.Statement
-		query, args, err := p.rewriter.Rewrite(stmt.Context, stmt.SQL.String(), stmt.Vars)
-		if err != nil {
-			db.AddError(err)
-			if rows, _ := db.Get("rows"); rows == false {
-				stmt.Dest = rejectedRow(stmt.Context, db, err)
-			}
-			return
-		}
-		setSQL(stmt, query, args)
-		original(db)
-	}
-}
-
-// rejectedRow makes Row().Scan return the policy error without using the database.
-func rejectedRow(ctx context.Context, db *gorm.DB, err error) *sql.Row {
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	pool := sql.OpenDB(rejectedConnection{err: err})
-	row := pool.QueryRowContext(context.WithoutCancel(ctx), "")
-	if closeErr := pool.Close(); closeErr != nil && db != nil {
-		db.AddError(errors.Join(err, closeErr))
-	}
-	return row
-}
-
-type rejectedConnection struct{ err error }
-
-func (c rejectedConnection) Connect(context.Context) (driver.Conn, error) { return nil, c.err }
-func (c rejectedConnection) Driver() driver.Driver                        { return c }
-func (c rejectedConnection) Open(string) (driver.Conn, error)             { return nil, c.err }
-
-type scopedPool struct {
-	gorm.ConnPool
-	statement *gorm.Statement
-	rewriter  *Rewriter
-}
-
-func (p *scopedPool) ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error) {
-	query, args, err := p.rewriter.Rewrite(ctx, query, args)
-	if err != nil {
-		return nil, err
-	}
-	setSQL(p.statement, query, args)
-	return p.ConnPool.ExecContext(ctx, query, args...)
-}
-
-func (p *scopedPool) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
-	query, args, err := p.rewriter.Rewrite(ctx, query, args)
-	if err != nil {
-		return nil, err
-	}
-	setSQL(p.statement, query, args)
-	return p.ConnPool.QueryContext(ctx, query, args...)
-}
-
-func (p *scopedPool) QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row {
-	query, args, err := p.rewriter.Rewrite(ctx, query, args)
-	if err != nil {
-		if p.statement != nil && p.statement.DB != nil {
-			p.statement.DB.AddError(err)
-			return rejectedRow(ctx, p.statement.DB, err)
-		}
-		return rejectedRow(ctx, nil, err)
-	}
-	setSQL(p.statement, query, args)
-	return p.ConnPool.QueryRowContext(ctx, query, args...)
-}
-
-func setSQL(stmt *gorm.Statement, query string, args []any) {
-	if stmt == nil {
-		return
-	}
-	stmt.SQL.Reset()
-	stmt.SQL.WriteString(query)
-	stmt.Vars = args
 }
